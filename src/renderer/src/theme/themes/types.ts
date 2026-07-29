@@ -11,6 +11,10 @@ export type Decoration =
   | 'antigravity'
   | 'aquarium'
   | 'blizzard'
+  | 'spaceinvaders'
+  | 'flappybird'
+  | 'pacman'
+  | 'platformer'
   | null
 
 export type GradientKind = 'color' | 'effect'

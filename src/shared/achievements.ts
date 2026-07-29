@@ -167,6 +167,62 @@ export const ACHIEVEMENT_DEFS: AchievementDef[] = [
     title: '10x Engineer',
     description: 'Spend 1000 hours actively coding.'
   },
+  {
+    id: 'games-1h',
+    category: 'games',
+    threshold: HOUR_MS,
+    title: 'Player One',
+    description: 'Spend 1 hour playing games.'
+  },
+  {
+    id: 'games-10h',
+    category: 'games',
+    threshold: 10 * HOUR_MS,
+    title: 'Casual Gamer',
+    description: 'Spend 10 hours playing games.'
+  },
+  {
+    id: 'games-25h',
+    category: 'games',
+    threshold: 25 * HOUR_MS,
+    title: 'Grinding',
+    description: 'Spend 25 hours playing games.'
+  },
+  {
+    id: 'games-100h',
+    category: 'games',
+    threshold: 100 * HOUR_MS,
+    title: 'Hardcore',
+    description: 'Spend 100 hours playing games.'
+  },
+  {
+    id: 'games-250h',
+    category: 'games',
+    threshold: 250 * HOUR_MS,
+    title: 'Pro Gamer',
+    description: 'Spend 250 hours playing games.'
+  },
+  {
+    id: 'games-500h',
+    category: 'games',
+    threshold: 500 * HOUR_MS,
+    title: 'Esports Ready',
+    description: 'Spend 500 hours playing games.'
+  },
+  {
+    id: 'games-1000h',
+    category: 'games',
+    threshold: 1000 * HOUR_MS,
+    title: 'Touch Grass?',
+    description: 'Spend 1000 hours playing games.'
+  },
+  {
+    id: 'games-2000h',
+    category: 'games',
+    threshold: 2000 * HOUR_MS,
+    title: 'Legendary Gamer',
+    description: 'Spend 2000 hours playing games.'
+  },
   { id: 'notes-1', category: 'notes', threshold: 1, title: 'First Note', description: 'Create your first note.' },
   { id: 'notes-5', category: 'notes', threshold: 5, title: 'Note Taker', description: 'Create 5 notes.' },
   { id: 'notes-10', category: 'notes', threshold: 10, title: 'Notebook', description: 'Create 10 notes.' },
@@ -189,6 +245,7 @@ function currentFor(progress: AchievementProgress, category: AchievementDef['cat
   if (category === 'coding') return progress.codingMs
   if (category === 'notes') return progress.notesCreated
   if (category === 'noteCells') return progress.noteCellsCreated
+  if (category === 'games') return progress.gamingMs
   return progress.devToolsMs
 }
 

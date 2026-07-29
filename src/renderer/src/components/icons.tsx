@@ -74,6 +74,24 @@ export function CheckIcon({ size = 18 }: IconProps): JSX.Element {
   )
 }
 
+export function GamepadIcon({ size = 18 }: IconProps): JSX.Element {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor">
+      <path
+        d="M6 11h4M8 9v4M15 11h.01M18 12.5h.01"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M17.5 6h-11A4.5 4.5 0 0 0 2 10.5v.5l1.2 6a2.2 2.2 0 0 0 4.1.6L8.6 15h6.8l1.3 2.6a2.2 2.2 0 0 0 4.1-.6l1.2-6v-.5A4.5 4.5 0 0 0 17.5 6Z"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
 export function RepeatIcon({ size = 18 }: IconProps): JSX.Element {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor">

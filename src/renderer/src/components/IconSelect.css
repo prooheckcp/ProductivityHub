@@ -55,12 +55,10 @@
   flex-shrink: 0;
 }
 
+/* Rendered in a portal with inline position:fixed (left/top/width) so it's never
+   clipped or covered by the cards it visually sits inside. */
 .icon-select__menu {
-  position: absolute;
-  z-index: 30;
-  top: calc(100% + 4px);
-  left: 0;
-  right: 0;
+  z-index: 1000;
   margin: 0;
   padding: 4px;
   list-style: none;

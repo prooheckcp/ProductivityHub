@@ -117,7 +117,12 @@ export default function StatsChart({
                 <Cell key={index} fill={CHART_PALETTE[index % CHART_PALETTE.length]} />
               ))}
             </Pie>
-            <Tooltip formatter={(value) => [`${value}m`, 'Time']} />
+            <Tooltip
+              formatter={(value, _name, item?: { payload?: { name?: string } }) => [
+                `${value}m`,
+                item?.payload?.name ?? ''
+              ]}
+            />
             <Legend content={<AppLegend icons={icons} />} />
           </PieChart>
         </ResponsiveContainer>

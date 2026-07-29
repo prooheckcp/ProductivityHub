@@ -215,7 +215,7 @@ export default function Stats(): JSX.Element {
             <div className="stats-columns">
               <Card>
                 <h2 className="stats-section-title">Timers</h2>
-                <StatsChart entries={stats.timers} view={view} />
+                <StatsChart entries={stats.timers} view={view} limit={15} />
               </Card>
             </div>
           )}
@@ -225,7 +225,7 @@ export default function Stats(): JSX.Element {
               <div className="stats-columns">
                 <Card>
                   <h2 className="stats-section-title">Apps</h2>
-                  <StatsChart entries={stats.apps} view={view} onSelect={setSelectedApp} />
+                  <StatsChart entries={stats.apps} view={view} onSelect={setSelectedApp} limit={15} />
                 </Card>
                 <Card>
                   <h2 className="stats-section-title">

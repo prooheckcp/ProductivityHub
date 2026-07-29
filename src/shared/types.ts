@@ -308,6 +308,7 @@ export type AchievementCategory =
   | 'coding'
   | 'notes'
   | 'noteCells'
+  | 'games'
 
 export type AchievementDef = {
   id: string
@@ -325,6 +326,7 @@ export type AchievementProgress = {
   codingMs: number
   notesCreated: number
   noteCellsCreated: number
+  gamingMs: number
   unlocked: Record<string, number>
 }
 

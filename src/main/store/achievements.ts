@@ -28,6 +28,7 @@ const DEFAULT_PROGRESS: AchievementProgress = {
   codingMs: 0,
   notesCreated: 0,
   noteCellsCreated: 0,
+  gamingMs: 0,
   unlocked: {}
 }
 
@@ -57,6 +58,7 @@ function countFor(progress: AchievementProgress, category: AchievementDef['categ
   if (category === 'coding') return progress.codingMs
   if (category === 'notes') return progress.notesCreated
   if (category === 'noteCells') return progress.noteCellsCreated
+  if (category === 'games') return progress.gamingMs
   return progress.devToolsMs
 }
 
@@ -122,6 +124,14 @@ export function recordDevToolsUsage(deltaMs: number): AchievementProgress {
   const progress = loadProgress()
   progress.devToolsMs += deltaMs
   notifyUnlocked(unlockNewly(progress, 'devtools'))
+  saveProgress(progress)
+  return applyDevUnlocks(progress)
+}
+
+export function recordGamingUsage(deltaMs: number): AchievementProgress {
+  const progress = loadProgress()
+  progress.gamingMs += deltaMs
+  notifyUnlocked(unlockNewly(progress, 'games'))
   saveProgress(progress)
   return applyDevUnlocks(progress)
 }

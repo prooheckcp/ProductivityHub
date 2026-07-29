@@ -16,11 +16,12 @@ const SECTIONS: { key: AchievementCategory; title: string }[] = [
   { key: 'tasks', title: 'Tasks' },
   { key: 'devtools', title: 'Developer Tools' },
   { key: 'coding', title: 'Coding' },
+  { key: 'games', title: 'Gaming' },
   { key: 'notes', title: 'Notes' },
   { key: 'noteCells', title: 'Note Cells' }
 ]
 
-const DURATION_CATEGORIES: AchievementCategory[] = ['devtools', 'timerUsage', 'coding']
+const DURATION_CATEGORIES: AchievementCategory[] = ['devtools', 'timerUsage', 'coding', 'games']
 
 function rewardFor(achievementId: string): string | null {
   return GRADIENTS.find((g) => g.unlockedBy === achievementId)?.name ?? null

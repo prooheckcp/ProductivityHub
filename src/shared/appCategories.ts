@@ -1,3 +1,5 @@
+import { matchAppToItem } from './appLeaderboardCatalog'
+
 // Locally-known app -> category fallback, used when the OS doesn't expose a
 // category (Windows has no equivalent to macOS's LSApplicationCategoryType
 // for arbitrary installed programs) or when macOS metadata lookup misses.
@@ -101,6 +103,7 @@ const KNOWN_APP_CATEGORIES: Record<string, string> = {
   notion: 'Productivity',
   obsidian: 'Productivity',
   evernote: 'Productivity',
+  anki: 'Productivity',
   'microsoft word': 'Productivity',
   winword: 'Productivity',
   'microsoft excel': 'Productivity',
@@ -114,8 +117,19 @@ const KNOWN_APP_CATEGORIES: Record<string, string> = {
   'apple music': 'Entertainment',
   music: 'Entertainment',
   netflix: 'Entertainment',
-  steam: 'Entertainment',
   vlc: 'Entertainment',
+  // Launchers + storefronts count as gaming.
+  steam: 'Games',
+  'epic games launcher': 'Games',
+  'epic games': 'Games',
+  'battle.net': 'Games',
+  'riot client': 'Games',
+  ea: 'Games',
+  'ea app': 'Games',
+  origin: 'Games',
+  'gog galaxy': 'Games',
+  'ubisoft connect': 'Games',
+  uplay: 'Games',
   finder: 'Utilities',
   explorer: 'Utilities',
   'activity monitor': 'Utilities',
@@ -126,9 +140,20 @@ const KNOWN_APP_CATEGORIES: Record<string, string> = {
 
 export function lookupKnownCategory(appName: string | null | undefined): string | null {
   if (!appName) return null
-  return KNOWN_APP_CATEGORIES[appName.trim().toLowerCase()] ?? null
+  const explicit = KNOWN_APP_CATEGORIES[appName.trim().toLowerCase()]
+  if (explicit) return explicit
+  // Fall back to the curated games catalog (League, Valorant, Minecraft, …) so
+  // popular titles are categorized as Games without duplicating the list here.
+  // (Dev-tool game engines like "Roblox Studio" are matched by the explicit map
+  // above first, so they stay Developer Tools.)
+  if (matchAppToItem(appName)?.category === 'games') return 'Games'
+  return null
 }
 
 export function isDevToolsApp(appName: string | null | undefined): boolean {
   return lookupKnownCategory(appName) === 'Developer Tools'
+}
+
+export function isGameApp(appName: string | null | undefined): boolean {
+  return lookupKnownCategory(appName) === 'Games'
 }

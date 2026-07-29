@@ -1,6 +1,6 @@
-import { isDevToolsApp } from '../../shared/appCategories'
+import { isDevToolsApp, isGameApp } from '../../shared/appCategories'
 import type { AppUsageSession } from '../../shared/types'
-import { recordDevToolsUsage } from './achievements'
+import { recordDevToolsUsage, recordGamingUsage } from './achievements'
 import { dataFile } from './paths'
 import { readJsonFile, writeJsonFile } from './jsonFile'
 
@@ -15,6 +15,7 @@ export function appendAppUsageSession(session: AppUsageSession): void {
   sessions.push(session)
   writeJsonFile(sessionsFile(), sessions)
   if (isDevToolsApp(session.appName)) recordDevToolsUsage(session.durationMs)
+  if (isGameApp(session.appName)) recordGamingUsage(session.durationMs)
 }
 
 export function restoreAppUsageSessions(sessions: AppUsageSession[]): void {

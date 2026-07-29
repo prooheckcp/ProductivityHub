@@ -18,6 +18,10 @@ import { hacker } from './hacker'
 import { antigravity } from './antigravity'
 import { aquarium } from './aquarium'
 import { blizzard } from './blizzard'
+import { spaceinvaders } from './spaceinvaders'
+import { flappybird } from './flappybird'
+import { pacman } from './pacman'
+import { platformer } from './platformer'
 import type { Gradient } from './types'
 
 export const THEMES: Gradient[] = [
@@ -37,7 +41,11 @@ export const THEMES: Gradient[] = [
   hacker,
   antigravity,
   aquarium,
-  blizzard
+  blizzard,
+  spaceinvaders,
+  flappybird,
+  pacman,
+  platformer
 ]
 
 export type { Decoration, DecorationProps, Gradient, GradientKind } from './types'
