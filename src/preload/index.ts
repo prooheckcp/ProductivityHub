@@ -23,6 +23,8 @@ const api = {
     // Report pointer-over-overlay so the app doesn't treat the resulting
     // activation as "reopen the main window" (buttons act in place).
     setInteracting: (interacting: boolean) => ipcRenderer.send('overlay:set-interacting', interacting),
+    // Toggle overlay click-through (true = clicks pass through to the desktop).
+    setIgnoreMouse: (ignore: boolean) => ipcRenderer.send('overlay:set-ignore-mouse', ignore),
     // Report the overlay's content height so the window hugs the cards.
     resize: (height: number) => ipcRenderer.send('overlay:resize', height),
     pins: {

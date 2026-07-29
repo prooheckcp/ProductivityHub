@@ -24,7 +24,7 @@ import type { DataBundle } from '../shared/types'
 import { getHomeSummary } from './homeSummary'
 import { copyImage, deleteImageIfExists, saveImage } from './images'
 import { applyLoginItemSetting } from './loginItem'
-import { resizeOverlay, setOverlayEnabled, setOverlayInteracting } from './overlayWindow'
+import { resizeOverlay, setOverlayEnabled, setOverlayIgnoreMouse, setOverlayInteracting } from './overlayWindow'
 import { broadcast } from './broadcast'
 import { listOverlayPins, removeOverlayPin, setOverlayPin } from './store/overlayPins'
 import { getCodeStats, getStats, getTodoStats } from './stats'
@@ -107,6 +107,10 @@ export function registerIpcHandlers(): void {
   // isn't treated as "reopen the main window" (buttons/body handle it themselves).
   ipcMain.on('overlay:set-interacting', (_event, interacting: boolean) => {
     setOverlayInteracting(interacting)
+  })
+  // Renderer toggles click-through as the pointer enters/leaves a card.
+  ipcMain.on('overlay:set-ignore-mouse', (_event, ignore: boolean) => {
+    setOverlayIgnoreMouse(ignore)
   })
   // The overlay renderer reports its content height so the window hugs the cards.
   ipcMain.on('overlay:resize', (_event, height: number) => {

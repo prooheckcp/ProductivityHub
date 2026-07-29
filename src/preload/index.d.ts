@@ -38,6 +38,7 @@ import type {
 export type Api = {
   overlay: {
     setInteracting: (interacting: boolean) => void
+    setIgnoreMouse: (ignore: boolean) => void
     resize: (height: number) => void
     pins: {
       list: () => Promise<string[]>

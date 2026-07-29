@@ -55,8 +55,7 @@ export default function TimerOverlay(): JSX.Element {
     }
   }, [])
 
-  // Keep the window sized to the cards so it never blocks the desktop and the
-  // buttons are always directly clickable (no click-through toggling).
+  // Keep the window sized to the cards so it hugs the content.
   useEffect(() => {
     const el = rootRef.current
     if (!el) return
@@ -65,6 +64,33 @@ export default function TimerOverlay(): JSX.Element {
     const ro = new ResizeObserver(report)
     ro.observe(el)
     return () => ro.disconnect()
+  }, [])
+
+  // Click-through everywhere EXCEPT over an actual card/toast. The window starts
+  // click-through (main sets ignore=true with forward:true), so mousemove still
+  // reaches us here; we flip it off when the pointer is over interactive content
+  // so its buttons work, and back on over empty space so clicks pass through to
+  // the desktop instead of activating the app.
+  useEffect(() => {
+    let ignoring = true
+    const setIgnore = (next: boolean): void => {
+      if (next === ignoring) return
+      ignoring = next
+      window.api.overlay.setIgnoreMouse(next)
+    }
+    const onMove = (event: MouseEvent): void => {
+      const el = document.elementFromPoint(event.clientX, event.clientY)
+      const overCard = !!el?.closest('.corner-timer, .timer-overlay__ach')
+      setIgnore(!overCard)
+    }
+    const onLeave = (): void => setIgnore(true)
+    window.api.overlay.setIgnoreMouse(true)
+    window.addEventListener('mousemove', onMove)
+    document.addEventListener('mouseleave', onLeave)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      document.removeEventListener('mouseleave', onLeave)
+    }
   }, [])
 
   return (

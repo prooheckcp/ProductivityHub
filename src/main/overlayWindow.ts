@@ -23,6 +23,15 @@ export function isOverlayInteracting(): boolean {
   return overlayInteracting
 }
 
+// Toggle overlay click-through. `forward: true` keeps mousemove flowing to the
+// renderer so it can tell when the pointer is over a card (ignore = false) vs.
+// empty space (ignore = true → clicks pass through to the desktop).
+export function setOverlayIgnoreMouse(ignore: boolean): void {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.setIgnoreMouseEvents(ignore, { forward: true })
+  }
+}
+
 const WIDTH = 312
 // Initial height; the renderer measures its content and calls resizeOverlay so
 // the window hugs the cards (no dead click-blocking area, buttons stay clickable
@@ -83,6 +92,13 @@ function build(): void {
       backgroundThrottling: false
     }
   })
+
+  // Click-through by default: the transparent window would otherwise catch
+  // clicks anywhere in its footprint (empty gaps, and the whole corner when no
+  // cards are shown) and activate the app. `forward: true` still delivers move
+  // events to the renderer so it can detect the pointer entering a card and
+  // temporarily turn click-through OFF (see TimerOverlay + overlay:set-ignore-mouse).
+  overlayWindow.setIgnoreMouseEvents(true, { forward: true })
 
   overlayWindow.setAlwaysOnTop(true, 'screen-saver')
   if (process.platform === 'darwin') {
