@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { JSX } from 'react'
 import type { DecorationProps, Gradient } from './types'
+import { isBackgroundEvent } from './backgroundInput'
 
 // A Flappy Bird scene behind the app that plays itself until you want it.
 //
@@ -68,6 +69,7 @@ function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
     let score = 0
     let best = readBest()
     let groundX = 0
+    let wingPhase = 0
     // True while the bird is flying itself. Flipped off by a click, back on by
     // a crash.
     let auto = true
@@ -116,7 +118,77 @@ function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
       vel = FLAP
     }
 
-    function onDown(): void {
+    // The bird, drawn rather than typed: the 🐤 emoji rendered as a flat,
+    // oversized glyph whose look changed with the platform's emoji font, and it
+    // couldn't wing-flap. This is a small sprite built from arcs — body, belly,
+    // tail, a wing that beats on `wingPhase`, eye and beak.
+    function drawBird(x: number, y: number, angle: number): void {
+      const r = 13 // body radius
+      ctx!.save()
+      ctx!.translate(x, y)
+      ctx!.rotate(angle)
+
+      // tail, tucked behind the body
+      ctx!.fillStyle = '#e8a72c'
+      ctx!.beginPath()
+      ctx!.moveTo(-r * 0.6, -r * 0.1)
+      ctx!.lineTo(-r * 1.5, -r * 0.5)
+      ctx!.lineTo(-r * 1.45, r * 0.35)
+      ctx!.closePath()
+      ctx!.fill()
+
+      // body
+      ctx!.fillStyle = '#ffd23f'
+      ctx!.beginPath()
+      ctx!.ellipse(0, 0, r * 1.12, r, 0, 0, Math.PI * 2)
+      ctx!.fill()
+      // paler belly
+      ctx!.fillStyle = '#fff1b8'
+      ctx!.beginPath()
+      ctx!.ellipse(r * 0.1, r * 0.34, r * 0.72, r * 0.46, 0, 0, Math.PI * 2)
+      ctx!.fill()
+
+      // wing — sweeps from up-and-back to down-and-forward as it beats
+      const beat = Math.sin(wingPhase)
+      ctx!.save()
+      ctx!.translate(-r * 0.15, r * 0.02)
+      ctx!.rotate(beat * 0.85)
+      ctx!.fillStyle = '#f0a92b'
+      ctx!.beginPath()
+      ctx!.ellipse(-r * 0.28, 0, r * 0.66, r * 0.4, 0, 0, Math.PI * 2)
+      ctx!.fill()
+      ctx!.fillStyle = 'rgba(255,255,255,0.25)'
+      ctx!.beginPath()
+      ctx!.ellipse(-r * 0.34, -r * 0.08, r * 0.44, r * 0.2, 0, 0, Math.PI * 2)
+      ctx!.fill()
+      ctx!.restore()
+
+      // eye
+      ctx!.fillStyle = '#ffffff'
+      ctx!.beginPath()
+      ctx!.arc(r * 0.52, -r * 0.3, r * 0.34, 0, Math.PI * 2)
+      ctx!.fill()
+      ctx!.fillStyle = '#20242b'
+      ctx!.beginPath()
+      ctx!.arc(r * 0.63, -r * 0.3, r * 0.15, 0, Math.PI * 2)
+      ctx!.fill()
+
+      // beak
+      ctx!.fillStyle = '#f4762a'
+      ctx!.beginPath()
+      ctx!.moveTo(r * 0.86, -r * 0.06)
+      ctx!.lineTo(r * 1.62, r * 0.12)
+      ctx!.lineTo(r * 0.86, r * 0.34)
+      ctx!.closePath()
+      ctx!.fill()
+
+      ctx!.restore()
+    }
+
+    function onDown(e: MouseEvent): void {
+      // Only a click on the wallpaper itself takes the controls — pressing a
+      // button or card in the app must not yank the bird off autopilot.
+      if (!isBackgroundEvent(e)) return
       // The click that takes over is also the first flap.
       auto = false
       flap()
@@ -228,15 +300,9 @@ function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
       // matter how many pipes reported a hit.
       if (crashed) crash(now)
 
-      // bird (emoji, rotated with velocity)
-      ctx!.save()
-      ctx!.translate(birdX, birdY)
-      ctx!.rotate(rot)
-      ctx!.font = '30px sans-serif'
-      ctx!.textAlign = 'center'
-      ctx!.textBaseline = 'middle'
-      ctx!.fillText('🐤', 0, 0)
-      ctx!.restore()
+      // bird (drawn, rotated with velocity)
+      wingPhase += vel < 0 ? 0.55 : 0.22
+      drawBird(birdX, birdY, rot)
 
       // scrolling ground
       groundX = (groundX - SCROLL) % 24

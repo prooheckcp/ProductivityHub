@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { JSX } from 'react'
 import type { DecorationProps, Gradient } from './types'
+import { isBackgroundEvent } from './backgroundInput'
 
 // A playable Space Invaders scene behind the app: move the cannon with your
 // mouse (it tracks the pointer's X), click anywhere to fire an extra shot (it
@@ -15,6 +16,15 @@ const ALIEN = 26 // cell size
 const GAP = 16
 const BULLET_SPEED = 7
 const AUTO_FIRE_MS = 650
+// Return fire: the fleet drops bombs from random living invaders. The interval
+// tightens as their numbers thin, so a nearly-cleared wave fights hardest.
+const BOMB_SPEED = 3.1
+const BOMB_MS_MAX = 1500
+const BOMB_MS_MIN = 420
+const CANNON_HALF_W = 16
+const LIVES_START = 3
+// How long the cannon flashes (and can't be hit again) after taking a bomb.
+const HIT_GRACE_MS = 1600
 const STEP_MS = 420 // fleet march interval
 // How long a vaporized invader stays gone before it warps back in.
 const RESPAWN_MS = 5200
@@ -28,6 +38,7 @@ const HUD_LEFT = 240
 
 type Alien = { col: number; row: number; alive: boolean; deadAt: number; warpAt: number }
 type Bullet = { x: number; y: number }
+type Bomb = { x: number; y: number; wobble: number }
 type Boom = { x: number; y: number; t: number; points: number }
 
 function readHiScore(): number {
@@ -60,12 +71,16 @@ function SpaceInvadersDecoration(_props: DecorationProps): JSX.Element {
     let stars: { x: number; y: number; r: number }[] = []
     let aliens: Alien[] = []
     let bullets: Bullet[] = []
+    let bombs: Bomb[] = []
     let booms: Boom[] = []
     let offsetX = 0
     let offsetY = 0
     let dir = 1
     let lastFire = 0
     let lastStep = 0
+    let lastBomb = 0
+    let lives = LIVES_START
+    let hitAt = 0 // timestamp the cannon was last struck, 0 if never
     // The classic two-frame invader shuffle, done by squashing the single
     // sprite on alternating march steps instead of swapping to a second emoji.
     let stepPhase = 0
@@ -112,10 +127,47 @@ function SpaceInvadersDecoration(_props: DecorationProps): JSX.Element {
       bullets.push({ x: cannonX(), y: cannonY() - 12 })
     }
 
+    // Only the frontmost invader in a column can bomb — a shot from the back
+    // row would otherwise appear to pass straight through its own squadron.
+    function dropBomb(now: number): void {
+      const living = aliens.filter((a) => a.alive)
+      if (!living.length) return
+      const front = new Map<number, Alien>()
+      for (const a of living) {
+        const held = front.get(a.col)
+        if (!held || a.row > held.row) front.set(a.col, a)
+      }
+      const shooters = [...front.values()]
+      const a = shooters[Math.floor(Math.random() * shooters.length)]
+      bombs.push({ x: alienX(a) + ALIEN / 2, y: alienY(a) + ALIEN, wobble: Math.random() * Math.PI * 2 })
+      // Thin ranks fire faster: full fleet ≈ BOMB_MS_MAX, last few ≈ BOMB_MS_MIN.
+      const pressure = 1 - living.length / (COLS * ROWS)
+      lastBomb = now + (BOMB_MS_MAX - (BOMB_MS_MAX - BOMB_MS_MIN) * pressure) * (0.6 + Math.random() * 0.8)
+    }
+
+    function takeHit(now: number, x: number, y: number): void {
+      hitAt = now
+      lives -= 1
+      booms.push({ x, y, t: now, points: 0 })
+      if (lives <= 0) {
+        // Wiped out: fresh fleet, fresh lives, score back to zero.
+        lives = LIVES_START
+        score = 0
+        wave = 1
+        bombs = []
+        resetFleet()
+      }
+    }
+
     function onMove(e: MouseEvent): void {
+      // The cannon only tracks the pointer while it's over the wallpaper, so
+      // reaching for a button in the app doesn't drag the cannon along.
+      if (!isBackgroundEvent(e)) return
       mouse.x = e.clientX
     }
-    function onDown(): void {
+    function onDown(e: MouseEvent): void {
+      // A click on a real button must not fire the cannon.
+      if (!isBackgroundEvent(e)) return
       fire()
     }
 
@@ -179,6 +231,7 @@ function SpaceInvadersDecoration(_props: DecorationProps): JSX.Element {
         lastFire = now
         fire()
       }
+      if (now > lastBomb) dropBomb(now)
     }
 
     function drawHud(): void {
@@ -190,6 +243,20 @@ function SpaceInvadersDecoration(_props: DecorationProps): JSX.Element {
       ctx!.fillText(`WAVE ${wave}`, HUD_LEFT + 130, 28)
       ctx!.textAlign = 'right'
       ctx!.fillText('HI-SCORE', width - 24, 28)
+
+      // Remaining cannons, drawn as little tick marks after the wave counter.
+      ctx!.textAlign = 'left'
+      for (let i = 0; i < lives; i++) {
+        const lx = HUD_LEFT + 210 + i * 16
+        ctx!.fillStyle = 'rgba(94, 234, 212, 0.85)'
+        ctx!.beginPath()
+        ctx!.moveTo(lx + 5, 18)
+        ctx!.lineTo(lx, 29)
+        ctx!.lineTo(lx + 10, 29)
+        ctx!.closePath()
+        ctx!.fill()
+      }
+      ctx!.fillStyle = 'rgba(138, 255, 193, 0.55)'
 
       ctx!.font = 'bold 22px ui-monospace, "SF Mono", monospace'
       ctx!.fillStyle = 'rgba(138, 255, 193, 0.9)'
@@ -275,8 +342,11 @@ function SpaceInvadersDecoration(_props: DecorationProps): JSX.Element {
         ctx!.textBaseline = 'middle'
         ctx!.fillStyle = '#8affc1'
         ctx!.fillText('💥', boom.x, boom.y)
-        ctx!.font = 'bold 13px ui-monospace, "SF Mono", monospace'
-        ctx!.fillText(`+${boom.points}`, boom.x, boom.y - 20 - age * 22)
+        // Cannon hits reuse this list with points 0 — no score popup for those.
+        if (boom.points > 0) {
+          ctx!.font = 'bold 13px ui-monospace, "SF Mono", monospace'
+          ctx!.fillText(`+${boom.points}`, boom.x, boom.y - 20 - age * 22)
+        }
       }
       ctx!.globalAlpha = 1
       booms = booms.filter((boom) => now - boom.t < 620)
@@ -284,6 +354,39 @@ function SpaceInvadersDecoration(_props: DecorationProps): JSX.Element {
       // cannon
       const cx = cannonX()
       const cy = cannonY()
+      const invulnerable = hitAt > 0 && now - hitAt < HIT_GRACE_MS
+
+      // incoming bombs — a zig-zagging bolt, visually distinct from the
+      // cannon's straight green tracer
+      for (const b of bombs) {
+        b.y += BOMB_SPEED
+        b.wobble += 0.3
+        const bx = b.x + Math.sin(b.wobble) * 2.5
+        ctx!.strokeStyle = '#ff6b8b'
+        ctx!.lineWidth = 2.5
+        ctx!.lineCap = 'round'
+        ctx!.beginPath()
+        ctx!.moveTo(bx, b.y)
+        ctx!.lineTo(bx + Math.cos(b.wobble) * 3, b.y - 6)
+        ctx!.lineTo(bx, b.y - 12)
+        ctx!.stroke()
+
+        // Did it reach the cannon? Grace after a hit stops one bomb burst from
+        // eating every remaining life at once.
+        if (
+          !invulnerable &&
+          b.y > cy - 14 &&
+          b.y < cy + 12 &&
+          Math.abs(bx - cx) < CANNON_HALF_W
+        ) {
+          b.y = height + 100
+          takeHit(now, cx, cy)
+        }
+      }
+      bombs = bombs.filter((b) => b.y < height + 20)
+
+      // The cannon blinks while it's rebuilding after a hit.
+      ctx!.globalAlpha = invulnerable && Math.floor(now / 110) % 2 === 0 ? 0.35 : 1
       ctx!.fillStyle = '#5eead4'
       ctx!.beginPath()
       ctx!.moveTo(cx, cy - 14)
@@ -292,6 +395,7 @@ function SpaceInvadersDecoration(_props: DecorationProps): JSX.Element {
       ctx!.closePath()
       ctx!.fill()
       ctx!.fillRect(cx - 3, cy - 20, 6, 8)
+      ctx!.globalAlpha = 1
 
       drawHud()
 

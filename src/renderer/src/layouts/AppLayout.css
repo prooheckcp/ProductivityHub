@@ -39,3 +39,56 @@
   background: var(--surface-hover);
   color: var(--text-primary);
 }
+
+/* ---- Wallpaper-only mode ------------------------------------------------- */
+/* Hide every panel so the animated theme has the screen to itself. The toggle
+   button itself is deliberately excluded — it's the only way back. */
+.app-layout--wallpaper-only .sidebar,
+.app-layout--wallpaper-only .app-layout__content,
+.app-layout--wallpaper-only .floating-widgets {
+  display: none;
+}
+
+.app-layout__wallpaper-toggle {
+  position: fixed;
+  top: 14px;
+  right: 16px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 30px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  opacity: 0.55;
+  transition: opacity 140ms ease, background 140ms ease, color 140ms ease;
+  -webkit-app-region: no-drag;
+}
+
+.app-layout__wallpaper-toggle:hover {
+  opacity: 1;
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* Fade almost away while hidden so it doesn't sit on top of the scene, but stay
+   findable on hover. */
+.app-layout--wallpaper-only .app-layout__wallpaper-toggle {
+  opacity: 0.16;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  color: var(--on-bg-text);
+}
+
+.app-layout--wallpaper-only .app-layout__wallpaper-toggle:hover {
+  opacity: 1;
+  background: var(--surface);
+  border-color: var(--border);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-primary);
+}

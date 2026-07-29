@@ -88,7 +88,41 @@ const flappybird: Painter = (ctx, w, h) => {
   ctx.fillRect(0, h * 0.85, w, h * 0.15)
   ctx.fillStyle = '#77c043'
   ctx.fillRect(0, h * 0.85, w, 4)
-  glyph(ctx, '🐤', w * 0.34, h * 0.5, h * 0.26)
+  // A drawn bird, matching the scene itself — the theme no longer uses the 🐤
+  // glyph, and a swatch showing one wouldn't represent it.
+  const bx = w * 0.34
+  const by = h * 0.5
+  const r = h * 0.13
+  ctx.fillStyle = '#e8a72c'
+  ctx.beginPath()
+  ctx.moveTo(bx - r * 0.6, by)
+  ctx.lineTo(bx - r * 1.5, by - r * 0.5)
+  ctx.lineTo(bx - r * 1.45, by + r * 0.35)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = '#ffd23f'
+  ctx.beginPath()
+  ctx.ellipse(bx, by, r * 1.12, r, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#f0a92b'
+  ctx.beginPath()
+  ctx.ellipse(bx - r * 0.4, by + r * 0.1, r * 0.6, r * 0.36, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#ffffff'
+  ctx.beginPath()
+  ctx.arc(bx + r * 0.5, by - r * 0.3, r * 0.33, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#20242b'
+  ctx.beginPath()
+  ctx.arc(bx + r * 0.62, by - r * 0.3, r * 0.15, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#f4762a'
+  ctx.beginPath()
+  ctx.moveTo(bx + r * 0.86, by - r * 0.06)
+  ctx.lineTo(bx + r * 1.6, by + r * 0.12)
+  ctx.lineTo(bx + r * 0.86, by + r * 0.34)
+  ctx.closePath()
+  ctx.fill()
 }
 
 const pacman: Painter = (ctx, w, h) => {

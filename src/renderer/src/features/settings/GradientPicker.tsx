@@ -81,8 +81,11 @@ export default function GradientPicker({ label, value, onChange, options = GRADI
                     <LockIcon size={16} />
                   </span>
                 )}
-                <span className="gradient-swatch__label">{gradient.name}</span>
               </button>
+              {/* The name lives under the swatch, not overlaid on it: at 11px
+                  white-on-scrim it was competing with the painted previews,
+                  which are busy by design. */}
+              <span className="gradient-swatch__name">{gradient.name}</span>
               {/* Rendered outside the button: the button has overflow:hidden
                   (to clip its gradient background to the rounded corners),
                   which was silently clipping this tooltip when it lived inside. */}

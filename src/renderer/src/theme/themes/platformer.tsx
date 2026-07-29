@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { JSX } from 'react'
 import type { DecorationProps, Gradient } from './types'
+import { isBackgroundEvent } from './backgroundInput'
 
 // A playable pixel-art platformer behind the app: the hero auto-runs forever
 // across procedurally generated terrain — click (anywhere) to jump over the
@@ -218,13 +219,20 @@ function PlatformerDecoration(_props: DecorationProps): JSX.Element {
       birds = Array.from({ length: Math.max(3, Math.min(7, Math.round(width / 280))) }, () => spawnBird(false))
     }
 
-    function onDown(): void {
+    function onDown(e: MouseEvent): void {
+      // Only a press on the wallpaper counts — clicking a button in the app
+      // must not make the hero jump or steal him from the autopilot.
+      if (!isBackgroundEvent(e)) return
       jumpBuffer = BUFFER_FRAMES
       holding = true
       lastClickAt = performance.now()
     }
 
     function onUp(): void {
+      // Deliberately NOT gated: a release always clears `holding`, whatever it
+      // happens to be over. Gating it would strand the flag on true when you
+      // press the background and release over a card, leaving the hero stuck in
+      // low-gravity ascent forever.
       holding = false
       // Cut the climb short so a quick tap is a small hop.
       if (hero.vy < RELEASE_CUT) hero.vy = RELEASE_CUT
@@ -463,10 +471,18 @@ function PlatformerDecoration(_props: DecorationProps): JSX.Element {
             ctx!.fillStyle = 'rgba(255,255,255,0.16)'
             ctx!.fillRect(cx - 5, top - 40, 3, 40)
           } else if (roll < 0.78) {
-            // sun-bleached rock
+            // Sun-bleached rock. The dome is centred ON the surface line, not
+            // above it — an `ellipse(..., PI, 2*PI)` draws only the upper half,
+            // so its flat edge lands at the centre Y. Centring it above the
+            // ground left the rock hovering.
             ctx!.fillStyle = '#a87c39'
             ctx!.beginPath()
-            ctx!.ellipse(cx, top - 6, 14, 9, 0, Math.PI, Math.PI * 2)
+            ctx!.ellipse(cx, top, 14, 9, 0, Math.PI, Math.PI * 2)
+            ctx!.closePath()
+            ctx!.fill()
+            ctx!.fillStyle = '#c99a4e'
+            ctx!.beginPath()
+            ctx!.ellipse(cx - 3, top, 7, 5, 0, Math.PI, Math.PI * 2)
             ctx!.closePath()
             ctx!.fill()
           } else {
@@ -483,15 +499,15 @@ function PlatformerDecoration(_props: DecorationProps): JSX.Element {
           break
         case 'stone':
           if (roll < 0.4) {
-            // boulder
+            // Boulder, resting on the surface line rather than floating above it.
             ctx!.fillStyle = '#6f737c'
             ctx!.beginPath()
-            ctx!.arc(cx, top - 9, 13, Math.PI, Math.PI * 2)
+            ctx!.arc(cx, top, 13, Math.PI, Math.PI * 2)
             ctx!.closePath()
             ctx!.fill()
             ctx!.fillStyle = '#878b95'
             ctx!.beginPath()
-            ctx!.arc(cx - 4, top - 11, 6, Math.PI, Math.PI * 2)
+            ctx!.arc(cx - 4, top, 6, Math.PI, Math.PI * 2)
             ctx!.closePath()
             ctx!.fill()
           } else if (roll < 0.74) {
@@ -545,10 +561,10 @@ function PlatformerDecoration(_props: DecorationProps): JSX.Element {
               ctx!.fill()
             }
           } else if (roll < 0.8) {
-            // snow mound
+            // snow mound, sitting on the surface line
             ctx!.fillStyle = 'rgba(240, 250, 255, 0.9)'
             ctx!.beginPath()
-            ctx!.ellipse(cx, top - 2, 17, 11, 0, Math.PI, Math.PI * 2)
+            ctx!.ellipse(cx, top, 17, 11, 0, Math.PI, Math.PI * 2)
             ctx!.closePath()
             ctx!.fill()
           } else {

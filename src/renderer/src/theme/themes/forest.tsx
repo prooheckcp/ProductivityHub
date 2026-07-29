@@ -100,24 +100,30 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
     let lastTime = startTime
     let resizeTimer = 0
 
-    let scene: HTMLCanvasElement | null = null
+    // The treeline is baked in two pieces so the animals can be sandwiched
+    // between them. The split is at the TRUNK, not the whole tree: only the
+    // near row's logs go on the front canvas. Putting entire near trees in
+    // front buried the animals under their canopies — a deer showed as four
+    // disembodied legs.
+    let sceneBack: HTMLCanvasElement | null = null
+    let sceneFront: HTMLCanvasElement | null = null
     let leaves: Leaf[] = []
     let critters: Critter[] = []
     let birds: Bird[] = []
     let fireflies: Firefly[] = []
 
-    function drawFir(
+    const firTrunkH = (h: number): number => Math.max(10, h * 0.26)
+    const broadTrunkH = (h: number): number => Math.max(12, h * 0.4)
+
+    // A tall, chunky log so the trunk reads clearly below the canopy rather
+    // than hiding under it.
+    function drawTrunk(
       c: CanvasRenderingContext2D,
       x: number,
       baseY: number,
       w: number,
-      h: number,
-      fill: string,
-      shadow: string
+      trunkH: number
     ): void {
-      // A tall, chunky log so the trunk reads clearly below the canopy rather
-      // than hiding under it.
-      const trunkH = Math.max(10, h * 0.26)
       const trunkW = Math.max(5, w * 0.16)
       const tx = x - trunkW / 2
       const ty = baseY - trunkH
@@ -127,7 +133,18 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
       c.fillRect(tx, ty, trunkW * 0.34, trunkH)
       c.fillStyle = TRUNK_SHADOW
       c.fillRect(tx + trunkW * 0.72, ty, trunkW * 0.28, trunkH)
+    }
 
+    function drawFirCanopy(
+      c: CanvasRenderingContext2D,
+      x: number,
+      baseY: number,
+      w: number,
+      h: number,
+      fill: string,
+      shadow: string
+    ): void {
+      const trunkH = firTrunkH(h)
       const canopyTop = baseY - h
       // Start the canopy just above the top of the trunk so the log stays
       // visible beneath it.
@@ -159,7 +176,7 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
       }
     }
 
-    function drawBroadleaf(
+    function drawBroadleafCrown(
       c: CanvasRenderingContext2D,
       rng: () => number,
       x: number,
@@ -169,16 +186,7 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
       fill: string,
       shadow: string
     ): void {
-      const trunkH = Math.max(12, h * 0.4)
-      const trunkW = Math.max(5, w * 0.16)
-      const tx = x - trunkW / 2
-      const ty = baseY - trunkH
-      c.fillStyle = TRUNK_COLOR
-      c.fillRect(tx, ty, trunkW, trunkH)
-      c.fillStyle = TRUNK_HIGHLIGHT
-      c.fillRect(tx, ty, trunkW * 0.34, trunkH)
-      c.fillStyle = TRUNK_SHADOW
-      c.fillRect(tx + trunkW * 0.72, ty, trunkW * 0.28, trunkH)
+      const trunkH = broadTrunkH(h)
       // A blobby round crown built from overlapping circles.
       const crownY = baseY - trunkH - (h - trunkH) * 0.42
       const r = (h - trunkH) * 0.5
@@ -194,15 +202,29 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
       }
     }
 
-    function buildScene(): HTMLCanvasElement {
+    function newLayerCanvas(): { cvs: HTMLCanvasElement; c: CanvasRenderingContext2D } {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const off = document.createElement('canvas')
-      off.width = width * dpr
-      off.height = height * dpr
-      const c = off.getContext('2d')!
+      const cvs = document.createElement('canvas')
+      cvs.width = width * dpr
+      cvs.height = height * dpr
+      const c = cvs.getContext('2d')!
       c.setTransform(dpr, 0, 0, dpr, 0, 0)
+      return { cvs, c }
+    }
+
+    // Returns [back, front]. The last LAYERS entry — the big near trees whose
+    // trunks stand on the forest floor — goes on the front canvas; everything
+    // behind it, including the dark understory wash, goes on the back canvas.
+    function buildScene(): [HTMLCanvasElement, HTMLCanvasElement] {
+      const back = newLayerCanvas()
+      const front = newLayerCanvas()
 
       LAYERS.forEach((layer, li) => {
+        const isFront = li === LAYERS.length - 1
+        // Canopies always go behind the animals; only the near row's trunks are
+        // promoted to the front canvas so animals pass behind the logs.
+        const c = back.c
+        const trunkC = isFront ? front.c : back.c
         const rng = makeRng(layer.seed)
         const baseY = height * layer.baseline
         if (li < LAYERS.length - 1) {
@@ -215,13 +237,16 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
         } else {
           // A dark, opaque understory painted *behind* the front row so the
           // trunks stand against forest shadow — never sky showing through the
-          // gaps between trees.
-          const under = c.createLinearGradient(0, height * 0.73, 0, height * 0.92)
+          // gaps between trees. This goes on the BACK canvas even though we're
+          // in the front layer's pass: the animals walk on top of this shadow
+          // and behind the trunks drawn below.
+          const bc = back.c
+          const under = bc.createLinearGradient(0, height * 0.73, 0, height * 0.92)
           under.addColorStop(0, 'rgba(13, 48, 26, 0)')
           under.addColorStop(0.6, 'rgba(11, 42, 23, 0.85)')
           under.addColorStop(1, '#0a3a1e')
-          c.fillStyle = under
-          c.fillRect(0, height * 0.73, width, height - height * 0.73)
+          bc.fillStyle = under
+          bc.fillRect(0, height * 0.73, width, height - height * 0.73)
         }
 
         // Overshoot both edges so the treeline never shows a gap at the sides,
@@ -232,14 +257,17 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
           const w = h * (0.62 + rng() * 0.22)
           const by = baseY + (rng() - 0.5) * height * 0.02
           if (rng() < layer.round) {
-            drawBroadleaf(c, rng, jx, by, w * 1.1, h, layer.colors[0], layer.colors[1])
+            const bw = w * 1.1
+            drawTrunk(trunkC, jx, by, bw, broadTrunkH(h))
+            drawBroadleafCrown(c, rng, jx, by, bw, h, layer.colors[0], layer.colors[1])
           } else {
-            drawFir(c, jx, by, w, h, layer.colors[0], layer.colors[1])
+            drawTrunk(trunkC, jx, by, w, firTrunkH(h))
+            drawFirCanopy(c, jx, by, w, h, layer.colors[0], layer.colors[1])
           }
         }
       })
 
-      return off
+      return [back.cvs, front.cvs]
     }
 
     function spawnLeaf(fresh: boolean): Leaf {
@@ -600,7 +628,7 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
       canvas!.style.height = `${height}px`
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
 
-      scene = buildScene()
+      ;[sceneBack, sceneFront] = buildScene()
 
       const leafCount = Math.max(20, Math.min(64, Math.round(width / 24)))
       leaves = Array.from({ length: leafCount }, () => spawnLeaf(false))
@@ -698,7 +726,16 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
         drawBird(b)
       }
 
-      if (scene) ctx!.drawImage(scene, 0, 0, width, height)
+      if (sceneBack) ctx!.drawImage(sceneBack, 0, 0, width, height)
+
+      // Ground animals walk in front of the far treeline but BEHIND the near
+      // trunks, which are blitted after them — so a fox passing a log is
+      // occluded by it instead of appearing to stand on top of it. Painted
+      // far-to-near amongst themselves.
+      updateCritters(dt)
+      for (const cr of [...critters].sort((a, b) => a.y - b.y)) drawCritter(cr)
+
+      if (sceneFront) ctx!.drawImage(sceneFront, 0, 0, width, height)
 
       // Fireflies hover in the understory, in front of the near trunks.
       for (const f of fireflies) {
@@ -717,11 +754,6 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
         ctx!.fill()
       }
       ctx!.globalAlpha = 1
-
-      // Ground animals walk in front of the near treeline. Painted far-to-near
-      // so the ones higher up the floor sit behind the closer ones.
-      updateCritters(dt)
-      for (const cr of [...critters].sort((a, b) => a.y - b.y)) drawCritter(cr)
 
       const wind = Math.sin(elapsed * 0.35) * 0.6 + 0.4 // gentle gusts
       for (const l of leaves) {

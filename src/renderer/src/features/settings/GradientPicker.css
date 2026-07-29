@@ -43,14 +43,21 @@
   box-shadow: var(--shadow-md);
 }
 
-.gradient-swatch__label {
-  width: 100%;
-  padding: 4px 8px;
-  font-size: 11px;
+/* Theme name, captioned under the swatch so it stays legible over any preview. */
+.gradient-swatch__name {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
   font-weight: 600;
-  color: #ffffff;
-  text-align: left;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.35), transparent);
+  line-height: 1.25;
+  color: var(--text-primary);
+  text-align: center;
+  /* Long names ("Space Invaders 👾") wrap rather than overflowing the column. */
+  overflow-wrap: break-word;
+}
+
+.gradient-swatch--locked + .gradient-swatch__name {
+  color: var(--text-tertiary);
 }
 
 /* ---- Animated ("effect") theme swatches ---- */

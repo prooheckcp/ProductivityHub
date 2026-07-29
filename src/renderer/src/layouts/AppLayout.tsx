@@ -3,7 +3,7 @@ import type { JSX } from 'react'
 import { Outlet, useNavigate } from 'react-router-dom'
 import Sidebar from '../components/Sidebar'
 import DecorationOverlay from '../components/DecorationOverlay'
-import { SidebarIcon } from '../components/icons'
+import { SidebarIcon, EyeIcon, EyeOffIcon } from '../components/icons'
 import '../components/FloatingWidgets.css'
 import { TimersProvider } from '../features/timers/TimersContext'
 import { ClockProvider } from '../features/clock/ClockContext'
@@ -14,9 +14,16 @@ import CornerTimers from '../features/overlay/CornerTimers'
 import './AppLayout.css'
 
 const SIDEBAR_COLLAPSED_KEY = 'sidebarCollapsed'
+const WALLPAPER_ONLY_KEY = 'wallpaperOnly'
 
 export default function AppLayout(): JSX.Element {
   const [collapsed, setCollapsed] = useState(() => localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true')
+  // "Wallpaper only" hides every panel so the animated theme has the screen to
+  // itself. The toggle button is the one thing that stays, or there'd be no way
+  // back short of restarting.
+  const [wallpaperOnly, setWallpaperOnly] = useState(
+    () => localStorage.getItem(WALLPAPER_ONLY_KEY) === 'true'
+  )
   const navigate = useNavigate()
 
   // Open a pinned timer in its page — used both by the in-app corner cards and
@@ -39,13 +46,27 @@ export default function AppLayout(): JSX.Element {
     })
   }
 
+  function toggleWallpaperOnly(): void {
+    setWallpaperOnly((prev) => {
+      const next = !prev
+      localStorage.setItem(WALLPAPER_ONLY_KEY, String(next))
+      return next
+    })
+  }
+
   return (
     <TimersProvider>
       <ClockProvider>
-        <div className={'app-layout' + (collapsed ? ' app-layout--sidebar-collapsed' : '')}>
+        <div
+          className={
+            'app-layout' +
+            (collapsed ? ' app-layout--sidebar-collapsed' : '') +
+            (wallpaperOnly ? ' app-layout--wallpaper-only' : '')
+          }
+        >
           <DecorationOverlay />
           <Sidebar onCollapse={toggle} />
-          {collapsed && (
+          {collapsed && !wallpaperOnly && (
             <button
               type="button"
               className="app-layout__sidebar-show"
@@ -56,6 +77,16 @@ export default function AppLayout(): JSX.Element {
               <SidebarIcon size={18} />
             </button>
           )}
+          <button
+            type="button"
+            className="app-layout__wallpaper-toggle"
+            onClick={toggleWallpaperOnly}
+            aria-pressed={wallpaperOnly}
+            aria-label={wallpaperOnly ? 'Show the interface' : 'Hide the interface'}
+            title={wallpaperOnly ? 'Show the interface' : 'Hide the interface and just watch the background'}
+          >
+            {wallpaperOnly ? <EyeIcon size={16} /> : <EyeOffIcon size={16} />}
+          </button>
           <main className="app-layout__content">
             <Outlet />
           </main>

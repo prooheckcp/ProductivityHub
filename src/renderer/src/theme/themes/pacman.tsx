@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { JSX } from 'react'
 import type { DecorationProps, Gradient } from './types'
+import { isBackgroundEvent } from './backgroundInput'
 
 // A playable Pac-Man-flavored scene behind the app: Pac-Man chases your mouse
 // cursor around the screen gobbling the pellet grid, while four ghosts wander
@@ -32,7 +33,7 @@ const SPAWN_GRACE_MS = 1300 // brief invulnerability after respawning
 // With no cursor to follow, Pac-Man would park in the middle of the screen and
 // be eaten on a loop. After this much cursor silence he plays himself.
 const IDLE_TAKEOVER_MS = 2200
-const FLEE_RADIUS = 165 // how close a hunting ghost has to be to trigger a run
+const FLEE_RADIUS = 210 // how close a hunting ghost has to be to trigger a run
 const HUNT_RADIUS = 300 // how far he'll go out of his way to eat a blue ghost
 const PAC_MAX_STEP = 6.6 // px/frame cap, so he outruns ghosts without teleporting
 
@@ -107,16 +108,26 @@ function PacmanDecoration(_props: DecorationProps): JSX.Element {
           const gx = Math.round(x / PELLET_GAP)
           const gy = Math.round(y / PELLET_GAP)
           const h = Math.sin(gx * 12.9898 + gy * 78.233) * 43758.5453
-          const big = h - Math.floor(h) < 0.035
+          // Sparse on purpose: a full screen of power pellets meant fright mode
+          // was permanently up, which is both easy and visually noisy.
+          const big = h - Math.floor(h) < 0.012
           pellets.push({ x, y, big, eaten: false, eatenAt: 0, bornAt: 0 })
         }
       }
     }
 
     function placeGhosts(now: number): void {
+      // One home per quadrant rather than four points on a single row — a
+      // clustered ghost house means every revived ghost reappears in the same
+      // spot, which bunches them into an unreadable pile.
+      const homes: [number, number][] = [
+        [width * 0.22, height * 0.26],
+        [width * 0.78, height * 0.26],
+        [width * 0.22, height * 0.74],
+        [width * 0.78, height * 0.74]
+      ]
       ghosts = GHOST_COLORS.map((color, i) => {
-        const hx = (width * (i + 1)) / 5
-        const hy = height / 3
+        const [hx, hy] = homes[i]
         return {
           x: hx,
           y: hy,
@@ -148,6 +159,10 @@ function PacmanDecoration(_props: DecorationProps): JSX.Element {
     }
 
     function onMove(e: MouseEvent): void {
+      // Steering is by cursor position here, so the pointer only counts while
+      // it's over the wallpaper. Dragging across a card or the sidebar leaves
+      // Pac-Man where he was and hands him back to the autopilot.
+      if (!isBackgroundEvent(e)) return
       mouse.x = e.clientX
       mouse.y = e.clientY
       lastMoveAt = performance.now()
@@ -464,9 +479,12 @@ function PacmanDecoration(_props: DecorationProps): JSX.Element {
           if (d < 12 || now - g.stateAt > GHOST_REVIVE_MS) {
             g.x = g.homeX
             g.y = g.homeY
-            // A ghost that gets home while the pellet is still active goes
-            // straight back to being edible.
-            g.state = now < frightUntil ? 'fright' : 'chase'
+            // A revived ghost ALWAYS comes back hunting, never edible again —
+            // even if the power pellet is still running. Reviving it as
+            // frightened let Pac-Man camp the ghost house and re-eat the same
+            // ghost every few frames for 1600 a pop, which ran the score into
+            // the hundreds of thousands.
+            g.state = 'chase'
             g.stateAt = now
             g.vx = (Math.random() - 0.5) * 3
             g.vy = (Math.random() - 0.5) * 3
@@ -477,6 +495,13 @@ function PacmanDecoration(_props: DecorationProps): JSX.Element {
           const pull = g.state === 'fright' ? -0.0007 : 0.0006
           g.vx += (pac.x - g.x) * pull + (Math.random() - 0.5) * 0.3
           g.vy += (pac.y - g.y) * pull + (Math.random() - 0.5) * 0.3
+          // A pure "run from Pac-Man" force parks frightened ghosts in whatever
+          // corner is furthest away, where they're trivially cornered. A weak
+          // pull back toward centre keeps them circulating.
+          if (g.state === 'fright') {
+            g.vx += (width / 2 - g.x) * 0.00025
+            g.vy += (height / 2 - g.y) * 0.00025
+          }
           const sp = Math.hypot(g.vx, g.vy)
           const max = g.state === 'fright' ? 1.7 : 2.6
           if (sp > max) {
