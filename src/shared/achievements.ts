@@ -239,14 +239,16 @@ export const ACHIEVEMENT_DEFS: AchievementDef[] = [
 ]
 
 function currentFor(progress: AchievementProgress, category: AchievementDef['category']): number {
-  if (category === 'timers') return progress.timersCreated
-  if (category === 'tasks') return progress.tasksCompleted
-  if (category === 'timerUsage') return progress.timerUsageMs
-  if (category === 'coding') return progress.codingMs
-  if (category === 'notes') return progress.notesCreated
-  if (category === 'noteCells') return progress.noteCellsCreated
-  if (category === 'games') return progress.gamingMs
-  return progress.devToolsMs
+  // Coalesce to 0: a progress object stored before a field existed (e.g. an
+  // older save with no `gamingMs`) would otherwise yield undefined -> NaN.
+  if (category === 'timers') return progress.timersCreated ?? 0
+  if (category === 'tasks') return progress.tasksCompleted ?? 0
+  if (category === 'timerUsage') return progress.timerUsageMs ?? 0
+  if (category === 'coding') return progress.codingMs ?? 0
+  if (category === 'notes') return progress.notesCreated ?? 0
+  if (category === 'noteCells') return progress.noteCellsCreated ?? 0
+  if (category === 'games') return progress.gamingMs ?? 0
+  return progress.devToolsMs ?? 0
 }
 
 export function describeAchievements(progress: AchievementProgress): AchievementSummary[] {

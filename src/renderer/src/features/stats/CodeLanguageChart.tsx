@@ -4,6 +4,7 @@ import type { CodeStatsEntry } from '@shared/types'
 import { CHART_PALETTE } from './palette'
 import { getLanguageIcon } from './languageIcons'
 import type { ChartView } from './StatsChart'
+import { formatMinutes } from '../../utils/format'
 import './StatsChart.css'
 
 type CodeLanguageChartProps = {
@@ -67,7 +68,7 @@ export default function CodeLanguageChart({ entries, view }: CodeLanguageChartPr
                 <Cell key={index} fill={CHART_PALETTE[index % CHART_PALETTE.length]} />
               ))}
             </Pie>
-            <Tooltip formatter={(value) => [`${value}m`, 'Time']} />
+            <Tooltip formatter={(value) => [formatMinutes(Number(value)), 'Time']} />
             <Legend content={<LanguageLegend />} />
           </PieChart>
         </ResponsiveContainer>
@@ -81,8 +82,8 @@ export default function CodeLanguageChart({ entries, view }: CodeLanguageChartPr
         <BarChart data={data} margin={{ bottom: 24 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
           <XAxis dataKey="name" interval={0} height={50} tick={<LanguageTick />} />
-          <YAxis tick={{ fontSize: 11 }} />
-          <Tooltip formatter={(value) => [`${value}m`, 'Time']} />
+          <YAxis tick={{ fontSize: 11 }} tickFormatter={(value) => formatMinutes(Number(value))} width={56} />
+          <Tooltip formatter={(value) => [formatMinutes(Number(value)), 'Time']} />
           <Bar dataKey="minutes" fill="#6366f1" radius={[4, 4, 0, 0]} />
         </BarChart>
       </ResponsiveContainer>

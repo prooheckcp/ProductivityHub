@@ -2,8 +2,13 @@ import { useEffect, useRef } from 'react'
 import type { JSX } from 'react'
 import type { DecorationProps, Gradient } from './types'
 
-// A playable Flappy Bird scene behind the app: click (anywhere) to flap. Pipes
-// scroll in from the right; hit one (or the ground) and the bird respawns.
+// A Flappy Bird scene behind the app that plays itself until you want it.
+//
+// On autopilot the bird aims for the middle of the next gap, flapping whenever
+// its predicted position would put it below that line — so the theme is alive
+// without anyone touching it. Click anywhere and you take the controls (that
+// same click is your first flap). Crash into a pipe or the ground and the
+// autopilot picks the run back up.
 const GRAVITY = 0.5
 const FLAP = -8.5
 const PIPE_GAP = 200
@@ -11,8 +16,39 @@ const PIPE_W = 60
 const PIPE_SPACING = 340
 const SCROLL = 2.4
 const BIRD_X_FRAC = 0.32
+// Autopilot aim point inside the gap, as a fraction from the gap's top edge,
+// and how far ahead it projects the bird's path before deciding to flap.
+//
+// AIM_FRAC is deliberately well BELOW the gap's centre. One flap adds ~72px of
+// rise (FLAP² / 2·GRAVITY), so the bird always settles in a sawtooth *above*
+// whatever line it aims at — roughly 50px above at the flap point and 120px
+// above at the apex. Aiming at the centre put that whole sawtooth into the top
+// pipe, which is why the autopilot never cleared one. Aiming low centres the
+// sawtooth in the gap instead.
+const AIM_FRAC = 0.82
+const LOOKAHEAD = 6
+const CRASH_FLASH_MS = 420
+const BEST_KEY = 'productivityhub.flappybird.best'
+// The sidebar is an opaque 220px column, so HUD text starts clear of it.
+const HUD_LEFT = 240
 
 type Pipe = { x: number; gapY: number; scored: boolean }
+
+function readBest(): number {
+  try {
+    return Number(window.localStorage.getItem(BEST_KEY)) || 0
+  } catch {
+    return 0
+  }
+}
+
+function writeBest(value: number): void {
+  try {
+    window.localStorage.setItem(BEST_KEY, String(value))
+  } catch {
+    // A decorative best score isn't worth surfacing a storage failure for.
+  }
+}
 
 function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -30,7 +66,12 @@ function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
     let rot = 0
     let pipes: Pipe[] = []
     let score = 0
+    let best = readBest()
     let groundX = 0
+    // True while the bird is flying itself. Flipped off by a click, back on by
+    // a crash.
+    let auto = true
+    let crashedAt = 0
     const groundH = 70
 
     function spawnPipe(x: number): Pipe {
@@ -51,6 +92,14 @@ function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
       }
     }
 
+    // A crash always hands the bird back to the autopilot, so the scene keeps
+    // running whether or not anyone is watching.
+    function crash(now: number): void {
+      crashedAt = now
+      auto = true
+      reset()
+    }
+
     function build(): void {
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
       width = window.innerWidth
@@ -67,14 +116,78 @@ function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
       vel = FLAP
     }
 
-    function tick(): void {
+    function onDown(): void {
+      // The click that takes over is also the first flap.
+      auto = false
+      flap()
+    }
+
+    // Aim for the middle of the next gap the bird hasn't cleared yet, and flap
+    // when the projected path would drop below it. Projecting instead of
+    // reacting to the current position is what stops it from stuttering along
+    // the bottom lip of the gap.
+    function autopilot(birdX: number): void {
+      let target = height * 0.45
+      let nearest = Infinity
+      for (const p of pipes) {
+        const edge = p.x + PIPE_W
+        if (edge < birdX - 10) continue
+        const dist = p.x - birdX
+        if (dist < nearest) {
+          nearest = dist
+          target = p.gapY + PIPE_GAP * AIM_FRAC
+        }
+      }
+      // Never let it scrape the floor or ceiling while lining up a gap.
+      target = Math.min(target, height - groundH - 80)
+      target = Math.max(target, 60)
+      const predicted = birdY + vel * LOOKAHEAD
+      if (predicted > target && vel > -4) flap()
+    }
+
+    function drawHud(now: number): void {
+      ctx!.textBaseline = 'alphabetic'
+      // score, big and centered in the content area like the original
+      const midX = (HUD_LEFT + width) / 2
+      ctx!.textAlign = 'center'
+      ctx!.font = 'bold 34px ui-monospace, "SF Mono", monospace'
+      ctx!.fillStyle = 'rgba(255,255,255,0.9)'
+      ctx!.fillText(String(score), midX, 58)
+
+      ctx!.font = 'bold 12px ui-monospace, "SF Mono", monospace'
+      ctx!.fillStyle = 'rgba(13, 59, 46, 0.6)'
+      ctx!.fillText(`BEST ${best}`, midX, 78)
+
+      // A badge saying who's flying — and how to take over.
+      ctx!.textAlign = 'left'
+      ctx!.font = 'bold 12px ui-monospace, "SF Mono", monospace'
+      if (auto) {
+        const pulse = 0.5 + 0.3 * Math.sin(now / 400)
+        ctx!.fillStyle = `rgba(13, 59, 46, ${pulse})`
+        ctx!.fillText('◉ AUTOPILOT — click to take over', HUD_LEFT, 34)
+      } else {
+        ctx!.fillStyle = 'rgba(13, 59, 46, 0.7)'
+        ctx!.fillText('◉ MANUAL — click to flap', HUD_LEFT, 34)
+      }
+
+      // A quick white flash on impact so a crash reads as an event.
+      if (crashedAt && now - crashedAt < CRASH_FLASH_MS) {
+        ctx!.fillStyle = `rgba(255, 255, 255, ${0.28 * (1 - (now - crashedAt) / CRASH_FLASH_MS)})`
+        ctx!.fillRect(0, 0, width, height)
+      }
+    }
+
+    function tick(now: number): void {
       ctx!.clearRect(0, 0, width, height)
       const birdX = width * BIRD_X_FRAC
+
+      if (auto) autopilot(birdX)
 
       // pipes
       ctx!.fillStyle = '#5bbf3a'
       ctx!.strokeStyle = 'rgba(0,0,0,0.15)'
       ctx!.lineWidth = 3
+      let crashed = false
       for (const p of pipes) {
         p.x -= SCROLL
         const topH = p.gapY
@@ -84,16 +197,18 @@ function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
         ctx!.fillRect(p.x, botY, PIPE_W, height - groundH - botY)
         ctx!.fillRect(p.x - 4, botY, PIPE_W + 8, 22) // lip
         // collision
-        if (
-          birdX + 14 > p.x &&
-          birdX - 14 < p.x + PIPE_W &&
-          (birdY - 12 < topH || birdY + 12 > botY)
-        ) {
-          reset()
+        if (birdX + 14 > p.x && birdX - 14 < p.x + PIPE_W && (birdY - 12 < topH || birdY + 12 > botY)) {
+          crashed = true
         }
         if (!p.scored && p.x + PIPE_W < birdX) {
           p.scored = true
           score += 1
+          // Track the record live rather than only on crash, so a long clean
+          // run doesn't sit next to "BEST 0".
+          if (score > best) {
+            best = score
+            writeBest(best)
+          }
         }
       }
       pipes = pipes.filter((p) => p.x > -PIPE_W - 12)
@@ -104,11 +219,14 @@ function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
       vel += GRAVITY
       birdY += vel
       rot = Math.max(-0.5, Math.min(1.2, vel / 12))
-      if (birdY > height - groundH - 12) reset()
+      if (birdY > height - groundH - 12) crashed = true
       if (birdY < 12) {
         birdY = 12
         vel = 0
       }
+      // Resolve the crash once, after physics — a single reset per frame no
+      // matter how many pipes reported a hit.
+      if (crashed) crash(now)
 
       // bird (emoji, rotated with velocity)
       ctx!.save()
@@ -129,23 +247,19 @@ function FlappyBirdDecoration(_props: DecorationProps): JSX.Element {
       ctx!.fillStyle = '#77c043'
       ctx!.fillRect(0, height - groundH, width, 10)
 
-      // score
-      ctx!.fillStyle = 'rgba(255,255,255,0.85)'
-      ctx!.font = 'bold 22px sans-serif'
-      ctx!.textAlign = 'center'
-      ctx!.fillText(String(score), width / 2, 54)
+      drawHud(now)
 
       frame = requestAnimationFrame(tick)
     }
 
     build()
     window.addEventListener('resize', build)
-    window.addEventListener('mousedown', flap)
+    window.addEventListener('mousedown', onDown)
     frame = requestAnimationFrame(tick)
     return () => {
       cancelAnimationFrame(frame)
       window.removeEventListener('resize', build)
-      window.removeEventListener('mousedown', flap)
+      window.removeEventListener('mousedown', onDown)
     }
   }, [])
 

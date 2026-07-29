@@ -69,6 +69,11 @@ export const EXTENSION_LANGUAGE_MAP: Record<string, string> = {
   psm1: 'PowerShell',
   m: 'Objective-C',
   mm: 'Objective-C++',
+  // `extensionOf` returns the sentinel 'dockerfile' for a file literally named
+  // `Dockerfile`, and languageForFile has always resolved that to 'Dockerfile' —
+  // but without this entry 'Dockerfile' was missing from TRACKED_LANGUAGES, so
+  // Dockerfile time was tracked live and then filtered out of every stat.
+  dockerfile: 'Dockerfile',
   toml: 'TOML',
   ini: 'INI',
   bat: 'Batch',

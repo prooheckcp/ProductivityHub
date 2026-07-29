@@ -3,6 +3,8 @@ import { CheckIcon, LockIcon } from '../../components/icons'
 import { useTheme } from '../../theme/ThemeContext'
 import { GRADIENTS, isGradientUnlocked, type Gradient } from '../../theme/gradients'
 import { ACHIEVEMENT_DEFS } from '@shared/achievements'
+import ThemeSwatchPreview from './ThemeSwatchPreview'
+import { THEME_PREVIEWS } from './themePreviews'
 import './GradientPicker.css'
 
 type GradientPickerProps = {
@@ -39,7 +41,10 @@ export default function GradientPicker({ label, value, onChange, options = GRADI
           const isActive = gradient.id === value
           const unlocked = isGradientUnlocked(gradient, unlockedAchievementIds)
           const isEffect = gradient.kind === 'effect'
-          const emoji = isEffect ? themeEmoji(gradient.name) : null
+          const hasPreview = gradient.id in THEME_PREVIEWS
+          // Fall back to the name's emoji motif only for effect themes that
+          // don't have a painted preview.
+          const emoji = isEffect && !hasPreview ? themeEmoji(gradient.name) : null
           return (
             <div key={gradient.id} className="gradient-swatch-wrap">
               <button
@@ -55,8 +60,9 @@ export default function GradientPicker({ label, value, onChange, options = GRADI
                 aria-disabled={!unlocked}
                 aria-pressed={isActive}
               >
-                {/* Animated themes get a moving sheen + a motif emoji + tag so
-                    they're identifiable at a glance, not just a flat gradient. */}
+                {/* A painted "postcard" of the theme (falls back to a gradient +
+                    emoji motif when no painter exists). */}
+                {hasPreview && <ThemeSwatchPreview themeId={gradient.id} />}
                 {isEffect && unlocked && <span className="gradient-swatch__shine" />}
                 {emoji && <span className="gradient-swatch__motif">{emoji}</span>}
                 {isEffect && (

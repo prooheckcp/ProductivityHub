@@ -73,13 +73,55 @@ const KNOWN_APP_CATEGORIES: Record<string, string> = {
   notepad_plus_plus: 'Developer Tools',
   'google chrome': 'Web Browser',
   chrome: 'Web Browser',
+  'google chrome canary': 'Web Browser',
+  'google chrome beta': 'Web Browser',
+  'google chrome dev': 'Web Browser',
+  chromium: 'Web Browser',
+  'ungoogled chromium': 'Web Browser',
+  thorium: 'Web Browser',
   safari: 'Web Browser',
+  'safari technology preview': 'Web Browser',
+  webkit: 'Web Browser',
+  orion: 'Web Browser',
   firefox: 'Web Browser',
+  'mozilla firefox': 'Web Browser',
+  'firefox developer edition': 'Web Browser',
+  'firefox nightly': 'Web Browser',
+  'firefox-bin': 'Web Browser',
+  waterfox: 'Web Browser',
+  librewolf: 'Web Browser',
+  'zen browser': 'Web Browser',
+  zen: 'Web Browser',
+  'floorp': 'Web Browser',
   'microsoft edge': 'Web Browser',
   msedge: 'Web Browser',
+  'microsoft edge beta': 'Web Browser',
+  'microsoft edge dev': 'Web Browser',
+  'microsoft edge canary': 'Web Browser',
   'brave browser': 'Web Browser',
+  brave: 'Web Browser',
+  'brave browser beta': 'Web Browser',
+  'brave browser nightly': 'Web Browser',
   arc: 'Web Browser',
   opera: 'Web Browser',
+  'opera gx': 'Web Browser',
+  'opera beta': 'Web Browser',
+  'opera developer': 'Web Browser',
+  vivaldi: 'Web Browser',
+  'tor browser': 'Web Browser',
+  tor: 'Web Browser',
+  'duckduckgo': 'Web Browser',
+  'duckduckgo privacy browser': 'Web Browser',
+  yandex: 'Web Browser',
+  'yandex browser': 'Web Browser',
+  maxthon: 'Web Browser',
+  sigmaos: 'Web Browser',
+  min: 'Web Browser',
+  'internet explorer': 'Web Browser',
+  iexplore: 'Web Browser',
+  'samsung internet': 'Web Browser',
+  epiphany: 'Web Browser',
+  'gnome web': 'Web Browser',
   slack: 'Communication',
   discord: 'Communication',
   'microsoft teams': 'Communication',
@@ -136,6 +178,15 @@ const KNOWN_APP_CATEGORIES: Record<string, string> = {
   'task manager': 'Utilities',
   'system preferences': 'Utilities',
   'system settings': 'Utilities'
+}
+
+// Only the curated explicit map (no games-catalog fallback). Used as a
+// deliberate OVERRIDE ahead of OS metadata: e.g. macOS reports Safari as
+// "Productivity" (its Info.plist LSApplicationCategoryType), but we want it
+// classed as a Web Browser, so our opinion wins for apps we know.
+export function lookupExplicitCategory(appName: string | null | undefined): string | null {
+  if (!appName) return null
+  return KNOWN_APP_CATEGORIES[appName.trim().toLowerCase()] ?? null
 }
 
 export function lookupKnownCategory(appName: string | null | undefined): string | null {

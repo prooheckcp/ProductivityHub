@@ -10,6 +10,7 @@ import type { CodeTrackerStatus, FontChoice } from '@shared/types'
 import { CODE_TRACKER_CONNECTED_WINDOW_MS, CODE_TRACKER_MARKETPLACE_URL } from '@shared/codeTrackerConfig'
 import GradientPicker from '../features/settings/GradientPicker'
 import AccountSettings from '../features/settings/AccountSettings'
+import WakaTimeImportCard from '../features/settings/WakaTimeImportCard'
 import shibaArtist from '../assets/shiba-artist.png'
 import extensionIcon from '../assets/vscode-extension-icon.png'
 import './Settings.css'
@@ -218,6 +219,8 @@ export default function Settings(): JSX.Element {
         </div>
         {codeResetStatus && <p className="settings__status">{codeResetStatus}</p>}
       </Card>
+
+      <WakaTimeImportCard />
 
       <Card className="settings__card">
         <h2 className="settings__section-title">Data</h2>

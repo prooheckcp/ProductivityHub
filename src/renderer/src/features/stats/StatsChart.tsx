@@ -3,6 +3,7 @@ import { Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveCo
 import type { StatsEntry } from '@shared/types'
 import { CHART_PALETTE } from './palette'
 import { useAppIcons } from './useAppIcons'
+import { formatMinutes } from '../../utils/format'
 import './StatsChart.css'
 
 export type ChartView = 'bar' | 'pie'
@@ -119,7 +120,7 @@ export default function StatsChart({
             </Pie>
             <Tooltip
               formatter={(value, _name, item?: { payload?: { name?: string } }) => [
-                `${value}m`,
+                formatMinutes(Number(value)),
                 item?.payload?.name ?? ''
               ]}
             />
@@ -136,8 +137,8 @@ export default function StatsChart({
         <BarChart data={data} margin={{ bottom: 48 }}>
           <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
           <XAxis dataKey="name" interval={0} height={92} tick={<AppTick icons={icons} showIcons={showTickIcons} />} />
-          <YAxis tick={{ fontSize: 11 }} />
-          <Tooltip formatter={(value) => [`${value}m`, 'Time']} />
+          <YAxis tick={{ fontSize: 11 }} tickFormatter={(value) => formatMinutes(Number(value))} width={56} />
+          <Tooltip formatter={(value) => [formatMinutes(Number(value)), 'Time']} />
           <Bar dataKey="minutes" fill="#6366f1" radius={[4, 4, 0, 0]} onClick={handleClick} cursor={cursor} />
         </BarChart>
       </ResponsiveContainer>

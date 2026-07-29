@@ -39,7 +39,11 @@ export default function CodeStatsPanel({ stats, status, view }: CodeStatsPanelPr
         <Card>
           <h2 className="stats-section-title">Total coding time</h2>
           <p className="todo-stats__big-number">{formatDuration(stats.totalMs)}</p>
-          <p className="stats-note">in this range, tracked from your editor</p>
+          <p className="stats-note">
+            {stats.importedMs > 0
+              ? `in this range — includes ${formatDuration(stats.importedMs)} imported from WakaTime`
+              : 'in this range, tracked from your editor'}
+          </p>
         </Card>
 
         <Card>

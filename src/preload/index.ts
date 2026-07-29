@@ -8,6 +8,7 @@ import type {
   AppSettings,
   CategoryFormInput,
   CountdownTimerFormInput,
+  ImportedCodingDay,
   NoteFileFormInput,
   NoteFormInput,
   NoteGroupFormInput,
@@ -15,7 +16,8 @@ import type {
   StatsQuery,
   TaskFormInput,
   TaskStatus,
-  TimerFormInput
+  TimerFormInput,
+  WakaTimeImportSummary
 } from '../shared/types'
 
 const api = {
@@ -76,6 +78,20 @@ const api = {
   code: {
     getStatus: () => ipcRenderer.invoke('code:getStatus'),
     resetStats: () => ipcRenderer.invoke('code:resetStats')
+  },
+  wakatime: {
+    getState: () => ipcRenderer.invoke('wakatime:getState'),
+    firstTrackedDate: () => ipcRenderer.invoke('wakatime:firstTrackedDate'),
+    beginImport: (apiKey: string) => ipcRenderer.invoke('wakatime:beginImport', apiKey),
+    updateProgress: (dumpId: string | null, percent: number) =>
+      ipcRenderer.invoke('wakatime:updateProgress', dumpId, percent),
+    saveImport: (days: ImportedCodingDay[], summary: WakaTimeImportSummary) =>
+      ipcRenderer.invoke('wakatime:saveImport', days, summary),
+    fail: (message: string) => ipcRenderer.invoke('wakatime:fail', message),
+    clear: () => ipcRenderer.invoke('wakatime:clear'),
+    /** Returns the pending import (if any) plus its key, so a relaunch can pick
+     * up polling a dump that was still building when the app closed. */
+    resume: () => ipcRenderer.invoke('wakatime:resume')
   },
   apps: {
     getIcon: (path: string | null) => ipcRenderer.invoke('apps:getIcon', path)

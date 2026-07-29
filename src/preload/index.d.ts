@@ -17,6 +17,7 @@ import type {
   CountdownTimer,
   CountdownTimerFormInput,
   HomeSummary,
+  ImportedCodingDay,
   Note,
   NoteFile,
   NoteFileFormInput,
@@ -32,7 +33,9 @@ import type {
   TaskStatus,
   Timer,
   TimerFormInput,
-  TodoStatsResult
+  TodoStatsResult,
+  WakaTimeImportState,
+  WakaTimeImportSummary
 } from '../shared/types'
 
 export type Api = {
@@ -78,6 +81,16 @@ export type Api = {
   code: {
     getStatus: () => Promise<CodeTrackerStatus>
     resetStats: () => Promise<void>
+  }
+  wakatime: {
+    getState: () => Promise<WakaTimeImportState>
+    firstTrackedDate: () => Promise<string>
+    beginImport: (apiKey: string) => Promise<void>
+    updateProgress: (dumpId: string | null, percent: number) => Promise<void>
+    saveImport: (days: ImportedCodingDay[], summary: WakaTimeImportSummary) => Promise<void>
+    fail: (message: string) => Promise<void>
+    clear: () => Promise<void>
+    resume: () => Promise<{ state: WakaTimeImportState; apiKey: string | null }>
   }
   apps: {
     getIcon: (path: string | null) => Promise<string | null>

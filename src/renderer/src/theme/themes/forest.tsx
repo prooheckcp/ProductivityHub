@@ -6,7 +6,12 @@ import type { DecorationProps, Gradient } from './types'
 // layered fir trees fading back into atmospheric haze, over a dark forest
 // floor, with leaves tumbling down on a gentle wind. The treeline is
 // deterministic (seeded RNG) so it stays put across resizes and is cached to
-// an offscreen canvas — each frame is just a blit plus the leaf pass.
+// an offscreen canvas — each frame is just a blit plus the moving passes.
+//
+// Living in the scene: birds cross the sky behind the treetops, fireflies drift
+// through the understory, and a few ground animals (rabbits, foxes, a deer)
+// wander along the forest floor in front of the near treeline, pausing to graze
+// and occasionally turning back the way they came.
 
 const TRUNK_COLOR = '#6b4326'
 const TRUNK_SHADOW = '#4a2c17'
@@ -55,6 +60,31 @@ type Leaf = {
   color: string
 }
 
+type Species = 'rabbit' | 'fox' | 'deer'
+
+// A ground animal walking the forest floor. `y` is its feet line, `dir` which
+// way it faces, `gait` the leg/hop cycle, and `rest` how long it stays parked
+// before setting off again.
+type Critter = {
+  species: Species
+  x: number
+  y: number
+  scale: number
+  dir: 1 | -1
+  speed: number
+  gait: number
+  rest: number
+  nextRest: number
+}
+
+type Bird = { x: number; y: number; scale: number; dir: 1 | -1; speed: number; flap: number; flapRate: number }
+
+type Firefly = { x: number; y: number; phase: number; rate: number; drift: number; radius: number }
+
+function rnd(min: number, max: number): number {
+  return min + Math.random() * (max - min)
+}
+
 function ForestDecoration(_props: DecorationProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -68,9 +98,13 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
     let frame = 0
     let startTime = performance.now()
     let lastTime = startTime
+    let resizeTimer = 0
 
     let scene: HTMLCanvasElement | null = null
     let leaves: Leaf[] = []
+    let critters: Critter[] = []
+    let birds: Bird[] = []
+    let fireflies: Firefly[] = []
 
     function drawFir(
       c: CanvasRenderingContext2D,
@@ -224,10 +258,342 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
       }
     }
 
+    // --- animals -------------------------------------------------------------
+
+    const SPECIES_SCALE: Record<Species, [number, number]> = {
+      rabbit: [22, 30],
+      fox: [30, 40],
+      deer: [58, 76]
+    }
+    const SPECIES_SPEED: Record<Species, [number, number]> = {
+      rabbit: [46, 74],
+      fox: [58, 88],
+      deer: [26, 42]
+    }
+
+    function spawnCritter(species: Species, offscreen: boolean): Critter {
+      const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1
+      const [sMin, sMax] = SPECIES_SCALE[species]
+      const [vMin, vMax] = SPECIES_SPEED[species]
+      // Deeper animals walk higher up the floor and are drawn smaller, so the
+      // group reads as spread through the understory rather than on one line.
+      const depth = Math.random()
+      return {
+        species,
+        x: offscreen ? (dir === 1 ? -80 : width + 80) : rnd(0, width),
+        // Kept just clear of the bottom edge so no animal is half cut off.
+        y: height * (0.865 + depth * 0.095),
+        scale: rnd(sMin, sMax) * (0.78 + depth * 0.3),
+        dir,
+        speed: rnd(vMin, vMax) * (0.8 + depth * 0.3),
+        gait: Math.random() * Math.PI * 2,
+        rest: 0,
+        nextRest: rnd(2.5, 7)
+      }
+    }
+
+    function spawnBird(offscreen: boolean): Bird {
+      const dir: 1 | -1 = Math.random() < 0.5 ? 1 : -1
+      return {
+        x: offscreen ? (dir === 1 ? rnd(-260, -40) : width + rnd(40, 260)) : rnd(0, width),
+        y: height * rnd(0.05, 0.3),
+        scale: rnd(6, 13),
+        dir,
+        speed: rnd(52, 105),
+        flap: Math.random() * Math.PI * 2,
+        flapRate: rnd(7, 11)
+      }
+    }
+
+    function spawnFirefly(): Firefly {
+      return {
+        x: rnd(0, width),
+        y: height * rnd(0.72, 0.98),
+        phase: Math.random() * Math.PI * 2,
+        rate: rnd(0.7, 1.9),
+        drift: rnd(-14, 14),
+        radius: rnd(1.4, 2.6)
+      }
+    }
+
+    // Each animal is drawn in a local frame where (0, 0) is between its feet
+    // and -y is up, then scaled by `s` — so one set of proportions covers every
+    // size and the caller only has to place and flip it.
+    function drawRabbit(c: CanvasRenderingContext2D, s: number, gait: number, moving: boolean): void {
+      const hop = moving ? Math.max(0, Math.sin(gait)) : 0
+      c.translate(0, -hop * s * 0.5)
+      const stretch = moving ? 1 + hop * 0.12 : 1
+
+      // hind legs (stretched out behind mid-hop)
+      c.fillStyle = '#6f5947'
+      c.beginPath()
+      c.ellipse(-s * 0.28, -s * 0.16, s * 0.22 * stretch, s * 0.15, hop * 0.4, 0, Math.PI * 2)
+      c.fill()
+      c.beginPath()
+      c.ellipse(s * 0.22, -s * 0.12, s * 0.13, s * 0.11, 0, 0, Math.PI * 2)
+      c.fill()
+
+      // body
+      c.fillStyle = '#8a7361'
+      c.beginPath()
+      c.ellipse(0, -s * 0.42, s * 0.48 * stretch, s * 0.33, moving ? -hop * 0.12 : 0, 0, Math.PI * 2)
+      c.fill()
+      // pale belly
+      c.fillStyle = 'rgba(242, 236, 226, 0.5)'
+      c.beginPath()
+      c.ellipse(0, -s * 0.28, s * 0.34, s * 0.14, 0, 0, Math.PI * 2)
+      c.fill()
+
+      // tail puff
+      c.fillStyle = '#f2ece2'
+      c.beginPath()
+      c.arc(-s * 0.48, -s * 0.46, s * 0.13, 0, Math.PI * 2)
+      c.fill()
+
+      // head
+      c.fillStyle = '#8a7361'
+      c.beginPath()
+      c.ellipse(s * 0.42, -s * 0.68, s * 0.24, s * 0.21, 0, 0, Math.PI * 2)
+      c.fill()
+
+      // ears — laid back a little when hopping, upright when still
+      const earLean = moving ? 0.5 + hop * 0.5 : 0.12
+      for (const off of [-0.06, 0.08]) {
+        c.save()
+        c.translate(s * (0.42 + off), -s * 0.84)
+        c.rotate(-0.25 + earLean)
+        c.fillStyle = '#8a7361'
+        c.beginPath()
+        c.ellipse(0, -s * 0.2, s * 0.07, s * 0.24, 0, 0, Math.PI * 2)
+        c.fill()
+        c.fillStyle = '#c99f95'
+        c.beginPath()
+        c.ellipse(0, -s * 0.2, s * 0.035, s * 0.17, 0, 0, Math.PI * 2)
+        c.fill()
+        c.restore()
+      }
+
+      // eye + nose
+      c.fillStyle = '#20160f'
+      c.beginPath()
+      c.arc(s * 0.5, -s * 0.72, s * 0.045, 0, Math.PI * 2)
+      c.fill()
+      c.fillStyle = '#d98f96'
+      c.beginPath()
+      c.arc(s * 0.64, -s * 0.63, s * 0.035, 0, Math.PI * 2)
+      c.fill()
+    }
+
+    function drawFox(c: CanvasRenderingContext2D, s: number, gait: number, moving: boolean): void {
+      const swing = moving ? Math.sin(gait) : 0
+      const swing2 = moving ? Math.sin(gait + Math.PI * 0.6) : 0
+      const bounce = moving ? Math.abs(Math.sin(gait)) * s * 0.05 : 0
+      c.translate(0, -bounce)
+
+      // legs first so they sit behind the body
+      c.strokeStyle = '#3b2a20'
+      c.lineWidth = s * 0.09
+      c.lineCap = 'round'
+      const legPairs: [number, number][] = [
+        [-s * 0.3, swing],
+        [-s * 0.22, swing2],
+        [s * 0.28, swing2],
+        [s * 0.36, swing]
+      ]
+      for (const [lx, sw] of legPairs) {
+        c.beginPath()
+        c.moveTo(lx, -s * 0.34)
+        c.lineTo(lx + sw * s * 0.16, 0)
+        c.stroke()
+      }
+
+      // Bushy tail arcing up and back — it lifts a little with each stride
+      // rather than dragging along the floor.
+      const tailLift = moving ? swing * 0.14 : 0
+      const tipX = -s * (1.0 + tailLift * 0.15)
+      const tipY = -s * (0.72 + tailLift)
+      c.fillStyle = '#c96b2b'
+      c.beginPath()
+      c.moveTo(-s * 0.38, -s * 0.56)
+      c.quadraticCurveTo(-s * 0.82, -s * (0.32 + tailLift), tipX, tipY)
+      c.quadraticCurveTo(-s * 0.72, -s * (0.62 + tailLift), -s * 0.34, -s * 0.4)
+      c.closePath()
+      c.fill()
+      c.fillStyle = '#f7e6d2'
+      c.beginPath()
+      c.arc(tipX, tipY, s * 0.1, 0, Math.PI * 2)
+      c.fill()
+
+      // body
+      c.fillStyle = '#d2762f'
+      c.beginPath()
+      c.ellipse(0, -s * 0.5, s * 0.5, s * 0.24, 0, 0, Math.PI * 2)
+      c.fill()
+      // pale chest/underside, kept narrow so it reads as marking not a blob
+      c.fillStyle = '#f2ddc6'
+      c.beginPath()
+      c.ellipse(s * 0.08, -s * 0.38, s * 0.26, s * 0.06, 0, 0, Math.PI * 2)
+      c.fill()
+
+      // head + pointed snout
+      c.fillStyle = '#d2762f'
+      c.beginPath()
+      c.ellipse(s * 0.5, -s * 0.66, s * 0.2, s * 0.17, 0, 0, Math.PI * 2)
+      c.fill()
+      c.beginPath()
+      c.moveTo(s * 0.58, -s * 0.72)
+      c.lineTo(s * 0.86, -s * 0.6)
+      c.lineTo(s * 0.58, -s * 0.54)
+      c.closePath()
+      c.fill()
+      // ears
+      c.fillStyle = '#a1521d'
+      for (const ox of [0.38, 0.56]) {
+        c.beginPath()
+        c.moveTo(s * ox, -s * 0.78)
+        c.lineTo(s * (ox + 0.06), -s * 1.0)
+        c.lineTo(s * (ox + 0.14), -s * 0.76)
+        c.closePath()
+        c.fill()
+      }
+      // eye + nose
+      c.fillStyle = '#20160f'
+      c.beginPath()
+      c.arc(s * 0.55, -s * 0.7, s * 0.04, 0, Math.PI * 2)
+      c.arc(s * 0.86, -s * 0.6, s * 0.045, 0, Math.PI * 2)
+      c.fill()
+    }
+
+    function drawDeer(c: CanvasRenderingContext2D, s: number, gait: number, moving: boolean): void {
+      const swing = moving ? Math.sin(gait) : 0
+      const swing2 = moving ? Math.sin(gait + Math.PI) : 0
+
+      c.strokeStyle = '#7d5533'
+      c.lineWidth = s * 0.055
+      c.lineCap = 'round'
+      const legs: [number, number][] = [
+        [-s * 0.3, swing],
+        [-s * 0.22, swing2 * 0.7],
+        [s * 0.24, swing2],
+        [s * 0.32, swing * 0.7]
+      ]
+      for (const [lx, sw] of legs) {
+        c.beginPath()
+        c.moveTo(lx, -s * 0.45)
+        c.quadraticCurveTo(lx + sw * s * 0.06, -s * 0.24, lx + sw * s * 0.13, 0)
+        c.stroke()
+      }
+
+      // body
+      c.fillStyle = '#a0714a'
+      c.beginPath()
+      c.ellipse(0, -s * 0.58, s * 0.44, s * 0.2, 0, 0, Math.PI * 2)
+      c.fill()
+      // short tail
+      c.beginPath()
+      c.ellipse(-s * 0.44, -s * 0.62, s * 0.07, s * 0.1, 0.3, 0, Math.PI * 2)
+      c.fill()
+
+      // Neck sweeping up to the head, dipping when grazing. The dip is
+      // deliberately shallow — a full head-to-the-floor pose swings the antlers
+      // down with it and reads as a scribble at this size.
+      const graze = moving ? 0 : 1
+      const headX = s * (0.5 + graze * 0.12)
+      const headY = -s * (0.95 - graze * 0.46)
+      c.strokeStyle = '#a0714a'
+      c.lineWidth = s * 0.15
+      c.beginPath()
+      c.moveTo(s * 0.3, -s * 0.62)
+      c.quadraticCurveTo(s * 0.46, -s * (0.82 - graze * 0.26), headX, headY)
+      c.stroke()
+
+      // head + muzzle
+      c.fillStyle = '#a0714a'
+      c.save()
+      c.translate(headX, headY)
+      c.rotate(graze * 0.5)
+      c.beginPath()
+      c.ellipse(0, 0, s * 0.16, s * 0.1, 0, 0, Math.PI * 2)
+      c.fill()
+      c.fillStyle = '#8a5d3b'
+      c.beginPath()
+      c.ellipse(s * 0.16, s * 0.02, s * 0.07, s * 0.06, 0, 0, Math.PI * 2)
+      c.fill()
+      // ear
+      c.fillStyle = '#a0714a'
+      c.beginPath()
+      c.ellipse(-s * 0.1, -s * 0.11, s * 0.05, s * 0.08, -0.4, 0, Math.PI * 2)
+      c.fill()
+      // eye
+      c.fillStyle = '#20160f'
+      c.beginPath()
+      c.arc(s * 0.05, -s * 0.02, s * 0.028, 0, Math.PI * 2)
+      c.fill()
+      // antlers — a forked pair of pale tines, kept short so they stay legible
+      c.strokeStyle = '#d9c7a7'
+      c.lineWidth = s * 0.038
+      c.lineCap = 'round'
+      for (const sgn of [-1, 1]) {
+        const bx = s * 0.03 * sgn
+        c.beginPath()
+        c.moveTo(bx, -s * 0.08)
+        c.lineTo(bx - s * 0.05, -s * 0.26)
+        c.moveTo(bx - s * 0.035, -s * 0.17)
+        c.lineTo(bx + s * 0.07, -s * 0.23)
+        c.moveTo(bx - s * 0.05, -s * 0.26)
+        c.lineTo(bx - s * 0.14, -s * 0.3)
+        c.stroke()
+      }
+      c.restore()
+    }
+
+    const DRAW: Record<Species, (c: CanvasRenderingContext2D, s: number, g: number, m: boolean) => void> = {
+      rabbit: drawRabbit,
+      fox: drawFox,
+      deer: drawDeer
+    }
+
+    function drawCritter(cr: Critter): void {
+      const moving = cr.rest <= 0
+      ctx!.save()
+      // A soft contact shadow keeps them planted on the dark forest floor.
+      ctx!.globalAlpha = 0.28
+      ctx!.fillStyle = '#04140a'
+      ctx!.beginPath()
+      ctx!.ellipse(cr.x, cr.y + 1, cr.scale * 0.5, cr.scale * 0.09, 0, 0, Math.PI * 2)
+      ctx!.fill()
+      ctx!.globalAlpha = 1
+
+      ctx!.translate(cr.x, cr.y)
+      ctx!.scale(cr.dir, 1)
+      DRAW[cr.species](ctx!, cr.scale, cr.gait, moving)
+      ctx!.restore()
+    }
+
+    function drawBird(b: Bird): void {
+      const s = b.scale
+      const beat = Math.sin(b.flap)
+      ctx!.save()
+      ctx!.translate(b.x, b.y)
+      ctx!.scale(b.dir, 1)
+      ctx!.globalAlpha = 0.55
+      ctx!.strokeStyle = '#22402f'
+      ctx!.lineWidth = Math.max(1.2, s * 0.17)
+      ctx!.lineCap = 'round'
+      // Two wing strokes whose tips rise and fall — a distant bird silhouette
+      // reads entirely from the wing angle.
+      ctx!.beginPath()
+      ctx!.moveTo(-s, -beat * s * 0.62)
+      ctx!.quadraticCurveTo(-s * 0.45, beat * s * 0.16, 0, 0)
+      ctx!.quadraticCurveTo(s * 0.45, beat * s * 0.16, s, -beat * s * 0.62)
+      ctx!.stroke()
+      ctx!.restore()
+    }
+
     function build(): void {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
       width = window.innerWidth
       height = window.innerHeight
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
       canvas!.width = width * dpr
       canvas!.height = height * dpr
       canvas!.style.width = `${width}px`
@@ -238,6 +604,31 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
 
       const leafCount = Math.max(20, Math.min(64, Math.round(width / 24)))
       leaves = Array.from({ length: leafCount }, () => spawnLeaf(false))
+
+      // One deer plus a handful of small animals — sized to the window so a
+      // narrow window doesn't get a crowded floor.
+      const smallCount = Math.max(3, Math.min(6, Math.round(width / 380)))
+      const roster: Species[] = ['deer']
+      for (let i = 0; i < smallCount; i++) roster.push(i % 2 === 0 ? 'rabbit' : 'fox')
+      critters = roster.map((sp) => spawnCritter(sp, false))
+
+      birds = Array.from({ length: Math.max(4, Math.min(10, Math.round(width / 220))) }, () => spawnBird(false))
+      fireflies = Array.from({ length: Math.max(8, Math.min(20, Math.round(width / 110))) }, spawnFirefly)
+    }
+
+    function onResize(): void {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2)
+      width = window.innerWidth
+      height = window.innerHeight
+      canvas!.width = width * dpr
+      canvas!.height = height * dpr
+      canvas!.style.width = `${width}px`
+      canvas!.style.height = `${height}px`
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
+      // Regrowing the whole treeline on every resize event stalls a window
+      // drag; stretch the cached scene until the window settles.
+      window.clearTimeout(resizeTimer)
+      resizeTimer = window.setTimeout(build, 140)
     }
 
     function drawLeaf(l: Leaf): void {
@@ -266,13 +657,71 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
       ctx!.restore()
     }
 
+    function updateCritters(dt: number): void {
+      for (const cr of critters) {
+        if (cr.rest > 0) {
+          cr.rest -= dt
+          continue
+        }
+        cr.nextRest -= dt
+        if (cr.nextRest <= 0) {
+          // Stop to graze/sniff, and sometimes turn around before moving on.
+          cr.rest = rnd(1.2, 3.4)
+          cr.nextRest = rnd(3, 8)
+          if (Math.random() < 0.4) cr.dir = (cr.dir * -1) as 1 | -1
+          continue
+        }
+        cr.x += cr.speed * cr.dir * dt
+        // Rabbits hop (one bound per cycle); the others take smooth strides.
+        cr.gait += dt * (cr.species === 'rabbit' ? 7.5 : cr.speed / cr.scale * 2.4)
+        const margin = cr.scale * 1.6
+        if (cr.x < -margin || cr.x > width + margin) {
+          Object.assign(cr, spawnCritter(cr.species, true))
+        }
+      }
+    }
+
     function tick(now: number): void {
       const elapsed = (now - startTime) / 1000
       const dt = Math.min(0.05, (now - lastTime) / 1000)
       lastTime = now
 
       ctx!.clearRect(0, 0, width, height)
+
+      // Birds fly before the treeline is blitted, so treetops occlude them and
+      // they read as flying beyond the forest rather than in front of it.
+      for (const b of birds) {
+        b.x += b.speed * b.dir * dt
+        b.flap += dt * b.flapRate
+        b.y += Math.sin(elapsed * 0.6 + b.x * 0.004) * 6 * dt
+        if (b.dir === 1 ? b.x > width + 60 : b.x < -60) Object.assign(b, spawnBird(true))
+        drawBird(b)
+      }
+
       if (scene) ctx!.drawImage(scene, 0, 0, width, height)
+
+      // Fireflies hover in the understory, in front of the near trunks.
+      for (const f of fireflies) {
+        f.phase += dt * f.rate
+        f.x += Math.sin(f.phase * 0.7) * f.drift * dt
+        f.y += Math.cos(f.phase) * 6 * dt
+        const glow = 0.25 + 0.75 * Math.max(0, Math.sin(f.phase * 1.6))
+        ctx!.globalAlpha = glow * 0.85
+        ctx!.fillStyle = '#f4f18a'
+        ctx!.beginPath()
+        ctx!.arc(f.x, f.y, f.radius, 0, Math.PI * 2)
+        ctx!.fill()
+        ctx!.globalAlpha = glow * 0.18
+        ctx!.beginPath()
+        ctx!.arc(f.x, f.y, f.radius * 3.4, 0, Math.PI * 2)
+        ctx!.fill()
+      }
+      ctx!.globalAlpha = 1
+
+      // Ground animals walk in front of the near treeline. Painted far-to-near
+      // so the ones higher up the floor sit behind the closer ones.
+      updateCritters(dt)
+      for (const cr of [...critters].sort((a, b) => a.y - b.y)) drawCritter(cr)
 
       const wind = Math.sin(elapsed * 0.35) * 0.6 + 0.4 // gentle gusts
       for (const l of leaves) {
@@ -293,12 +742,13 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
     build()
     startTime = performance.now()
     lastTime = startTime
-    window.addEventListener('resize', build)
+    window.addEventListener('resize', onResize)
     frame = requestAnimationFrame(tick)
 
     return () => {
       cancelAnimationFrame(frame)
-      window.removeEventListener('resize', build)
+      window.clearTimeout(resizeTimer)
+      window.removeEventListener('resize', onResize)
     }
   }, [])
 

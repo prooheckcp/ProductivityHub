@@ -1,0 +1,93 @@
+.wakatime__form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-top: 0.75rem;
+}
+
+.wakatime__input {
+  flex: 1 1 16rem;
+  min-width: 0;
+  padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+.wakatime__input:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.wakatime__link {
+  display: inline-block;
+  margin-top: 0.6rem;
+  color: var(--accent);
+  font-size: 0.85rem;
+  text-decoration: none;
+}
+
+.wakatime__link:hover {
+  text-decoration: underline;
+}
+
+.wakatime__sub {
+  margin: 0.5rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.wakatime__error {
+  margin: 0.6rem 0 0;
+  color: var(--danger, #e5484d);
+  font-size: 0.85rem;
+}
+
+.wakatime__progress {
+  margin-top: 0.75rem;
+}
+
+.wakatime__bar {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--surface-hover);
+  overflow: hidden;
+}
+
+.wakatime__bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-gradient);
+  transition: width 0.4s ease;
+}
+
+.wakatime__done {
+  margin-top: 0.75rem;
+}
+
+.wakatime__headline {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.wakatime__languages {
+  list-style: none;
+  margin: 0.75rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.wakatime__languages li {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  font-size: 0.9rem;
+  color: var(--text-secondary);
+}

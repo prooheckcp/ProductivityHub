@@ -53,9 +53,43 @@ export type CodeStatsResult = {
   totalMs: number
   byLanguage: CodeStatsEntry[]
   byProject: CodeStatsEntry[]
-  /** Per-project file breakdown, keyed by the same key as byProject's entries. */
+  /** Per-project file breakdown, keyed by the same key as byProject's entries.
+   * Live tracking only — imported history has no file attribution. */
   byProjectFile: Record<string, CodeStatsEntry[]>
+  /** How much of totalMs came from imported history, so the UI can say so. */
+  importedMs: number
 }
+
+// ---- Imported coding history (WakaTime) ----
+
+// Day-granularity, because that's all a WakaTime daily dump carries: no files,
+// no projects, no start times. Stored apart from CodingSession so the ~1/min
+// rewrite of coding-sessions.json never has to carry years of history.
+export type ImportedCodingDay = {
+  /** 'YYYY-MM-DD' in the user's WakaTime timezone. */
+  date: string
+  /** Canonical language name (already run through resolveWakaTimeLanguage). */
+  language: string
+  ms: number
+}
+
+export type WakaTimeImportSummary = {
+  /** Days imported (only those strictly before the cutoff). */
+  days: number
+  totalMs: number
+  /** Time in languages we don't track, reported so the UI can account for it. */
+  skippedMs: number
+  /** 'YYYY-MM-DD' — nothing on or after this date was imported. */
+  cutoffDate: string
+  importedAt: number
+  topLanguages: { language: string; ms: number }[]
+}
+
+export type WakaTimeImportState =
+  | { status: 'idle' }
+  | { status: 'pending'; dumpId: string | null; startedAt: number; percent: number }
+  | { status: 'done'; summary: WakaTimeImportSummary }
+  | { status: 'error'; message: string }
 
 export type CodeTrackerStatus = {
   port: number
@@ -485,6 +519,7 @@ export type DataBundle = {
   alarms: Alarm[]
   countdownTimers: CountdownTimer[]
   codingSessions: CodingSession[]
+  importedCodingDays: ImportedCodingDay[]
   notes: Note[]
   noteGroups: NoteGroup[]
   noteFiles: NoteFile[]

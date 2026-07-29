@@ -5,6 +5,7 @@ import type {
   AppSettings,
   CategoryFormInput,
   CountdownTimerFormInput,
+  ImportedCodingDay,
   NoteFileFormInput,
   NoteFormInput,
   NoteGroupFormInput,
@@ -12,7 +13,8 @@ import type {
   StatsQuery,
   TaskFormInput,
   TaskStatus,
-  TimerFormInput
+  TimerFormInput,
+  WakaTimeImportSummary
 } from '../shared/types'
 import { getAppIconDataUrl } from './appIcons'
 import { getAppDetail } from './appDetailStats'
@@ -38,6 +40,16 @@ import {
   resetCodingProgress
 } from './store/achievements'
 import { resetCodingSessions } from './store/codeSessions'
+import { getWakaTimeImportState } from './store/importedCoding'
+import {
+  clearImportedDays,
+  firstTrackedDate,
+  markImportFailed,
+  markImportPending,
+  resumableImport,
+  saveImportedDays,
+  storeKeyForPendingImport
+} from './wakatimeImport'
 import {
   createAlarm,
   createCountdownTimer,
@@ -198,6 +210,25 @@ export function registerIpcHandlers(): void {
     resetCodeTracking()
   })
   ipcMain.handle('apps:getIcon', (_event, path: string | null) => getAppIconDataUrl(path))
+
+  // ---- WakaTime history import ----
+  // The renderer drives this (it holds the Supabase session needed to call the
+  // edge function); main owns persistence and the encrypted key.
+  ipcMain.handle('wakatime:getState', () => getWakaTimeImportState())
+  ipcMain.handle('wakatime:firstTrackedDate', () => firstTrackedDate())
+  ipcMain.handle('wakatime:beginImport', (_event, apiKey: string) => {
+    storeKeyForPendingImport(apiKey)
+    markImportPending(null, 0)
+  })
+  ipcMain.handle('wakatime:updateProgress', (_event, dumpId: string | null, percent: number) =>
+    markImportPending(dumpId, percent)
+  )
+  ipcMain.handle('wakatime:saveImport', (_event, days: ImportedCodingDay[], summary: WakaTimeImportSummary) =>
+    saveImportedDays(days, summary)
+  )
+  ipcMain.handle('wakatime:fail', (_event, message: string) => markImportFailed(message))
+  ipcMain.handle('wakatime:clear', () => clearImportedDays())
+  ipcMain.handle('wakatime:resume', () => resumableImport())
 
   // ---- Settings ----
   ipcMain.handle('settings:get', () => getSettings())

@@ -5,16 +5,33 @@ import type { DecorationProps, Gradient } from './types'
 // --- Scene tuning ------------------------------------------------------------
 // A single large cherry blossom tree drawn procedurally: a recursive, tapering
 // branch structure topped with fluffy blossom clusters, over a soft dawn glow,
-// with petals drifting off the canopy on a gentle wind. The tree itself is
-// deterministic (seeded RNG) so it stays put across resizes; only the petals
-// animate, and the static tree is cached to an offscreen canvas so each frame
-// is just a blit plus the petal pass.
+// with petals drifting off the canopy on a gentle wind.
+//
+// Cost matters here — this runs the moment the theme is applied, so the tree is
+// deliberately cheap to grow: a shallow recursion with a hard cap on blossom
+// clusters, baked once into three cached layers (glow / branches / canopy).
+// Every frame is then just three blits plus the petal pass, and the tree sways
+// because the two tree layers are blitted through a shear transform anchored at
+// the ground — the canopy leans a little further than the trunk, so it rustles
+// against the branches instead of moving like a rigid cutout.
 
 const TRUNK_COLORS = ['#7a5443', '#6b4436', '#5c3a2e']
 // Layered from pale to deep so the canopy reads as soft, sunlit blossom masses
 // rather than flat pink blobs.
 const BLOSSOM_COLORS = ['#ffe3ef', '#ffc8de', '#f9a8ca', '#f386b0']
 const PETAL_COLORS = ['#ffd0e2', '#ffbcd6', '#f9a8ca']
+
+// Hard ceiling on canopy detail. The old tree grew to depth 9 with a ~2.9
+// branching factor (≈17k limbs, >100k blossom arcs) which is what made the
+// theme take seconds to appear. A few hundred clusters is visually equivalent
+// at this scale and builds in a couple of milliseconds.
+const MAX_BLOSSOMS = 300
+// Horizontal breathing room baked into the cached layers so the sway shear
+// never drags an empty edge into view.
+const PAD = 72
+// How far the trunk / canopy lean per pixel of height, at full gust.
+const TRUNK_SWAY = 0.011
+const CANOPY_SWAY = 0.024
 
 function rand(rng: () => number, min: number, max: number): number {
   return min + rng() * (max - min)
@@ -47,6 +64,8 @@ type Petal = {
   color: string
 }
 
+type Layer = { cvs: HTMLCanvasElement; c: CanvasRenderingContext2D }
+
 function SakuraDecoration(_props: DecorationProps): JSX.Element {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
@@ -60,12 +79,32 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
     let frame = 0
     let startTime = performance.now()
     let lastTime = startTime
+    let resizeTimer = 0
 
-    // The static tree + glow, pre-rendered once per build.
-    let scene: HTMLCanvasElement | null = null
+    // Static layers, pre-rendered once per build. Kept separate so the tree can
+    // sway without re-rendering it and without dragging the glow along with it.
+    let glowLayer: Layer | null = null
+    let branchLayer: Layer | null = null
+    let canopyLayer: Layer | null = null
     // Where petals are born (roughly the canopy footprint).
     let canopy = { x: 0, y: 0, w: 0, h: 0 }
     let petals: Petal[] = []
+
+    function dprOf(): number {
+      return Math.min(window.devicePixelRatio || 1, 2)
+    }
+
+    // A padded offscreen layer whose logical origin is inset by PAD, so drawing
+    // can spill past both screen edges and still survive the sway shear.
+    function makeLayer(): Layer {
+      const dpr = dprOf()
+      const cvs = document.createElement('canvas')
+      cvs.width = Math.ceil((width + PAD * 2) * dpr)
+      cvs.height = Math.ceil(height * dpr)
+      const c = cvs.getContext('2d')!
+      c.setTransform(dpr, 0, 0, dpr, PAD * dpr, 0)
+      return { cvs, c }
+    }
 
     function drawPetalShape(c: CanvasRenderingContext2D, s: number): void {
       // A single rounded blossom petal with a soft notch at the wide end.
@@ -84,24 +123,23 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
       cy: number,
       spread: number
     ): void {
-      const puffs = 5 + Math.floor(rng() * 5)
+      const puffs = 3 + Math.floor(rng() * 3)
       for (let i = 0; i < puffs; i++) {
         const px = cx + rand(rng, -spread, spread)
         const py = cy + rand(rng, -spread, spread)
-        const r = rand(rng, spread * 0.5, spread * 1.05)
-        const color = BLOSSOM_COLORS[Math.floor(rng() * BLOSSOM_COLORS.length)]
+        const r = rand(rng, spread * 0.6, spread * 1.15)
         c.globalAlpha = rand(rng, 0.45, 0.8)
-        c.fillStyle = color
+        c.fillStyle = BLOSSOM_COLORS[Math.floor(rng() * BLOSSOM_COLORS.length)]
         c.beginPath()
         c.arc(px, py, r, 0, Math.PI * 2)
         c.fill()
       }
-      // A couple of crisp little five-petal flowers on top for detail.
-      const flowers = 1 + Math.floor(rng() * 2)
-      for (let f = 0; f < flowers; f++) {
-        const fx = cx + rand(rng, -spread, spread)
-        const fy = cy + rand(rng, -spread, spread)
-        const fs = rand(rng, spread * 0.24, spread * 0.36)
+      // One crisp little five-petal flower on a minority of clusters — enough
+      // detail to read as blossom up close, cheap enough to stay fast.
+      if (rng() < 0.28) {
+        const fx = cx + rand(rng, -spread * 0.6, spread * 0.6)
+        const fy = cy + rand(rng, -spread * 0.6, spread * 0.6)
+        const fs = rand(rng, spread * 0.26, spread * 0.38)
         c.save()
         c.translate(fx, fy)
         c.rotate(rng() * Math.PI)
@@ -113,7 +151,6 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
           drawPetalShape(c, fs)
           c.restore()
         }
-        c.globalAlpha = 0.9
         c.fillStyle = '#f9c0d8'
         c.beginPath()
         c.arc(0, 0, fs * 0.32, 0, Math.PI * 2)
@@ -150,39 +187,35 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
       c.quadraticCurveTo(cx, cy, ex, ey)
       c.stroke()
 
-      if (depth <= 0 || len < 14) {
-        blossoms.push({ x: ex, y: ey, r: rand(rng, 14, 26) })
+      if (depth <= 0 || len < 18) {
+        if (blossoms.length < MAX_BLOSSOMS) blossoms.push({ x: ex, y: ey, r: rand(rng, 16, 30) })
         return
       }
 
       // Blossoms also cling along the upper, thinner limbs — not just the tips.
-      if (depth <= 2 && rng() < 0.6) {
-        blossoms.push({ x: ex, y: ey, r: rand(rng, 12, 20) })
+      if (depth <= 2 && rng() < 0.5 && blossoms.length < MAX_BLOSSOMS) {
+        blossoms.push({ x: ex, y: ey, r: rand(rng, 13, 22) })
       }
 
-      const children = rng() < 0.35 ? 3 : 2
+      const children = rng() < 0.2 && depth >= 3 ? 3 : 2
       for (let i = 0; i < children; i++) {
-        const spread = rand(rng, 0.28, 0.62) * (i % 2 === 0 ? 1 : -1)
+        const spread = rand(rng, 0.3, 0.66) * (i % 2 === 0 ? 1 : -1)
         const nextLen = len * rand(rng, 0.68, 0.82)
         growBranch(c, rng, ex, ey, nextLen, angle + curve + spread, lineWidth * 0.72, depth - 1, blossoms)
       }
       // Occasional straight-ish continuation keeps the canopy from splitting
-      // too symmetrically.
-      if (rng() < 0.5) {
-        growBranch(c, rng, ex, ey, len * 0.7, angle + curve + rand(rng, -0.15, 0.15), lineWidth * 0.7, depth - 1, blossoms)
+      // too symmetrically — restricted to the lower limbs so it doesn't
+      // multiply the leaf count.
+      if (depth >= 4 && rng() < 0.45) {
+        growBranch(c, rng, ex, ey, len * 0.72, angle + curve + rand(rng, -0.15, 0.15), lineWidth * 0.7, depth - 1, blossoms)
       }
     }
 
-    function buildScene(): HTMLCanvasElement {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const off = document.createElement('canvas')
-      off.width = width * dpr
-      off.height = height * dpr
-      const c = off.getContext('2d')!
-      c.setTransform(dpr, 0, 0, dpr, 0, 0)
-
+    function buildLayers(): void {
       // --- soft dawn glow behind everything ---
-      const glow = c.createRadialGradient(
+      glowLayer = makeLayer()
+      const g = glowLayer.c
+      const glow = g.createRadialGradient(
         width * 0.72,
         height * 0.18,
         0,
@@ -193,35 +226,43 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
       glow.addColorStop(0, 'rgba(255, 244, 249, 0.55)')
       glow.addColorStop(0.5, 'rgba(255, 224, 238, 0.18)')
       glow.addColorStop(1, 'rgba(255, 224, 238, 0)')
-      c.fillStyle = glow
-      c.fillRect(0, 0, width, height)
+      g.fillStyle = glow
+      g.fillRect(-PAD, 0, width + PAD * 2, height)
 
-      // --- the tree ---
-      const rng = makeRng(0x5a4b12)
+      // A soft ground shadow anchors the trunk (stays put; it isn't swayed).
       const baseX = width * 0.24
-      const baseY = height + 8
-      const trunkLen = Math.max(120, height * 0.2)
+      const trunkLen = Math.max(140, height * 0.22)
+      g.save()
+      g.globalAlpha = 0.12
+      g.fillStyle = '#b25a86'
+      g.beginPath()
+      g.ellipse(baseX, height - 4, trunkLen * 0.7, 18, 0, 0, Math.PI * 2)
+      g.fill()
+      g.restore()
+
+      // --- the tree: branches on one layer, blossoms on another ---
+      branchLayer = makeLayer()
+      const blossoms: BlossomPoint[] = []
+      const rng = makeRng(0x5a4b12)
+      const depth = width < 720 ? 5 : 6
       // Lean the trunk gently up-and-right so the canopy sprawls across the
       // top of the screen.
-      const blossoms: BlossomPoint[] = []
-      const depth = width < 720 ? 8 : 9
+      growBranch(
+        branchLayer.c,
+        rng,
+        baseX,
+        height + 8,
+        trunkLen,
+        -Math.PI / 2 + 0.18,
+        Math.max(18, trunkLen * 0.15),
+        depth,
+        blossoms
+      )
 
-      // A soft ground shadow anchors the trunk.
-      c.save()
-      c.globalAlpha = 0.12
-      c.fillStyle = '#b25a86'
-      c.beginPath()
-      c.ellipse(baseX, height - 4, trunkLen * 0.7, 18, 0, 0, Math.PI * 2)
-      c.fill()
-      c.restore()
-
-      growBranch(c, rng, baseX, baseY, trunkLen, -Math.PI / 2 + 0.18, Math.max(16, trunkLen * 0.14), depth, blossoms)
-
-      // Draw blossom clusters back-to-front-ish; a couple of low fallen-petal
-      // drifts on the ground add a finished, lived-in feel.
+      canopyLayer = makeLayer()
       const clusterRng = makeRng(0x1f77b4)
       for (const b of blossoms) {
-        drawBlossomCluster(c, clusterRng, b.x, b.y, b.r)
+        drawBlossomCluster(canopyLayer.c, clusterRng, b.x, b.y, b.r)
       }
 
       canopy = {
@@ -234,18 +275,14 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
       const maxY = blossoms.reduce((m, b) => Math.max(m, b.y), 0)
       canopy.w = Math.max(1, maxX - canopy.x)
       canopy.h = Math.max(1, maxY - canopy.y)
-
-      return off
     }
 
     function spawnPetal(fresh: boolean): Petal {
       // Petals are born within the canopy footprint and drift down & across.
       const r = Math.random
-      const x = canopy.x + r() * canopy.w
-      const y = fresh ? -20 : canopy.y + r() * canopy.h
       return {
-        x,
-        y,
+        x: canopy.x + r() * canopy.w,
+        y: fresh ? -20 : canopy.y + r() * canopy.h,
         size: 4 + r() * 4,
         rot: r() * Math.PI * 2,
         spin: (r() - 0.5) * 0.06,
@@ -256,20 +293,32 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
       }
     }
 
-    function build(): void {
+    // Cheap part of a resize: match the visible canvas to the window so the
+    // frame isn't letterboxed. The expensive tree rebuild is debounced.
+    function resizeCanvas(): void {
       width = window.innerWidth
       height = window.innerHeight
-      const dpr = Math.min(window.devicePixelRatio || 1, 2)
-      canvas!.width = width * dpr
-      canvas!.height = height * dpr
+      const dpr = dprOf()
+      canvas!.width = Math.ceil(width * dpr)
+      canvas!.height = Math.ceil(height * dpr)
       canvas!.style.width = `${width}px`
       canvas!.style.height = `${height}px`
       ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
 
-      scene = buildScene()
-
-      const petalCount = Math.max(24, Math.min(60, Math.round(width / 26)))
+    function build(): void {
+      resizeCanvas()
+      buildLayers()
+      const petalCount = Math.max(20, Math.min(46, Math.round(width / 34)))
       petals = Array.from({ length: petalCount }, () => spawnPetal(false))
+    }
+
+    function onResize(): void {
+      // Rescale immediately (the cached layers just stretch for a moment),
+      // regrow the tree once the window settles.
+      resizeCanvas()
+      window.clearTimeout(resizeTimer)
+      resizeTimer = window.setTimeout(build, 140)
     }
 
     function drawPetal(p: Petal): void {
@@ -278,14 +327,19 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
       ctx!.rotate(p.rot)
       ctx!.globalAlpha = 0.85
       ctx!.fillStyle = p.color
-      // reuse the blossom petal shape
-      const s = p.size
-      ctx!.beginPath()
-      ctx!.moveTo(0, -s)
-      ctx!.bezierCurveTo(s * 0.9, -s * 0.6, s * 0.7, s * 0.6, 0, s)
-      ctx!.bezierCurveTo(-s * 0.7, s * 0.6, -s * 0.9, -s * 0.6, 0, -s)
-      ctx!.closePath()
-      ctx!.fill()
+      drawPetalShape(ctx!, p.size)
+      ctx!.restore()
+    }
+
+    // Blit a padded layer through a shear anchored at the ground line, so the
+    // base stays planted and everything above it leans by `lean` px/px.
+    function blitSwayed(layer: Layer, lean: number, bob: number, alpha: number): void {
+      const dpr = dprOf()
+      ctx!.save()
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
+      ctx!.transform(1, 0, -lean, 1, lean * height, bob)
+      ctx!.globalAlpha = alpha
+      ctx!.drawImage(layer.cvs, -PAD, 0, width + PAD * 2, height)
       ctx!.restore()
     }
 
@@ -294,20 +348,33 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
       const dt = Math.min(0.05, (now - lastTime) / 1000)
       lastTime = now
 
+      const dpr = dprOf()
+      ctx!.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx!.clearRect(0, 0, width, height)
-      // Soften the whole tree so it sits behind UI content as an atmospheric
-      // backdrop rather than a solid pink wall — page text stays readable.
-      if (scene) {
-        ctx!.globalAlpha = 0.68
-        ctx!.drawImage(scene, 0, 0, width, height)
-        ctx!.globalAlpha = 1
+
+      // Two detuned sines read as a breeze that swells and eases rather than a
+      // metronome; the slow envelope adds occasional stronger gusts.
+      const envelope = 0.55 + 0.45 * Math.sin(elapsed * 0.17)
+      const swayBase = (Math.sin(elapsed * 0.5) * 0.65 + Math.sin(elapsed * 0.21 + 1.3) * 0.35) * envelope
+
+      // The whole tree sits behind UI content as an atmospheric backdrop rather
+      // than a solid pink wall — page text stays readable.
+      if (glowLayer) {
+        ctx!.drawImage(glowLayer.cvs, -PAD, 0, width + PAD * 2, height)
       }
+      if (branchLayer) blitSwayed(branchLayer, swayBase * TRUNK_SWAY, 0, 0.68)
+      if (canopyLayer) {
+        // The canopy leans further and bobs slightly, so blossom masses drift
+        // against the limbs holding them.
+        blitSwayed(canopyLayer, swayBase * CANOPY_SWAY, Math.sin(elapsed * 0.75) * 2.5, 0.68)
+      }
+      ctx!.globalAlpha = 1
 
       const wind = Math.sin(elapsed * 0.3) * 0.6 + 0.5 // 0..1-ish gentle gusts
       for (const p of petals) {
         p.swayPhase += dt * 1.4
         p.y += p.fall * dt
-        p.x += (Math.sin(p.swayPhase) * p.sway * dt) + wind * 14 * dt
+        p.x += Math.sin(p.swayPhase) * p.sway * dt + wind * 14 * dt
         p.rot += p.spin + wind * 0.01
         if (p.y > height + 20 || p.x > width + 30) {
           Object.assign(p, spawnPetal(true))
@@ -322,12 +389,13 @@ function SakuraDecoration(_props: DecorationProps): JSX.Element {
     build()
     startTime = performance.now()
     lastTime = startTime
-    window.addEventListener('resize', build)
+    window.addEventListener('resize', onResize)
     frame = requestAnimationFrame(tick)
 
     return () => {
       cancelAnimationFrame(frame)
-      window.removeEventListener('resize', build)
+      window.clearTimeout(resizeTimer)
+      window.removeEventListener('resize', onResize)
     }
   }, [])
 

@@ -5,6 +5,7 @@ import { CATEGORY_AUTO_DETECT_SUPPORTED, getAppCategory } from './appCategory'
 import { currentCodingSession } from './codeTracker'
 import { listAppUsageSessions } from './store/appUsage'
 import { listCodingSessions } from './store/codeSessions'
+import { listImportedCodingDays } from './store/importedCoding'
 import { listTimers, listTimerSessions } from './store/timers'
 import { listCategories, listProjects, listTasks } from './store/todo'
 
@@ -170,6 +171,54 @@ export function getTodoStats(query: StatsQuery): TodoStatsResult {
 
 type CodeInterval = { startedAt: number; endedAt: number; language: string; projectName: string | null; filePath: string; fileName: string }
 
+/** The single project bucket all imported history lands in — the daily WakaTime
+ * dump carries no project or file attribution, so inventing one per language
+ * would be a lie. */
+export const IMPORTED_PROJECT_LABEL = 'WakaTime (imported)'
+
+// Imported data is stored per (day, language) with no clock times, so to reuse
+// the existing overlap-based aggregation we lay each day's languages end to end
+// starting at that day's local midnight. Exact placement doesn't matter — only
+// that every interval stays inside its own day, which is what keeps range
+// clamping ('1d' / '7d' / custom) honest at the boundaries.
+function buildImportedIntervals(): CodeInterval[] {
+  const byDate = new Map<string, { language: string; ms: number }[]>()
+  for (const day of listImportedCodingDays()) {
+    if (!isTrackedLanguage(day.language) || day.ms <= 0) continue
+    const bucket = byDate.get(day.date)
+    if (bucket) bucket.push(day)
+    else byDate.set(day.date, [day])
+  }
+
+  const intervals: CodeInterval[] = []
+  for (const [date, languages] of byDate.entries()) {
+    const [year, month, dayOfMonth] = date.split('-').map(Number)
+    if (!year || !month || !dayOfMonth) continue
+    const midnight = new Date(year, month - 1, dayOfMonth).getTime()
+    // A day can't hold more than 24h; scale down rather than spill into the next
+    // day, which would corrupt that day's totals.
+    const total = languages.reduce((sum, entry) => sum + entry.ms, 0)
+    const dayMs = 24 * 60 * 60 * 1000
+    const scale = total > dayMs ? dayMs / total : 1
+
+    let cursor = midnight
+    for (const entry of languages) {
+      const ms = Math.floor(entry.ms * scale)
+      if (ms <= 0) continue
+      intervals.push({
+        startedAt: cursor,
+        endedAt: cursor + ms,
+        language: entry.language,
+        projectName: IMPORTED_PROJECT_LABEL,
+        filePath: `wakatime:${date}:${entry.language}`,
+        fileName: entry.language
+      })
+      cursor += ms
+    }
+  }
+  return intervals
+}
+
 function sumCodeByKey(
   intervals: CodeInterval[],
   rangeStart: number,
@@ -253,10 +302,19 @@ export function getCodeStats(query: StatsQuery): CodeStatsResult {
     })
   }
 
-  const byLanguage = sumCodeByKey(intervals, start, end, (i) => i.language, (i) => i.language)
-  const byProject = sumCodeByKey(intervals, start, end, (i) => i.projectName ?? 'No project', (i) => i.projectName ?? 'No project')
+  const imported = buildImportedIntervals()
+  const combined = [...intervals, ...imported]
+
+  const byLanguage = sumCodeByKey(combined, start, end, (i) => i.language, (i) => i.language)
+  const byProject = sumCodeByKey(combined, start, end, (i) => i.projectName ?? 'No project', (i) => i.projectName ?? 'No project')
+  // File breakdown stays live-only — imported days have no file attribution, and
+  // a modal listing one synthetic "file" per language would be noise.
   const byProjectFile = sumCodeByProjectAndFile(intervals, start, end)
   const totalMs = byLanguage.reduce((sum, entry) => sum + entry.ms, 0)
+  const importedMs = imported.reduce(
+    (sum, i) => sum + Math.max(0, Math.min(i.endedAt, end) - Math.max(i.startedAt, start)),
+    0
+  )
 
-  return { totalMs, byLanguage, byProject, byProjectFile }
+  return { totalMs, byLanguage, byProject, byProjectFile, importedMs }
 }

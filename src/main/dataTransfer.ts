@@ -8,6 +8,7 @@ import { getAchievementProgress, restoreAchievementProgress } from './store/achi
 import { listAppUsageSessions, restoreAppUsageSessions } from './store/appUsage'
 import { listAlarms, listCountdownTimers, restoreAlarms, restoreCountdownTimers } from './store/clock'
 import { listCodingSessions, restoreCodingSessions } from './store/codeSessions'
+import { listImportedCodingDays, replaceImportedCodingDays } from './store/importedCoding'
 import { listNoteFiles, listNoteGroups, listNotes, restoreNotesData } from './store/notes'
 import { getSettings, setSettings } from './store/settings'
 import { listCategories, listProjects, listTasks, restoreTodoData } from './store/todo'
@@ -29,6 +30,7 @@ export function buildBundle(): DataBundle {
     alarms: listAlarms(),
     countdownTimers: listCountdownTimers(),
     codingSessions: listCodingSessions(),
+    importedCodingDays: listImportedCodingDays(),
     notes: listNotes(),
     noteGroups: listNoteGroups(),
     noteFiles: listNoteFiles()
@@ -51,6 +53,7 @@ export function restoreBundle(bundle: Partial<DataBundle>, options: { skipSettin
   if (bundle.alarms) restoreAlarms(bundle.alarms)
   if (bundle.countdownTimers) restoreCountdownTimers(bundle.countdownTimers)
   if (bundle.codingSessions) restoreCodingSessions(bundle.codingSessions)
+  if (bundle.importedCodingDays) replaceImportedCodingDays(bundle.importedCodingDays)
   if (bundle.notes || bundle.noteGroups || bundle.noteFiles)
     restoreNotesData(bundle.notes ?? [], bundle.noteGroups ?? [], bundle.noteFiles ?? [])
 }
