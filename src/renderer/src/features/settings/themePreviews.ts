@@ -308,7 +308,85 @@ const doge: Painter = (ctx, w, h) => {
   ctx.fillText('such theme', w * 0.06, h * 0.72)
 }
 
+// The avenue shot in miniature: one-point perspective down the street, tower
+// centred on the vanishing point, buildings closing in from both kerbs, light
+// trails converging. Same composition as the live scene, held still.
+const tokyo: Painter = (ctx, w, h) => {
+  const vpX = w * 0.5
+  const vpY = h * 0.58
+
+  band(ctx, w, 0, vpY, '#040917', '#14365f')
+  dots(ctx, 14, w, h * 0.35, 0.6, 'rgba(223, 232, 255, 0.45)')
+
+  // Tokyo Tower: flared base, main deck, mast.
+  const th = h * 0.62
+  const base = vpY + h * 0.02
+  const halfAt = (t: number): number => w * 0.09 * Math.pow(1 - t / 0.75, 1.5)
+  ctx.strokeStyle = '#ffb03a'
+  ctx.lineWidth = 1
+  for (const side of [-1, 1]) {
+    ctx.beginPath()
+    for (let i = 0; i <= 24; i++) {
+      const t = (i / 24) * 0.86
+      const px = vpX + side * (t >= 0.62 ? w * 0.012 : halfAt(t))
+      const py = base - th * t
+      if (i === 0) ctx.moveTo(px, py)
+      else ctx.lineTo(px, py)
+    }
+    ctx.stroke()
+  }
+  ctx.beginPath()
+  ctx.moveTo(vpX, base - th * 0.86)
+  ctx.lineTo(vpX, base - th)
+  ctx.stroke()
+  ctx.fillStyle = '#ff9a2e'
+  ctx.fillRect(vpX - w * 0.045, base - th * 0.52, w * 0.09, h * 0.016)
+
+  // Buildings marching toward the vanishing point on both sides.
+  ctx.fillStyle = '#0d1a35'
+  for (let i = 0; i < 5; i++) {
+    const p = 1 - i * 0.18
+    const bw = w * 0.13 * p
+    const bh = h * (0.34 - i * 0.05)
+    ctx.fillRect(vpX - w * 0.5 * p - bw * 0.2, vpY - bh, bw, bh + h * 0.2)
+    ctx.fillRect(vpX + w * 0.5 * p - bw * 0.8, vpY - bh, bw, bh + h * 0.2)
+  }
+  dots(ctx, 30, w, vpY, 0.5, 'rgba(214, 232, 255, 0.7)')
+
+  // Road, converging on the vanishing point.
+  ctx.fillStyle = '#0c1226'
+  ctx.beginPath()
+  ctx.moveTo(vpX - w * 0.02, vpY)
+  ctx.lineTo(vpX + w * 0.02, vpY)
+  ctx.lineTo(w * 1.05, h)
+  ctx.lineTo(-w * 0.05, h)
+  ctx.closePath()
+  ctx.fill()
+
+  // Light trails sweeping up the street.
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = 'rgba(255, 246, 224, 0.9)'
+  ctx.lineWidth = 2
+  ctx.beginPath()
+  ctx.moveTo(w * 0.72, h)
+  ctx.lineTo(vpX + w * 0.03, vpY + h * 0.03)
+  ctx.stroke()
+  ctx.strokeStyle = 'rgba(255, 90, 70, 0.85)'
+  ctx.beginPath()
+  ctx.moveTo(w * 0.2, h)
+  ctx.lineTo(vpX - w * 0.03, vpY + h * 0.03)
+  ctx.stroke()
+
+  // Lamp glow either side.
+  ctx.fillStyle = 'rgba(255, 196, 110, 0.85)'
+  ctx.beginPath()
+  ctx.arc(w * 0.13, vpY - h * 0.1, h * 0.025, 0, Math.PI * 2)
+  ctx.arc(w * 0.87, vpY - h * 0.06, h * 0.02, 0, Math.PI * 2)
+  ctx.fill()
+}
+
 export const THEME_PREVIEWS: Record<string, Painter> = {
+  tokyo,
   summer,
   spaceinvaders,
   flappybird,

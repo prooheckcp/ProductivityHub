@@ -28,12 +28,19 @@ type Layer = {
   spacing: number // px between trunks (smaller = more crowded)
   colors: [string, string] // [tier fill, shadow side]
   round: number // chance a tree is a rounded broadleaf instead of a fir
+  /**
+   * Trunk length as a fraction of tree height, which also sets where the canopy
+   * starts. The near row runs long: its foliage is painted over the animals, so
+   * a short trunk would drop the leaf line onto the forest floor and swallow
+   * them. A tall trunk leaves a clear band to walk in.
+   */
+  trunkFrac: number
 }
 
 const LAYERS: Layer[] = [
-  { seed: 0x1a2b, baseline: 0.64, minH: 0.2, maxH: 0.3, spacing: 54, colors: ['#8fc4a6', '#78b394'], round: 0.15 },
-  { seed: 0x3c4d, baseline: 0.8, minH: 0.3, maxH: 0.42, spacing: 74, colors: ['#3f9160', '#2f7a4c'], round: 0.22 },
-  { seed: 0x5e6f, baseline: 0.97, minH: 0.4, maxH: 0.54, spacing: 100, colors: ['#1d5f36', '#12492a'], round: 0.18 }
+  { seed: 0x1a2b, baseline: 0.64, minH: 0.2, maxH: 0.3, spacing: 54, colors: ['#8fc4a6', '#78b394'], round: 0.15, trunkFrac: 0.26 },
+  { seed: 0x3c4d, baseline: 0.8, minH: 0.3, maxH: 0.42, spacing: 74, colors: ['#3f9160', '#2f7a4c'], round: 0.22, trunkFrac: 0.26 },
+  { seed: 0x5e6f, baseline: 0.97, minH: 0.4, maxH: 0.54, spacing: 100, colors: ['#1d5f36', '#12492a'], round: 0.18, trunkFrac: 0.44 }
 ]
 
 function makeRng(seed: number): () => number {
@@ -101,10 +108,10 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
     let resizeTimer = 0
 
     // The treeline is baked in two pieces so the animals can be sandwiched
-    // between them. The split is at the TRUNK, not the whole tree: only the
-    // near row's logs go on the front canvas. Putting entire near trees in
-    // front buried the animals under their canopies — a deer showed as four
-    // disembodied legs.
+    // between them: the far layers and the forest-floor shadow behind, the whole
+    // near row (logs *and* their foliage) in front. Each tree draws its trunk
+    // before its own canopy, so a log always sits behind the leaves growing out
+    // of it, and animals — painted between the two canvases — pass behind both.
     let sceneBack: HTMLCanvasElement | null = null
     let sceneFront: HTMLCanvasElement | null = null
     let leaves: Leaf[] = []
@@ -112,8 +119,8 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
     let birds: Bird[] = []
     let fireflies: Firefly[] = []
 
-    const firTrunkH = (h: number): number => Math.max(10, h * 0.26)
-    const broadTrunkH = (h: number): number => Math.max(12, h * 0.4)
+    const firTrunkH = (h: number, frac: number): number => Math.max(10, h * frac)
+    const broadTrunkH = (h: number, frac: number): number => Math.max(12, h * Math.max(0.4, frac))
 
     // A tall, chunky log so the trunk reads clearly below the canopy rather
     // than hiding under it.
@@ -142,9 +149,10 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
       w: number,
       h: number,
       fill: string,
-      shadow: string
+      shadow: string,
+      trunkFrac: number
     ): void {
-      const trunkH = firTrunkH(h)
+      const trunkH = firTrunkH(h, trunkFrac)
       const canopyTop = baseY - h
       // Start the canopy just above the top of the trunk so the log stays
       // visible beneath it.
@@ -184,9 +192,10 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
       w: number,
       h: number,
       fill: string,
-      shadow: string
+      shadow: string,
+      trunkFrac: number
     ): void {
-      const trunkH = broadTrunkH(h)
+      const trunkH = broadTrunkH(h, trunkFrac)
       // A blobby round crown built from overlapping circles.
       const crownY = baseY - trunkH - (h - trunkH) * 0.42
       const r = (h - trunkH) * 0.5
@@ -221,10 +230,11 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
 
       LAYERS.forEach((layer, li) => {
         const isFront = li === LAYERS.length - 1
-        // Canopies always go behind the animals; only the near row's trunks are
-        // promoted to the front canvas so animals pass behind the logs.
-        const c = back.c
-        const trunkC = isFront ? front.c : back.c
+        // The near row goes entirely on the front canvas — trunk first, then its
+        // own canopy — so the foliage covers both the log it grows from and any
+        // animal walking past behind it.
+        const c = isFront ? front.c : back.c
+        const trunkC = c
         const rng = makeRng(layer.seed)
         const baseY = height * layer.baseline
         if (li < LAYERS.length - 1) {
@@ -258,11 +268,11 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
           const by = baseY + (rng() - 0.5) * height * 0.02
           if (rng() < layer.round) {
             const bw = w * 1.1
-            drawTrunk(trunkC, jx, by, bw, broadTrunkH(h))
-            drawBroadleafCrown(c, rng, jx, by, bw, h, layer.colors[0], layer.colors[1])
+            drawTrunk(trunkC, jx, by, bw, broadTrunkH(h, layer.trunkFrac))
+            drawBroadleafCrown(c, rng, jx, by, bw, h, layer.colors[0], layer.colors[1], layer.trunkFrac)
           } else {
-            drawTrunk(trunkC, jx, by, w, firTrunkH(h))
-            drawFirCanopy(c, jx, by, w, h, layer.colors[0], layer.colors[1])
+            drawTrunk(trunkC, jx, by, w, firTrunkH(h, layer.trunkFrac))
+            drawFirCanopy(c, jx, by, w, h, layer.colors[0], layer.colors[1], layer.trunkFrac)
           }
         }
       })
@@ -728,10 +738,10 @@ function ForestDecoration(_props: DecorationProps): JSX.Element {
 
       if (sceneBack) ctx!.drawImage(sceneBack, 0, 0, width, height)
 
-      // Ground animals walk in front of the far treeline but BEHIND the near
-      // trunks, which are blitted after them — so a fox passing a log is
-      // occluded by it instead of appearing to stand on top of it. Painted
-      // far-to-near amongst themselves.
+      // Ground animals walk in front of the far treeline but BEHIND the whole
+      // near row, which is blitted after them — so a fox passing a log is
+      // occluded by the log and by the foliage above it, instead of appearing to
+      // stand on top of either. Painted far-to-near amongst themselves.
       updateCritters(dt)
       for (const cr of [...critters].sort((a, b) => a.y - b.y)) drawCritter(cr)
 

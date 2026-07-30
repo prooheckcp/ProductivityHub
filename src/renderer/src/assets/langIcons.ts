@@ -17,23 +17,36 @@ const NAME_TO_FILE: Record<string, string> = {
   'C++': 'c++',
   C: 'c',
   'C#': 'csharp',
+  Batch: 'batch',
+  CSS: 'css',
   Dart: 'dart',
+  // Filenames that don't match the lowercased display name need an entry here;
+  // everything else would resolve through the fallback below anyway.
+  Dockerfile: 'docker',
   Go: 'go',
   HTML: 'html',
+  INI: 'ini',
   Java: 'java',
+  JavaScript: 'javascript',
   JSON: 'json',
   Kotlin: 'kotlin',
   Lua: 'lua',
   Luau: 'luau',
   Markdown: 'markdown',
+  'Objective-C': 'objectivec',
   Perl: 'perl',
   PHP: 'php',
+  PowerShell: 'powershell',
   Python: 'python',
   Ruby: 'ruby',
   Rust: 'rust',
   Scala: 'scala',
+  SCSS: 'scss',
+  Shell: 'shell',
+  SQL: 'sql',
   TOML: 'toml',
-  TypeScript: 'typescript'
+  TypeScript: 'typescript',
+  YAML: 'yaml'
 }
 
 // Returns the icon URL for a language, or null if we don't have one bundled.

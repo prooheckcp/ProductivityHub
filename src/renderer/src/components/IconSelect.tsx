@@ -67,8 +67,14 @@ export default function IconSelect({
     function onKey(event: KeyboardEvent): void {
       if (event.key === 'Escape') setOpen(false)
     }
-    // Any scroll/resize would detach the fixed menu from the trigger — just close.
-    function onScrollOrResize(): void {
+    // An *outside* scroll/resize detaches the fixed menu from its trigger, so
+    // close. But this listener is registered in capture phase on window, which
+    // also receives scroll events from the menu's own scrollable list — without
+    // this guard, wheeling over a long list closed it instantly and the
+    // scrollbar was unusable.
+    function onScrollOrResize(event: Event): void {
+      const target = event.target
+      if (target instanceof Node && menuRef.current?.contains(target)) return
       setOpen(false)
     }
     document.addEventListener('mousedown', onDocMouseDown)

@@ -1,0 +1,292 @@
+/* Rounded timer cards shared by the floating overlay window and the in-app
+   bottom-right corner. Does NOT touch html/body so it's safe in the app. */
+
+.corner-timers {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.corner-timer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 288px;
+  padding: 8px 12px 8px 8px;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--surface) 75%, black);
+  border-radius: 999px;
+  box-shadow: var(--shadow-md, 0 8px 24px rgba(15, 15, 20, 0.14));
+  animation: corner-timer-in 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* On the floating overlay the cards stay faint until hovered, so they don't
+   dominate the desktop; hovering (to reach a button) brings them to full. */
+.corner-timer--overlay {
+  opacity: 0.32;
+  transition: opacity 160ms ease;
+}
+
+.corner-timer--overlay:hover {
+  opacity: 1;
+}
+
+.corner-timer--clickable {
+  cursor: pointer;
+}
+
+.corner-timer--clickable:hover {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+@keyframes corner-timer-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.97);
+  }
+}
+
+.corner-timer__cover {
+  width: 40px;
+  height: 40px;
+  border-radius: 999px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.corner-timer__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.corner-timer__info {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.corner-timer__name {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 130px;
+}
+
+.corner-timer__clock {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary);
+}
+
+.corner-timer__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent);
+  animation: corner-timer-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes corner-timer-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.4;
+  }
+}
+
+.corner-timer__btn {
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  flex-shrink: 0;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.corner-timer__btn--play {
+  background: var(--accent-gradient);
+  color: var(--accent-contrast);
+}
+
+.corner-timer__btn--play:hover {
+  opacity: 0.85;
+}
+
+.corner-timer__pin {
+  color: var(--text-tertiary);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+}
+
+.corner-timer__pin:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.corner-timer__pin--active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+}
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-sunken: #f7f7f8;
+  --surface-hover: #eeeef0;
+  --surface-active: #e8e8ec;
+  --border: #e5e5e8;
+  --text-primary: #17171a;
+  --on-bg-text: #ffffff;
+  /* Soft shadow so title/back-link text on the themed page background stays
+     readable over busy animated scenes (e.g. Underwater's white text). */
+  --on-bg-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  --text-secondary: #4b4b54;
+  --text-tertiary: #75757e;
+  --accent: #6366f1;
+  --accent-2: #8b5cf6;
+  --accent-gradient: linear-gradient(135deg, var(--accent), var(--accent-2));
+  --accent-contrast: #ffffff;
+  --bg-gradient: linear-gradient(135deg, #6366f1, #8b5cf6);
+  --sidebar-bg: linear-gradient(135deg, #6366f1, #8b5cf6);
+  --font-family:
+    -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif;
+  --danger: #e5484d;
+  --success: #17a374;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --shadow-sm: 0 1px 3px rgba(15, 15, 20, 0.05);
+  --shadow-md: 0 8px 24px rgba(15, 15, 20, 0.1);
+}
+
+/* No OS-driven dark mode: every theme here (Indigo, Sakura, Underwater...) is
+   a light, colorful look, chosen explicitly in Settings — see ThemeContext's
+   applyToDocument, which pins these variables to their light values on every
+   render so a system dark-mode preference can't wash the theme out to black. */
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+}
+
+body {
+  background: var(--bg-gradient), var(--bg);
+  color: var(--text-primary);
+  font-family: var(--font-family);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+}
+
+input,
+button,
+textarea {
+  user-select: auto;
+  font-family: inherit;
+}
+
+#root {
+  height: 100%;
+}
+
+button {
+  cursor: pointer;
+  /* Every custom button in this app sets its own background/border/padding
+     where it wants one — this baseline just stops the browser's native button
+     chrome (a light bevel/gradient plus a border and default padding) from
+     ever showing through on ones that forget to. Component styles with higher
+     specificity still win. */
+  background: transparent;
+  border: none;
+  appearance: none;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+}
+
+button:focus {
+  outline: none;
+}
+
+button:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 999px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Shared simple form-field layout, reused by any create/edit modal. */
+.form-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-secondary);
+}
+
+.form-field input,
+.form-field textarea {
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  resize: vertical;
+}
+
+.form-field input:focus,
+.form-field textarea:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}

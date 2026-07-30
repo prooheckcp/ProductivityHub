@@ -157,6 +157,15 @@ language sql stable as $$
 $$;
 
 -- ---- Grants (this project doesn't auto-expose new tables) -------------------
+-- Owners read their own import record; that's all the client ever needs.
 grant select on public.wakatime_imports to authenticated;
+
+-- The edge function writes as `service_role`. Bypassing RLS is NOT enough —
+-- table-level privileges still apply, and this project was created with
+-- "Automatically expose new tables" OFF, so nothing is granted implicitly.
+-- Without these the function fails with:
+--   permission denied for table wakatime_imports
+grant select, insert on public.wakatime_imports to service_role;
+grant select, insert, update on public.coding_leaderboard to service_role;
 
 notify pgrst, 'reload schema';

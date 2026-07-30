@@ -15,6 +15,7 @@ export type Decoration =
   | 'flappybird'
   | 'pacman'
   | 'platformer'
+  | 'tokyo'
   | null
 
 export type GradientKind = 'color' | 'effect'

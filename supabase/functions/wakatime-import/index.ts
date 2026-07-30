@@ -359,23 +359,31 @@ Deno.serve(async (request: Request): Promise<Response> => {
         // Update in place when the user already has live time in this language,
         // insert otherwise. Never touches all_time_ms — that stays the client's
         // column, so the growth cap keeps guarding it untouched.
-        const { data: row } = await admin
+        //
+        // Writing `imported_ms: ms` (not += ms) keeps this idempotent, so a retry
+        // after a partial failure can't double-count.
+        const { data: row, error: readError } = await admin
           .from('coding_leaderboard')
           .select('user_id')
           .eq('user_id', user.id)
           .eq('language', language)
           .maybeSingle()
+        if (readError) return json({ error: `Leaderboard read failed: ${readError.message}` }, 500)
 
-        if (row) {
-          await admin
-            .from('coding_leaderboard')
-            .update({ imported_ms: ms })
-            .eq('user_id', user.id)
-            .eq('language', language)
-        } else {
-          await admin
-            .from('coding_leaderboard')
-            .insert({ user_id: user.id, language, all_time_ms: 0, imported_ms: ms })
+        // Never swallow these. A missing service_role GRANT fails here, and if
+        // the error is ignored the import reports success while the user silently
+        // gets no leaderboard credit at all.
+        const { error: writeError } = row
+          ? await admin
+              .from('coding_leaderboard')
+              .update({ imported_ms: ms })
+              .eq('user_id', user.id)
+              .eq('language', language)
+          : await admin
+              .from('coding_leaderboard')
+              .insert({ user_id: user.id, language, all_time_ms: 0, imported_ms: ms })
+        if (writeError) {
+          return json({ error: `Leaderboard write failed for ${language}: ${writeError.message}` }, 500)
         }
       }
 

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import type { AppSettings, FontChoice } from '@shared/types'
-import { DEFAULT_GRADIENT_ID, getGradient, GRADIENTS, type Gradient } from './gradients'
+import { DEFAULT_GRADIENT_ID, getGradient, GRADIENTS, resolveGradientId, type Gradient } from './gradients'
 
 export const FONT_STACKS: Record<FontChoice, string> = {
   system: `-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif`,
@@ -118,6 +118,16 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
 
   function load(): void {
     window.api.settings.get().then((loadedSettings) => {
+      // A saved theme that has since been retired gets rewritten to its
+      // successor once, here. getGradient would resolve it correctly either
+      // way, but the Settings picker matches on the raw stored id — without
+      // persisting it, the old theme would render fine while appearing to be
+      // unselected in the list.
+      const resolvedId = resolveGradientId(loadedSettings.backgroundGradient)
+      if (resolvedId !== loadedSettings.backgroundGradient) {
+        void window.api.settings.update({ backgroundGradient: resolvedId })
+        loadedSettings = { ...loadedSettings, backgroundGradient: resolvedId }
+      }
       setSettings(loadedSettings)
       setLoaded(true)
     })
