@@ -1,0 +1,236 @@
+.event-form__row {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+}
+
+.event-form__grow {
+  flex: 1;
+  min-width: 0;
+}
+
+.event-form__select {
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.event-form__select:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.event-form__datetime {
+  display: flex;
+  gap: 6px;
+}
+
+.event-form__datetime input {
+  flex: 1;
+  min-width: 0;
+  font: inherit;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.event-form__datetime input:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.event-form__toggle-row {
+  display: flex;
+  gap: 6px;
+}
+
+.event-form__toggle {
+  flex: 1;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.event-form__toggle:hover {
+  background: var(--surface-hover);
+}
+
+.event-form__toggle--active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.event-form__colors {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  max-width: 200px;
+}
+
+.event-form__color {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  box-shadow: 0 0 0 1px var(--border) inset;
+}
+
+.event-form__color--active {
+  /* Ring sits outside the swatch so the colour itself stays fully visible. */
+  border-color: var(--surface);
+  box-shadow: 0 0 0 2px var(--text-primary);
+}
+
+.event-form__recurrence {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+}
+
+.event-form__interval-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.event-form__interval-row input {
+  width: 72px;
+  font: inherit;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.event-form__recurrence input[type='date'] {
+  font: inherit;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.event-form__days {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.event-form__day {
+  width: 38px;
+  padding: 6px 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.event-form__day:hover {
+  background: var(--surface-hover);
+}
+
+.event-form__day--active {
+  border-color: transparent;
+  color: var(--accent-contrast);
+  background: var(--accent-gradient);
+}
+
+.event-form__reminders {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.event-form__reminder {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.event-form__reminder:hover {
+  background: var(--surface-hover);
+}
+
+.event-form__reminder--active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.event-form__hint {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  line-height: 1.45;
+}
+
+.event-form__error {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--danger);
+}
+
+.event-form__preview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border-left: 3px solid var(--accent);
+  background: var(--surface-sunken);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.event-form__preview-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+}
+
+.event-form__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+}
+
+.event-form__footer-right {
+  display: flex;
+  gap: 8px;
+  /* Pushes Cancel/Save right even when there's no Delete button to balance. */
+  margin-left: auto;
+}

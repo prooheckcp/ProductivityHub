@@ -7,6 +7,7 @@ import { registerLocalImageProtocol } from './localImageProtocol'
 import { setBroadcastTarget } from './broadcast'
 import { startAppTracker, stopAppTracker } from './appTracker'
 import { startClockWatcher, stopClockWatcher } from './clockWatcher'
+import { startCalendarWatcher, stopCalendarWatcher } from './calendarWatcher'
 import { startCodeTracker, stopCodeTracker } from './codeTracker'
 import { startDeadlineNotifier, stopDeadlineNotifier } from './deadlineNotifier'
 import { startTimerTaskWatcher, stopTimerTaskWatcher } from './timerTaskWatcher'
@@ -144,6 +145,7 @@ app.whenReady().then(() => {
   startTimerTaskWatcher()
   startRecurringTaskWatcher()
   startClockWatcher()
+  startCalendarWatcher()
   startCodeTracker()
   applyLoginItemSetting(getSettings().launchAtLogin)
   createTray(iconPath, showMainWindow)
@@ -171,5 +173,6 @@ app.on('before-quit', () => {
   stopTimerTaskWatcher()
   stopRecurringTaskWatcher()
   stopClockWatcher()
+  stopCalendarWatcher()
   stopCodeTracker()
 })

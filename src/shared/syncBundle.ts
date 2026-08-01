@@ -4,14 +4,17 @@ import type { AppSettings, DataBundle } from './types'
 // Everything else in AppSettings (the theme fields) does sync.
 export const MACHINE_ONLY_SETTING_KEYS = ['launchAtLogin', 'showTimerOverlay'] as const
 
-// The subset of settings that syncs across devices (theme).
-export type SyncedSettings = Pick<AppSettings, 'backgroundGradient' | 'font' | 'textColor'>
+// The subset of settings that syncs across devices (theme + language). Language
+// belongs here rather than in MACHINE_ONLY: it's a fact about the person, not
+// the computer, so picking Japanese on one machine should follow you to the next.
+export type SyncedSettings = Pick<AppSettings, 'backgroundGradient' | 'font' | 'textColor' | 'language'>
 
 export function pickSyncedSettings(settings: AppSettings): SyncedSettings {
   return {
     backgroundGradient: settings.backgroundGradient,
     font: settings.font,
-    textColor: settings.textColor
+    textColor: settings.textColor,
+    language: settings.language
   }
 }
 

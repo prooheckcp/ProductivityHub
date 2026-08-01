@@ -1,6 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import type { AppSettings, FontChoice } from '@shared/types'
+import type { LanguageCode } from '@shared/languages'
 import { DEFAULT_GRADIENT_ID, getGradient, GRADIENTS, resolveGradientId, type Gradient } from './gradients'
 
 export const FONT_STACKS: Record<FontChoice, string> = {
@@ -26,7 +27,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   font: 'system',
   textColor: null,
   launchAtLogin: false,
-  showTimerOverlay: true
+  showTimerOverlay: true,
+  language: null
 }
 
 type ThemeContextValue = {
@@ -40,6 +42,7 @@ type ThemeContextValue = {
   setTextColor: (color: string | null) => void
   setLaunchAtLogin: (enabled: boolean) => void
   setShowTimerOverlay: (enabled: boolean) => void
+  setLanguage: (language: LanguageCode | null) => void
   reloadSettings: () => void
 }
 
@@ -175,6 +178,7 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
       setTextColor: (color) => updateSetting({ textColor: color }),
       setLaunchAtLogin: (enabled) => updateSetting({ launchAtLogin: enabled }),
       setShowTimerOverlay: (enabled) => updateSetting({ showTimerOverlay: enabled }),
+      setLanguage: (language) => updateSetting({ language }),
       reloadSettings: load
     }),
     [settings, loaded, unlockedAchievementIds]

@@ -10,7 +10,8 @@
   gap: 16px;
 }
 
-.lb-myrank__lang-icon {
+/* Language icon on the code board, app icon on dev tools / games. */
+.lb-myrank__item-icon {
   width: 40px;
   height: 40px;
   object-fit: contain;

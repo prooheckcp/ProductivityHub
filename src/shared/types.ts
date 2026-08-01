@@ -1,3 +1,5 @@
+import type { LanguageCode } from './languages'
+
 export type Timer = {
   id: string
   name: string
@@ -185,6 +187,8 @@ export type AppSettings = {
   textColor: string | null
   launchAtLogin: boolean
   showTimerOverlay: boolean
+  /** UI language. `null` means "follow the system language". */
+  language: LanguageCode | null
 }
 
 // ---- To-Do ----
@@ -330,6 +334,114 @@ export type CountdownTimer = {
 export type CountdownTimerFormInput = {
   name: string
   durationMs: number
+}
+
+// ---- Calendar ----
+
+// Where a calendar/event lives. 'local' is app-only and works with no account
+// at all; 'google' mirrors a row in one of the user's Google calendars.
+export type CalendarSource = 'local' | 'google'
+
+export type CalendarRecurrenceFreq = 'daily' | 'weekly' | 'monthly' | 'yearly'
+
+// A deliberately small subset of RFC 5545 — enough to cover what people actually
+// create by hand, and to round-trip through Google as an RRULE (see
+// shared/calendarRecurrence.ts). Google's own recurring events never need this:
+// they're fetched pre-expanded (singleEvents=true), one row per instance.
+export type CalendarRecurrence = {
+  freq: CalendarRecurrenceFreq
+  /** Repeat every N periods. 1 = every day/week/month/year. */
+  interval: number
+  /** Weekly only: weekdays it repeats on (0=Sun..6=Sat). Empty = the start's own day. */
+  daysOfWeek: number[]
+  /** Stop after this many occurrences. 0 = no count limit. */
+  count: number
+  /** Stop after this timestamp. null = no end date. */
+  untilMs: number | null
+}
+
+export type CalendarCollection = {
+  id: string
+  /** The Google calendar id (an email-shaped string) for synced calendars. */
+  googleId: string | null
+  name: string
+  /** Palette key — see renderer features/calendar/calendarColors.ts. */
+  color: string
+  /** Whether its events are drawn on the grid. */
+  visible: boolean
+  /** Google calendars we only have reader access to can't be edited. */
+  readOnly: boolean
+  /** The account's primary Google calendar. */
+  primary: boolean
+  source: CalendarSource
+  order: number
+  createdAt: number
+  updatedAt: number
+}
+
+export type CalendarEvent = {
+  id: string
+  /** The CalendarCollection this belongs to. */
+  calendarId: string
+  source: CalendarSource
+  /** Google's event id, once the event exists upstream. */
+  googleEventId: string | null
+  /** For a Google instance, the id of the series it was expanded from. */
+  recurringEventId: string | null
+  title: string
+  description: string
+  location: string
+  allDay: boolean
+  startMs: number
+  /** Exclusive end. For all-day events this is local midnight *after* the last day. */
+  endMs: number
+  /** null = one-off. Only meaningful for events this app expands itself. */
+  recurrence: CalendarRecurrence | null
+  /** Minutes before the start to fire a notification. Empty = no reminder. */
+  reminderMinutes: number[]
+  /** Overrides the calendar's color when set. */
+  color: string | null
+  /** A local edit that hasn't reached Google yet (offline, or the push failed). */
+  pendingSync: boolean
+  /** Google's `updated` timestamp, so a pull can skip rows that didn't change. */
+  googleUpdatedAt: number | null
+  /** Reminders already notified, as `${occurrenceStartMs}:${minutesBefore}`.
+   *  Keyed by occurrence rather than by offset because a recurring event's 10am
+   *  reminder has to fire again tomorrow — a per-event flag would fire once and
+   *  then go quiet forever. Old entries are pruned as they age out. */
+  firedReminders: string[]
+  createdAt: number
+  updatedAt: number
+}
+
+export type CalendarEventFormInput = {
+  calendarId: string
+  title: string
+  description: string
+  location: string
+  allDay: boolean
+  startMs: number
+  endMs: number
+  recurrence: CalendarRecurrence | null
+  reminderMinutes: number[]
+  color: string | null
+}
+
+export type GoogleCalendarStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
+
+export type GoogleCalendarState = {
+  status: GoogleCalendarStatus
+  /** The connected account's email address, when we know it. */
+  account: string | null
+  lastSyncedAt: number | null
+  /** Set while a sync is in flight, so the UI can show a spinner. */
+  syncingSince: number | null
+  /** Error text for 'error', or a short progress note otherwise. */
+  message: string | null
+  /** Whether any OAuth client credentials are available to connect with. */
+  configured: boolean
+  /** True when the credentials came from the user rather than the build. */
+  customCredentials: boolean
 }
 
 // ---- Achievements ----
@@ -491,6 +603,10 @@ export type Profile = {
   username: string | null
   avatarUrl: string | null
   country: string | null
+  /** ISO timestamp of when the welcome flow was completed, or null if it hasn't
+   * been. Stored on the profile (not locally) so a second device doesn't
+   * re-prompt someone who has already set everything up. */
+  onboardedAt: string | null
 }
 
 // ---- Leaderboards ----
@@ -523,4 +639,6 @@ export type DataBundle = {
   notes: Note[]
   noteGroups: NoteGroup[]
   noteFiles: NoteFile[]
+  calendars: CalendarCollection[]
+  calendarEvents: CalendarEvent[]
 }

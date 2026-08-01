@@ -9,6 +9,9 @@ import type {
   AppSettings,
   AuthMode,
   AuthState,
+  CalendarCollection,
+  CalendarEvent,
+  CalendarEventFormInput,
   DataBundle,
   Category,
   CategoryFormInput,
@@ -16,6 +19,7 @@ import type {
   CodeTrackerStatus,
   CountdownTimer,
   CountdownTimerFormInput,
+  GoogleCalendarState,
   HomeSummary,
   ImportedCodingDay,
   Note,
@@ -145,6 +149,33 @@ export type Api = {
       pause: (id: string) => Promise<CountdownTimer>
       restart: (id: string) => Promise<CountdownTimer>
     }
+  }
+  calendar: {
+    calendars: {
+      list: () => Promise<CalendarCollection[]>
+      create: (name: string, color: string) => Promise<CalendarCollection>
+      update: (
+        id: string,
+        patch: { name?: string; color?: string; visible?: boolean }
+      ) => Promise<CalendarCollection>
+      remove: (id: string) => Promise<void>
+    }
+    events: {
+      list: () => Promise<CalendarEvent[]>
+      create: (input: CalendarEventFormInput) => Promise<CalendarEvent>
+      update: (id: string, patch: CalendarEventFormInput) => Promise<CalendarEvent>
+      move: (id: string, startMs: number, endMs: number) => Promise<CalendarEvent>
+      remove: (id: string) => Promise<void>
+    }
+    google: {
+      getState: () => Promise<GoogleCalendarState>
+      connect: () => Promise<GoogleCalendarState>
+      disconnect: () => Promise<GoogleCalendarState>
+      sync: (startMs?: number, endMs?: number) => Promise<GoogleCalendarState>
+      setCredentials: (clientId: string, clientSecret: string) => Promise<GoogleCalendarState>
+      clearCredentials: () => Promise<GoogleCalendarState>
+    }
+    onChanged: (callback: () => void) => () => void
   }
   data: {
     export: () => Promise<{ canceled: boolean; path?: string }>

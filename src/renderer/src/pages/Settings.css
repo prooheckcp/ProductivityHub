@@ -27,9 +27,20 @@
 }
 
 .settings__section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 14.5px;
   font-weight: 650;
   color: var(--text-primary);
+}
+
+/* The icon is decoration next to a heading that already names the section, so
+   it takes the accent colour and shrinks out of the text's way rather than
+   competing with it. */
+.settings__section-title svg {
+  flex-shrink: 0;
+  color: var(--accent);
 }
 
 .settings__section-description {
@@ -198,4 +209,28 @@
 .settings__toggle-row--on .settings__toggle-knob {
   transform: translateX(16px);
   background: #ffffff;
+}
+
+/* Language picker --------------------------------------------------------- */
+
+.settings__select {
+  width: min(20rem, 100%);
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.settings__select:hover {
+  background: var(--surface-hover);
+}
+
+.settings__select:focus {
+  outline: none;
+  border-color: var(--accent);
 }

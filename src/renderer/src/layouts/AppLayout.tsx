@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { JSX } from 'react'
-import { Outlet, useNavigate } from 'react-router-dom'
+import { Outlet, useLocation, useNavigate } from 'react-router-dom'
 import Sidebar from '../components/Sidebar'
 import DecorationOverlay from '../components/DecorationOverlay'
 import { SidebarIcon, EyeIcon, EyeOffIcon } from '../components/icons'
@@ -25,6 +25,12 @@ export default function AppLayout(): JSX.Element {
     () => localStorage.getItem(WALLPAPER_ONLY_KEY) === 'true'
   )
   const navigate = useNavigate()
+  const location = useLocation()
+  // The wallpaper toggle belongs to Home only — it's a "sit back and watch the
+  // theme" affordance, not a global control. It stays visible while wallpaper
+  // mode is on regardless of route, otherwise anything that navigates away
+  // (e.g. the overlay's open-timer deep link) would leave no way back.
+  const showWallpaperToggle = location.pathname === '/' || wallpaperOnly
 
   // Open a pinned timer in its page — used both by the in-app corner cards and
   // by a card-body click on the floating overlay window (via IPC).
@@ -77,16 +83,18 @@ export default function AppLayout(): JSX.Element {
               <SidebarIcon size={18} />
             </button>
           )}
-          <button
-            type="button"
-            className="app-layout__wallpaper-toggle"
-            onClick={toggleWallpaperOnly}
-            aria-pressed={wallpaperOnly}
-            aria-label={wallpaperOnly ? 'Show the interface' : 'Hide the interface'}
-            title={wallpaperOnly ? 'Show the interface' : 'Hide the interface and just watch the background'}
-          >
-            {wallpaperOnly ? <EyeIcon size={16} /> : <EyeOffIcon size={16} />}
-          </button>
+          {showWallpaperToggle && (
+            <button
+              type="button"
+              className="app-layout__wallpaper-toggle"
+              onClick={toggleWallpaperOnly}
+              aria-pressed={wallpaperOnly}
+              aria-label={wallpaperOnly ? 'Show the interface' : 'Hide the interface'}
+              title={wallpaperOnly ? 'Show the interface' : 'Hide the interface and just watch the background'}
+            >
+              {wallpaperOnly ? <EyeIcon size={16} /> : <EyeOffIcon size={16} />}
+            </button>
+          )}
           <main className="app-layout__content">
             <Outlet />
           </main>

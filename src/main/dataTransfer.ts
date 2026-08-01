@@ -7,6 +7,7 @@ import { identityRoot } from './store/identity'
 import { getAchievementProgress, restoreAchievementProgress } from './store/achievements'
 import { listAppUsageSessions, restoreAppUsageSessions } from './store/appUsage'
 import { listAlarms, listCountdownTimers, restoreAlarms, restoreCountdownTimers } from './store/clock'
+import { listCalendars, listEvents as listCalendarEvents, restoreCalendarData } from './store/calendar'
 import { listCodingSessions, restoreCodingSessions } from './store/codeSessions'
 import { listImportedCodingDays, replaceImportedCodingDays } from './store/importedCoding'
 import { listNoteFiles, listNoteGroups, listNotes, restoreNotesData } from './store/notes'
@@ -33,7 +34,9 @@ export function buildBundle(): DataBundle {
     importedCodingDays: listImportedCodingDays(),
     notes: listNotes(),
     noteGroups: listNoteGroups(),
-    noteFiles: listNoteFiles()
+    noteFiles: listNoteFiles(),
+    calendars: listCalendars(),
+    calendarEvents: listCalendarEvents()
   }
 }
 
@@ -56,6 +59,10 @@ export function restoreBundle(bundle: Partial<DataBundle>, options: { skipSettin
   if (bundle.importedCodingDays) replaceImportedCodingDays(bundle.importedCodingDays)
   if (bundle.notes || bundle.noteGroups || bundle.noteFiles)
     restoreNotesData(bundle.notes ?? [], bundle.noteGroups ?? [], bundle.noteFiles ?? [])
+  // Google rows are filtered out by restoreCalendarData — see the note there on
+  // why a bundle can't carry a working Google connection with it.
+  if (bundle.calendars || bundle.calendarEvents)
+    restoreCalendarData(bundle.calendars ?? [], bundle.calendarEvents ?? [])
 }
 
 // Snapshot the current identity's data dir before anything overwrites it. This

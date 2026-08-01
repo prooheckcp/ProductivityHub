@@ -14,7 +14,7 @@ export type LeaderboardQuery = {
 // hasn't been applied yet. Treat it as "no data" rather than a hard error so
 // the page shows an empty state instead of a scary message.
 //  - PGRST202: function not found  - PGRST205: table/view not found
-function isMissingSchema(error: unknown): boolean {
+export function isMissingSchema(error: unknown): boolean {
   const code = (error as { code?: string } | null)?.code
   if (code === 'PGRST202' || code === 'PGRST205') return true
   const message = (error as { message?: string } | null)?.message ?? ''

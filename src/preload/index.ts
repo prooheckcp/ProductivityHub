@@ -6,6 +6,7 @@ import type {
   AlarmFormInput,
   AppDetailRange,
   AppSettings,
+  CalendarEventFormInput,
   CategoryFormInput,
   CountdownTimerFormInput,
   ImportedCodingDay,
@@ -155,6 +156,39 @@ const api = {
       start: (id: string) => ipcRenderer.invoke('clock:timers:start', id),
       pause: (id: string) => ipcRenderer.invoke('clock:timers:pause', id),
       restart: (id: string) => ipcRenderer.invoke('clock:timers:restart', id)
+    }
+  },
+  calendar: {
+    calendars: {
+      list: () => ipcRenderer.invoke('calendar:calendars:list'),
+      create: (name: string, color: string) => ipcRenderer.invoke('calendar:calendars:create', name, color),
+      update: (id: string, patch: { name?: string; color?: string; visible?: boolean }) =>
+        ipcRenderer.invoke('calendar:calendars:update', id, patch),
+      remove: (id: string) => ipcRenderer.invoke('calendar:calendars:delete', id)
+    },
+    events: {
+      list: () => ipcRenderer.invoke('calendar:events:list'),
+      create: (input: CalendarEventFormInput) => ipcRenderer.invoke('calendar:events:create', input),
+      update: (id: string, patch: CalendarEventFormInput) => ipcRenderer.invoke('calendar:events:update', id, patch),
+      move: (id: string, startMs: number, endMs: number) =>
+        ipcRenderer.invoke('calendar:events:move', id, startMs, endMs),
+      remove: (id: string) => ipcRenderer.invoke('calendar:events:delete', id)
+    },
+    google: {
+      getState: () => ipcRenderer.invoke('calendar:google:getState'),
+      connect: () => ipcRenderer.invoke('calendar:google:connect'),
+      disconnect: () => ipcRenderer.invoke('calendar:google:disconnect'),
+      sync: (startMs?: number, endMs?: number) => ipcRenderer.invoke('calendar:google:sync', startMs, endMs),
+      setCredentials: (clientId: string, clientSecret: string) =>
+        ipcRenderer.invoke('calendar:google:setCredentials', clientId, clientSecret),
+      clearCredentials: () => ipcRenderer.invoke('calendar:google:clearCredentials')
+    },
+    // Fired after a background sync pulled changes nobody in the renderer asked
+    // for, so the open grid can re-read instead of showing stale events.
+    onChanged: (callback: () => void) => {
+      const handler = (): void => callback()
+      ipcRenderer.on('calendar:changed', handler)
+      return () => ipcRenderer.removeListener('calendar:changed', handler)
     }
   },
   data: {

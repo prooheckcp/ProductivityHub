@@ -1,0 +1,98 @@
+.event-chip {
+  --event-color: var(--accent);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--text-primary);
+  text-align: left;
+  background: transparent;
+  transition: background-color 120ms ease;
+}
+
+.event-chip:hover {
+  background: color-mix(in srgb, var(--event-color) 16%, transparent);
+}
+
+.event-chip__dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--event-color);
+}
+
+.event-chip__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.event-chip__time {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.event-chip__badge,
+.event-chip__pending {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-tertiary);
+}
+
+.event-chip__pending {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+/* Solid block used inside the day/week time grid, where the chip *is* the
+   event's footprint rather than a label in a list. */
+.event-chip--block {
+  height: 100%;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 1px;
+  padding: 3px 6px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--event-color) 20%, var(--surface));
+  border-left: 3px solid var(--event-color);
+  color: var(--text-primary);
+}
+
+.event-chip--block:hover {
+  background: color-mix(in srgb, var(--event-color) 32%, var(--surface));
+}
+
+.event-chip--block .event-chip__title {
+  flex: 0 0 auto;
+  width: 100%;
+  white-space: normal;
+  /* Two lines maximum: taller blocks read fine, and a 30-minute block has room
+     for exactly this much before the text would spill past its own edge. */
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.event-chip--block .event-chip__time {
+  font-size: 10px;
+}
+
+.event-chip--alarm {
+  color: var(--text-secondary);
+}

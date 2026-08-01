@@ -1,0 +1,484 @@
+.welcome {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem 1.25rem;
+  background: var(--bg-gradient);
+  overflow-y: auto;
+  z-index: 100;
+}
+
+.welcome__card {
+  width: min(560px, 100%);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 16px);
+  box-shadow: var(--shadow-md);
+  padding: 2rem 2rem 1.5rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  animation: welcome-card-in 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes welcome-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.welcome__header {
+  text-align: center;
+  margin-bottom: 0.5rem;
+}
+
+.welcome__logo {
+  width: 64px;
+  height: 64px;
+  object-fit: contain;
+  margin-bottom: 0.5rem;
+}
+
+.welcome__title {
+  margin: 0;
+  font-size: 1.5rem;
+  color: var(--text-primary);
+}
+
+.welcome__subtitle {
+  margin: 0.4rem 0 0;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.welcome__progress {
+  display: flex;
+  gap: 0.4rem;
+  justify-content: center;
+  margin-top: 0.75rem;
+}
+
+/* Track. The fill inside it is what animates, so a bar grows into place rather
+   than flipping from empty to solid the instant you change step. */
+.welcome__pip {
+  position: relative;
+  width: 2.2rem;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-sunken);
+  border: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+  overflow: hidden;
+}
+
+.welcome__pip-fill {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent-gradient);
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 480ms cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+
+.welcome__pip-fill--on {
+  transform: scaleX(1);
+}
+
+.welcome__step-count {
+  margin: 0.4rem 0 0;
+  text-align: center;
+  font-size: 0.78rem;
+  color: var(--text-tertiary);
+}
+
+/* Fixed minimum height so the card doesn't jump between steps. */
+.welcome__body {
+  min-height: 16rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.5rem;
+  padding: 1rem 0;
+}
+
+/* The body is keyed on the step name, so it remounts on every change and
+   replays one of these. Direction follows travel: forward slides in from the
+   right, Back from the left. */
+.welcome__body[data-direction='forward'] {
+  animation: welcome-step-forward 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.welcome__body[data-direction='back'] {
+  animation: welcome-step-back 340ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes welcome-step-forward {
+  from {
+    opacity: 0;
+    transform: translateX(26px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes welcome-step-back {
+  from {
+    opacity: 0;
+    transform: translateX(-26px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Children stagger in behind the panel itself, so a step reads as assembling
+   rather than arriving as one flat block. */
+.welcome__body > * {
+  animation: welcome-item-in 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.welcome__body > *:nth-child(1) {
+  animation-delay: 60ms;
+}
+.welcome__body > *:nth-child(2) {
+  animation-delay: 110ms;
+}
+.welcome__body > *:nth-child(3) {
+  animation-delay: 160ms;
+}
+.welcome__body > *:nth-child(4) {
+  animation-delay: 200ms;
+}
+.welcome__body > *:nth-child(n + 5) {
+  animation-delay: 240ms;
+}
+
+@keyframes welcome-item-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.welcome__step-title {
+  margin: 0;
+  font-size: 1.15rem;
+  color: var(--text-primary);
+}
+
+.welcome__help {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  max-width: 34ch;
+}
+
+/* Language ---------------------------------------------------------------- */
+
+.welcome__languages {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 0.5rem;
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.welcome__language {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--radius-sm, 10px);
+  /* 2px, not 1px: the selected state swaps this border to the accent colour,
+     and at 1px on a tinted card that read as no selection at all. */
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease,
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 160ms ease;
+}
+
+.welcome__language:hover {
+  background: var(--surface-hover);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+}
+
+.welcome__language--active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+.welcome__language-flag {
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.welcome__language-name {
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+/* Username ---------------------------------------------------------------- */
+
+.welcome__username-row {
+  display: flex;
+  gap: 0.5rem;
+  width: 100%;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.welcome__input,
+.welcome__select {
+  flex: 1 1 12rem;
+  min-width: 0;
+  padding: 0.6rem 0.8rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 10px);
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+
+/* The country list was running the full width of the card, which made one
+   dropdown the loudest thing on the screen. Cap it at a sane control width and
+   centre it instead. */
+.welcome__select-wrap {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-top: 0.6rem;
+}
+
+.welcome__select {
+  flex: 0 1 auto;
+  width: min(17rem, 100%);
+  padding: 0.5rem 0.7rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.welcome__input:focus,
+.welcome__select:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+/* Avatar ------------------------------------------------------------------ */
+
+.welcome__avatar-preview {
+  width: 84px;
+  height: 84px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid var(--accent);
+  margin: 0.25rem 0;
+}
+
+.welcome__avatar-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.welcome__avatars {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 0.25rem 0 0.5rem;
+}
+
+.welcome__avatar {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid transparent;
+  background: none;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.welcome__avatar:hover {
+  transform: translateY(-2px);
+}
+
+.welcome__avatar--active {
+  border-color: var(--accent);
+}
+
+.welcome__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.welcome__upload {
+  margin-top: 0.25rem;
+  padding: 0.5rem 1rem;
+  font-weight: 600;
+}
+
+/* Customize --------------------------------------------------------------- */
+
+.welcome__field-label {
+  margin: 0.75rem 0 0;
+  font-size: 0.78rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.welcome__themes {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.welcome__theme {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  border: 2px solid transparent;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  cursor: pointer;
+  transition:
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 160ms ease;
+}
+
+.welcome__theme:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--shadow-md);
+}
+
+.welcome__theme--active {
+  border-color: var(--text-primary);
+  transform: translateY(-2px);
+}
+
+.welcome__theme-check {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  /* Colour comes from the theme's own `contrast` value, inline — a fixed white
+     tick disappears on the pale themes (White, Yellow). */
+}
+
+.welcome__fonts {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.4rem;
+  width: 100%;
+}
+
+.welcome__font {
+  padding: 0.45rem 0.8rem;
+  border-radius: var(--radius-sm, 10px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+  font-weight: 550;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.welcome__font:hover {
+  background: var(--surface-hover);
+}
+
+.welcome__font--active {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* Footer ------------------------------------------------------------------ */
+
+.welcome__error {
+  margin: 0;
+  text-align: center;
+  color: var(--danger, #e5484d);
+  font-size: 0.85rem;
+}
+
+.welcome__footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
+  padding-top: 0.9rem;
+  border-top: 1px solid var(--border);
+}
+
+/* The shared .btn is sized for dense settings rows; at that size it vanished on
+   a mostly-empty full-screen panel. These are the only two controls that move
+   the flow forward, so they get real weight. */
+.welcome__btn {
+  padding: 0.6rem 1.4rem;
+  border-radius: 12px;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.welcome__btn--cta {
+  min-width: 8.5rem;
+  justify-content: center;
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.welcome__btn--cta:hover:not(:disabled) {
+  box-shadow: 0 10px 24px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
+/* Motion here is decoration — the flow works identically without it. */
+@media (prefers-reduced-motion: reduce) {
+  .welcome__card,
+  .welcome__body,
+  .welcome__body > * {
+    animation: none;
+  }
+
+  .welcome__pip-fill {
+    transition: none;
+  }
+}

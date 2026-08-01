@@ -9,7 +9,10 @@ const DEFAULT_SETTINGS: AppSettings = {
   font: 'system',
   textColor: null,
   launchAtLogin: false,
-  showTimerOverlay: true
+  showTimerOverlay: true,
+  // null, not 'en': an unset language follows the OS, so a Japanese user gets a
+  // Japanese UI on first launch without touching Settings.
+  language: null
 }
 
 export function getSettings(): AppSettings {

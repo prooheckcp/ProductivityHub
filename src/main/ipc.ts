@@ -3,6 +3,7 @@ import type {
   AlarmFormInput,
   AppDetailRange,
   AppSettings,
+  CalendarEventFormInput,
   CategoryFormInput,
   CountdownTimerFormInput,
   ImportedCodingDay,
@@ -62,6 +63,31 @@ import {
   startCountdownTimer,
   updateAlarm
 } from './store/clock'
+import {
+  createEvent,
+  createLocalCalendar,
+  deleteEvent,
+  deleteLocalCalendar,
+  findCalendar,
+  findEvent,
+  listCalendars,
+  listEvents,
+  moveEvent,
+  updateCalendar,
+  updateEvent
+} from './store/calendar'
+import {
+  clearGoogleCredentials,
+  connectGoogle,
+  deleteRemoteEvent,
+  disconnectGoogle,
+  getGoogleCalendarState,
+  isGoogleConnected,
+  pushEvent,
+  setGoogleCredentials,
+  syncGoogleCalendar
+} from './googleCalendar'
+import { defaultSyncWindow } from './calendarWindow'
 import { getSettings, updateSettings } from './store/settings'
 import { getAuthState, setIdentity, type AuthMode } from './store/identity'
 import {
@@ -313,6 +339,99 @@ export function registerIpcHandlers(): void {
   })
   ipcMain.handle('clock:timers:pause', (_event, id: string) => pauseCountdownTimer(id))
   ipcMain.handle('clock:timers:restart', (_event, id: string) => restartCountdownTimer(id))
+
+  // ---- Calendar ----
+  // Local calendars work with no account at all. When an event belongs to a
+  // Google calendar the write is mirrored upstream immediately; if that fails
+  // (offline, transient error) the event keeps its `pendingSync` flag and the
+  // next sync flushes it, so nothing is lost by being offline.
+  async function pushIfGoogle(eventId: string): Promise<void> {
+    const event = findEvent(eventId)
+    if (!event?.pendingSync || !isGoogleConnected()) return
+    const calendar = findCalendar(event.calendarId)
+    if (!calendar?.googleId || calendar.readOnly) return
+    try {
+      await pushEvent(event, calendar.googleId)
+    } catch (error) {
+      console.error(`Failed to push calendar event ${eventId} to Google:`, error)
+    }
+  }
+
+  ipcMain.handle('calendar:calendars:list', () => listCalendars())
+  ipcMain.handle('calendar:calendars:create', (_event, name: string, color: string) =>
+    createLocalCalendar(name, color)
+  )
+  ipcMain.handle(
+    'calendar:calendars:update',
+    (_event, id: string, patch: { name?: string; color?: string; visible?: boolean }) =>
+      updateCalendar(id, patch)
+  )
+  ipcMain.handle('calendar:calendars:delete', (_event, id: string) => deleteLocalCalendar(id))
+
+  ipcMain.handle('calendar:events:list', () => listEvents())
+
+  ipcMain.handle('calendar:events:create', async (_event, input: CalendarEventFormInput) => {
+    const created = createEvent(input)
+    await pushIfGoogle(created.id)
+    // Re-read so the renderer gets the googleEventId and cleared pendingSync
+    // that a successful push just wrote.
+    return findEvent(created.id) ?? created
+  })
+
+  ipcMain.handle('calendar:events:update', async (_event, id: string, patch: CalendarEventFormInput) => {
+    const updated = updateEvent(id, patch)
+    await pushIfGoogle(id)
+    return findEvent(id) ?? updated
+  })
+
+  ipcMain.handle('calendar:events:move', async (_event, id: string, startMs: number, endMs: number) => {
+    const moved = moveEvent(id, startMs, endMs)
+    await pushIfGoogle(id)
+    return findEvent(id) ?? moved
+  })
+
+  ipcMain.handle('calendar:events:delete', async (_event, id: string) => {
+    const event = findEvent(id)
+    if (event?.googleEventId && isGoogleConnected()) {
+      const calendar = findCalendar(event.calendarId)
+      if (calendar?.googleId && !calendar.readOnly) {
+        try {
+          await deleteRemoteEvent(calendar.googleId, event.googleEventId)
+        } catch (error) {
+          // Deleting locally anyway: the next sync re-pulls it, which surfaces
+          // the failure as "it came back" rather than hiding a live event.
+          console.error(`Failed to delete Google event ${event.googleEventId}:`, error)
+        }
+      }
+    }
+    deleteEvent(id)
+  })
+
+  // ---- Calendar: Google connection ----
+  ipcMain.handle('calendar:google:getState', () => getGoogleCalendarState())
+  ipcMain.handle('calendar:google:connect', async () => {
+    const state = await connectGoogle()
+    // A fresh connection with no events on screen looks broken, so pull straight
+    // away rather than waiting for the 5-minute background tick.
+    if (state.status === 'connected') {
+      const { startMs, endMs } = defaultSyncWindow()
+      return syncGoogleCalendar(startMs, endMs)
+    }
+    return state
+  })
+  ipcMain.handle('calendar:google:disconnect', () => disconnectGoogle())
+  ipcMain.handle('calendar:google:sync', (_event, startMs?: number, endMs?: number) => {
+    const fallback = defaultSyncWindow()
+    return syncGoogleCalendar(startMs ?? fallback.startMs, endMs ?? fallback.endMs)
+  })
+  ipcMain.handle('calendar:google:setCredentials', (_event, clientId: string, clientSecret: string) => {
+    setGoogleCredentials(clientId, clientSecret)
+    return getGoogleCalendarState()
+  })
+  ipcMain.handle('calendar:google:clearCredentials', () => {
+    clearGoogleCredentials()
+    return getGoogleCalendarState()
+  })
 
   // ---- Notes ----
   ipcMain.handle('notes:list', () => listNotes())

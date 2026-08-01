@@ -5,8 +5,9 @@ import Button from '../../components/Button'
 import { useAuth } from '../../auth/AuthContext'
 import { useProfile } from '../../auth/ProfileContext'
 import { COUNTRIES, countryFlag, detectCountryCode } from '@shared/countries'
+import { useT } from '../../i18n/I18nContext'
 import { AVATAR_TEMPLATES, resolveAvatar, templateIndex } from '../../assets/avatarTemplates'
-import { LogOutIcon } from '../../components/icons'
+import { LogOutIcon, UserIcon } from '../../components/icons'
 import './AccountSettings.css'
 
 function initials(name: string): string {
@@ -16,6 +17,7 @@ function initials(name: string): string {
 }
 
 export default function AccountSettings(): JSX.Element {
+  const t = useT()
   const { status, user, signOut } = useAuth()
   const { profile, updateUsername, updateCountry, uploadAvatar, chooseAvatarTemplate } = useProfile()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -68,7 +70,10 @@ export default function AccountSettings(): JSX.Element {
   if (isGuest) {
     return (
       <Card className="settings__card">
-        <h2 className="settings__section-title">Account</h2>
+        <h2 className="settings__section-title">
+          <UserIcon size={16} />
+          {t('account.title')}
+        </h2>
         <p className="settings__section-description">
           You’re using Shiba Track as a guest — your data stays on this computer only. Sign in or
           create an account to back it up and sync your stats and theme across devices.
@@ -86,7 +91,10 @@ export default function AccountSettings(): JSX.Element {
 
   return (
     <Card className="settings__card">
-      <h2 className="settings__section-title">Account</h2>
+      <h2 className="settings__section-title">
+        <UserIcon size={16} />
+        {t('account.title')}
+      </h2>
       <p className="settings__section-description">
         Your stats and theme sync to this account automatically. Machine-specific settings (launch
         at login, the floating overlay) always stay on this device.
@@ -119,7 +127,7 @@ export default function AccountSettings(): JSX.Element {
         </div>
       </div>
 
-      <p className="settings__label">Choose a picture</p>
+      <p className="settings__label">{t('account.picture')}</p>
       <div className="account__templates">
         {AVATAR_TEMPLATES.map((src, index) => {
           const selected = templateIndex(profile?.avatarUrl ?? null) === index
@@ -137,7 +145,7 @@ export default function AccountSettings(): JSX.Element {
         })}
       </div>
 
-      <p className="settings__label">Display username</p>
+      <p className="settings__label">{t('account.username')}</p>
       <div className="account__username-row">
         <input
           className="account__input"
@@ -152,7 +160,7 @@ export default function AccountSettings(): JSX.Element {
         </Button>
       </div>
 
-      <p className="settings__label">Country</p>
+      <p className="settings__label">{t('account.country')}</p>
       <select
         className="account__input account__select"
         value={profile?.country ?? ''}
@@ -175,7 +183,7 @@ export default function AccountSettings(): JSX.Element {
       <div className="settings__data-actions account__logout">
         <Button variant="danger" onClick={() => void signOut()} className="account__logout-btn">
           <LogOutIcon size={16} />
-          <span>Log out</span>
+          <span>{t('auth.signOut')}</span>
         </Button>
       </div>
     </Card>

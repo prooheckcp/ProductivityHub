@@ -8,6 +8,9 @@ import { useTheme, FONT_LABELS, FONT_STACKS } from '../theme/ThemeContext'
 import { COLOR_GRADIENTS, EFFECT_GRADIENTS } from '../theme/gradients'
 import type { CodeTrackerStatus, FontChoice } from '@shared/types'
 import { CODE_TRACKER_CONNECTED_WINDOW_MS, CODE_TRACKER_MARKETPLACE_URL } from '@shared/codeTrackerConfig'
+import { LANGUAGES, detectSystemLanguage, type LanguageCode } from '@shared/languages'
+import { useI18n } from '../i18n/I18nContext'
+import { CodeIcon, EyeIcon, FolderIcon, GlobeIcon, PaletteIcon, PlayIcon } from '../components/icons'
 import GradientPicker from '../features/settings/GradientPicker'
 import AccountSettings from '../features/settings/AccountSettings'
 import WakaTimeImportCard from '../features/settings/WakaTimeImportCard'
@@ -21,6 +24,11 @@ const STATUS_POLL_MS = 4000
 export default function Settings(): JSX.Element {
   const { settings, setBackgroundGradient, setFont, setTextColor, setLaunchAtLogin, setShowTimerOverlay } =
     useTheme()
+  const { t, preference, setLanguage } = useI18n()
+  // Shown inside "Match my system (…)" so the option says what it will actually
+  // resolve to rather than being an unlabelled default.
+  const systemLanguageName =
+    LANGUAGES.find((language) => language.code === detectSystemLanguage())?.nativeName ?? 'English'
   const [exportStatus, setExportStatus] = useState<string | null>(null)
   const [confirmingImport, setConfirmingImport] = useState(false)
   const [importing, setImporting] = useState(false)
@@ -72,13 +80,39 @@ export default function Settings(): JSX.Element {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Personalize the look of your workspace." />
+      <PageHeader title={t('settings.title')} subtitle="Personalize the look of your workspace." />
 
       <AccountSettings />
 
+      <Card className="settings__card">
+        <h2 className="settings__section-title">
+          <GlobeIcon size={16} />
+          {t('settings.language')}
+        </h2>
+        <p className="settings__section-description">{t('settings.languageDescription')}</p>
+        {/* "Match my system" is a real option, not just the absence of one — the
+            empty value maps to null so the app keeps following the OS if that
+            changes later. */}
+        <select
+          className="settings__select"
+          value={preference ?? ''}
+          onChange={(event) => setLanguage((event.target.value || null) as LanguageCode | null)}
+        >
+          <option value="">🌐 {t('settings.languageSystem', { name: systemLanguageName })}</option>
+          {LANGUAGES.map((option) => (
+            <option key={option.code} value={option.code}>
+              {option.flag} {option.nativeName}
+            </option>
+          ))}
+        </select>
+      </Card>
+
       <Card className="settings__card settings__card--appearance">
         <img className="settings__appearance-art" src={shibaArtist} alt="" />
-        <h2 className="settings__section-title">Appearance</h2>
+        <h2 className="settings__section-title">
+          <PaletteIcon size={16} />
+          {t('settings.appearance')}
+        </h2>
         <p className="settings__section-description">
           The background theme is applied directly — no dimming or dark overlay — so what you
           see below is what your workspace will look like.
@@ -133,7 +167,10 @@ export default function Settings(): JSX.Element {
       </Card>
 
       <Card className="settings__card">
-        <h2 className="settings__section-title">Startup</h2>
+        <h2 className="settings__section-title">
+          <PlayIcon size={14} />
+          {t('settings.startup')}
+        </h2>
         <p className="settings__section-description">
           When on, Shiba Track launches automatically when you log in and keeps tracking your app
           usage in the background — closing the window just hides it to the system tray/menu bar
@@ -153,7 +190,10 @@ export default function Settings(): JSX.Element {
       </Card>
 
       <Card className="settings__card">
-        <h2 className="settings__section-title">Floating timer overlay</h2>
+        <h2 className="settings__section-title">
+          <EyeIcon size={16} />
+          {t('settings.overlay')}
+        </h2>
         <p className="settings__section-description">
           Shows a small, translucent card in the bottom-right corner of your screen for any running
           timer (from Time Tracker and from Alarms &amp; Timers), so you can keep an eye on them —
@@ -174,7 +214,10 @@ export default function Settings(): JSX.Element {
       </Card>
 
       <Card className="settings__card">
-        <h2 className="settings__section-title">Coding tracker</h2>
+        <h2 className="settings__section-title">
+          <CodeIcon size={16} />
+          {t('settings.codeTracker')}
+        </h2>
         <p className="settings__section-description">
           Install the Shiba Track VS Code extension to track how long you spend coding, per project,
           file, and language — see it under Stats → Code. It only counts time you're actively typing.
@@ -223,7 +266,10 @@ export default function Settings(): JSX.Element {
       <WakaTimeImportCard />
 
       <Card className="settings__card">
-        <h2 className="settings__section-title">Data</h2>
+        <h2 className="settings__section-title">
+          <FolderIcon size={16} />
+          {t('settings.data')}
+        </h2>
         <p className="settings__section-description">
           Export everything (timers, to-dos, stats, achievements, settings) to a JSON file you can
           move to another computer. Importing replaces all local data with the file's contents.

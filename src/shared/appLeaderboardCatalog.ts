@@ -55,7 +55,19 @@ export const GAMES: CatalogItem[] = [
   { name: 'Steam', aliases: ['steam'] }
 ]
 
-type Match = { category: Exclude<LeaderboardCategory, 'code'>; item: string }
+export type AppCategory = Exclude<LeaderboardCategory, 'code'>
+
+type Match = { category: AppCategory; item: string }
+
+// Canonical item name -> its category (the reverse of what matchAppToItem
+// returns), for callers holding an item name with no app name in hand.
+const ITEM_CATEGORY = new Map<string, AppCategory>()
+for (const t of DEV_TOOLS) ITEM_CATEGORY.set(t.name, 'devtools')
+for (const g of GAMES) ITEM_CATEGORY.set(g.name, 'games')
+
+export function categoryForItem(item: string): AppCategory | null {
+  return ITEM_CATEGORY.get(item) ?? null
+}
 
 // Exact-alias lookup (fast path). Built once.
 const EXACT: Map<string, Match> = new Map()

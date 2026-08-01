@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { JSX } from 'react'
 import { useParams } from 'react-router-dom'
 import PageHeader from '../components/PageHeader'
@@ -13,6 +13,8 @@ import {
   fetchLeaderboardItems,
   fetchMyRank
 } from '../leaderboard/leaderboardApi'
+import { useLeaderboardAppIcons } from '../leaderboard/useLeaderboardAppIcons'
+import { useLeaderboardItemUsage } from '../leaderboard/leaderboardUsage'
 import type { LeaderboardEntry, LeaderboardPeriod } from '@shared/types'
 import type { LeaderboardCategory } from '@shared/appLeaderboardCatalog'
 import { countryFlag, countryName } from '@shared/countries'
@@ -89,7 +91,6 @@ export default function Leaderboard(): JSX.Element {
         if (cancelled) return
         setItems(its)
         setCountries(ctys)
-        setItem((prev) => prev || its[0] || '')
       })
       .catch((e) => !cancelled && setError(e.message))
     return () => {
@@ -117,15 +118,44 @@ export default function Leaderboard(): JSX.Element {
     }
   }, [signedIn, category, item, country, period, refreshTick])
 
-  const iconUrl = category === 'code' && item ? languageIcon(item) : null
+  // Dev tools & games are real desktop apps. Ones installed here use the icon
+  // this machine already resolved on the Stats page (same cache, no second
+  // lookup); the rest use icons other users contributed for them.
+  const appIcons = useLeaderboardAppIcons(category, signedIn)
+  const itemIcon = useCallback(
+    (it: string): string | null => (category === 'code' ? languageIcon(it) : appIcons[it] ?? null),
+    [category, appIcons]
+  )
+
+  const iconUrl = item ? itemIcon(item) : null
   const scopeLabel = useMemo(
     () => (country ? `${countryName(country)} · ${item}` : `Worldwide · ${item}`),
     [country, item]
   )
 
+  // People care most about the boards they're actually on, so the filter leads
+  // with the items they've tracked the most time in. Items with no local time
+  // keep the order the catalog/DB gave them, after the ones they do use.
+  const { ms: myItemMs, ready: usageReady } = useLeaderboardItemUsage(category)
+  const sortedItems = useMemo(
+    () =>
+      items
+        .map((it, index) => ({ it, index, ms: myItemMs[it.toLowerCase()] ?? 0 }))
+        .sort((a, b) => b.ms - a.ms || a.index - b.index)
+        .map((e) => e.it),
+    [items, myItemMs]
+  )
+
+  // Default to the top item — but only once usage has settled, so the selection
+  // doesn't jump from the raw first item to the user's most-used one.
+  useEffect(() => {
+    if (!usageReady || item || !sortedItems.length) return
+    setItem(sortedItems[0])
+  }, [usageReady, item, sortedItems])
+
   const itemOptions = useMemo<IconOption[]>(
-    () => items.map((it) => ({ value: it, label: it, iconUrl: category === 'code' ? languageIcon(it) : null })),
-    [items, category]
+    () => sortedItems.map((it) => ({ value: it, label: it, iconUrl: itemIcon(it) })),
+    [sortedItems, itemIcon]
   )
   const countryOptions = useMemo<IconOption[]>(
     () => [
@@ -155,7 +185,7 @@ export default function Leaderboard(): JSX.Element {
 
       {/* Your rank banner */}
       <Card className="lb-card lb-myrank">
-        {iconUrl && <img className="lb-myrank__lang-icon" src={iconUrl} alt="" />}
+        {iconUrl && <img className="lb-myrank__item-icon" src={iconUrl} alt="" />}
         <div className="lb-myrank__left">
           <span className="lb-myrank__label">Your {country ? countryName(country) : 'world'} rank</span>
           <span className="lb-myrank__scope">

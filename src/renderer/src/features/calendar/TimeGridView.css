@@ -1,0 +1,178 @@
+.time-grid {
+  /* Width of the hour-label gutter, shared by the header, all-day strip and body
+     so all three stay in column alignment. */
+  --gutter: 58px;
+  --hour-height: 46px;
+
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+  box-shadow: var(--shadow-sm);
+}
+
+.time-grid__header,
+.time-grid__allday,
+.time-grid__body {
+  display: grid;
+  grid-template-columns: var(--gutter) repeat(7, minmax(0, 1fr));
+}
+
+.time-grid--day .time-grid__header,
+.time-grid--day .time-grid__allday,
+.time-grid--day .time-grid__body {
+  grid-template-columns: var(--gutter) minmax(0, 1fr);
+}
+
+.time-grid__header {
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-sunken);
+}
+
+.time-grid__day-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 4px;
+  border-left: 1px solid var(--border);
+}
+
+.time-grid__day-name {
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.time-grid__day-num {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.time-grid__day-head--today .time-grid__day-num {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--accent-gradient);
+  color: var(--accent-contrast);
+  font-size: 12.5px;
+}
+
+.time-grid__day-head--today .time-grid__day-name {
+  color: var(--accent);
+}
+
+.time-grid__allday {
+  border-bottom: 1px solid var(--border);
+  /* Grows with its content up to a point, then scrolls — a day with twelve
+     all-day events must not squeeze the timed grid out of the panel. */
+  max-height: 84px;
+  overflow-y: auto;
+}
+
+.time-grid__gutter-label {
+  padding: 5px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-tertiary);
+  text-align: right;
+}
+
+.time-grid__allday-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 4px 4px;
+  border-left: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.time-grid__allday-cell:hover {
+  background: var(--surface-hover);
+}
+
+.time-grid__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.time-grid__body {
+  /* 24 hours of fixed-height rows: the body scrolls rather than compressing, so
+     a 30-minute event is always the same size regardless of window height. */
+  height: calc(var(--hour-height) * 24);
+}
+
+.time-grid__gutter {
+  position: relative;
+}
+
+.time-grid__hour-label {
+  height: var(--hour-height);
+  position: relative;
+}
+
+.time-grid__hour-label span {
+  position: absolute;
+  top: -7px;
+  right: 8px;
+  font-size: 10.5px;
+  font-weight: 550;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.time-grid__column {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.time-grid__slot {
+  height: var(--hour-height);
+  border-bottom: 1px solid color-mix(in srgb, var(--border) 55%, transparent);
+}
+
+.time-grid__slot:hover {
+  background: var(--surface-hover);
+}
+
+.time-grid__block {
+  position: absolute;
+  z-index: 1;
+}
+
+.time-grid__now {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 2px solid var(--danger);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.time-grid__now-dot {
+  position: absolute;
+  left: -4px;
+  top: -5px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--danger);
+}

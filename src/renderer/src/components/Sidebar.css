@@ -131,16 +131,6 @@
   flex-shrink: 0;
 }
 
-.sidebar__link--gear:hover svg {
-  animation: sidebar-gear-spin 600ms linear;
-}
-
-@keyframes sidebar-gear-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .sidebar__link--toggle {
   width: 100%;
   cursor: pointer;
@@ -191,4 +181,141 @@
 .sidebar__sublink--active {
   background: rgba(255, 255, 255, 0.16);
   color: #ffffff;
+}
+
+/* ---- Icon hover animations -------------------------------------------------
+   Each nav entry declares an animation name in navigation.tsx; the sidebar puts
+   it on the link as data-anim and the keyframes below do the rest. Animations
+   are one-shot so a hovered item settles instead of fidgeting forever. */
+
+.sidebar__link[data-anim] > svg,
+.sidebar__sublink[data-anim] > svg {
+  transform-origin: center;
+}
+
+.sidebar__link[data-anim='bob']:hover > svg,
+.sidebar__sublink[data-anim='bob']:hover > svg {
+  animation: sidebar-anim-bob 520ms ease-in-out;
+}
+
+.sidebar__link[data-anim='spin']:hover > svg,
+.sidebar__sublink[data-anim='spin']:hover > svg {
+  animation: sidebar-anim-spin 600ms linear;
+}
+
+.sidebar__link[data-anim='wobble']:hover > svg,
+.sidebar__sublink[data-anim='wobble']:hover > svg {
+  animation: sidebar-anim-wobble 500ms ease-in-out;
+}
+
+.sidebar__link[data-anim='pop']:hover > svg,
+.sidebar__sublink[data-anim='pop']:hover > svg {
+  animation: sidebar-anim-pop 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.sidebar__link[data-anim='tilt']:hover > svg,
+.sidebar__sublink[data-anim='tilt']:hover > svg {
+  animation: sidebar-anim-tilt 420ms ease-in-out;
+}
+
+.sidebar__link[data-anim='swing']:hover > svg,
+.sidebar__sublink[data-anim='swing']:hover > svg {
+  animation: sidebar-anim-swing 620ms ease-in-out;
+  transform-origin: top center;
+}
+
+.sidebar__link[data-anim='grow']:hover > svg,
+.sidebar__sublink[data-anim='grow']:hover > svg {
+  animation: sidebar-anim-grow 460ms ease-out;
+  transform-origin: bottom center;
+}
+
+@keyframes sidebar-anim-bob {
+  30% {
+    transform: translateY(-3px);
+  }
+  60% {
+    transform: translateY(1px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes sidebar-anim-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes sidebar-anim-wobble {
+  15% {
+    transform: rotate(-14deg);
+  }
+  35% {
+    transform: rotate(12deg);
+  }
+  55% {
+    transform: rotate(-8deg);
+  }
+  75% {
+    transform: rotate(5deg);
+  }
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@keyframes sidebar-anim-pop {
+  40% {
+    transform: scale(1.22);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes sidebar-anim-tilt {
+  35% {
+    transform: rotate(-12deg) scale(1.08);
+  }
+  70% {
+    transform: rotate(6deg) scale(1.04);
+  }
+  100% {
+    transform: rotate(0) scale(1);
+  }
+}
+
+@keyframes sidebar-anim-swing {
+  20% {
+    transform: rotate(12deg);
+  }
+  45% {
+    transform: rotate(-9deg);
+  }
+  70% {
+    transform: rotate(5deg);
+  }
+  100% {
+    transform: rotate(0);
+  }
+}
+
+@keyframes sidebar-anim-grow {
+  45% {
+    transform: scaleY(1.28) scaleX(0.94);
+  }
+  100% {
+    transform: scaleY(1) scaleX(1);
+  }
+}
+
+/* Respect the OS "reduce motion" preference — hover still highlights, but
+   nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .sidebar__link[data-anim]:hover > svg,
+  .sidebar__sublink[data-anim]:hover > svg {
+    animation: none;
+  }
 }

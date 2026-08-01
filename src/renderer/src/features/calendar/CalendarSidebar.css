@@ -1,0 +1,276 @@
+.calendar-sidebar {
+  flex: 0 0 214px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  overflow-y: auto;
+}
+
+.calendar-sidebar__section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.calendar-sidebar__title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text-tertiary);
+}
+
+.calendar-sidebar__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.calendar-sidebar__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  /* The colour picker is a flex child that wraps onto its own line below the
+     row, so it can be positioned in normal flow rather than as a popover. */
+  flex-wrap: wrap;
+  padding: 3px 4px;
+  margin: 0 -4px;
+  border-radius: var(--radius-sm);
+}
+
+.calendar-sidebar__row:hover {
+  background: var(--surface-hover);
+}
+
+.calendar-sidebar__check {
+  --calendar-color: var(--accent);
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  border: 1.5px solid var(--calendar-color);
+  background: transparent;
+  color: #fff;
+}
+
+.calendar-sidebar__check--on {
+  background: var(--calendar-color);
+}
+
+.calendar-sidebar__name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-primary);
+  text-align: left;
+  background: transparent;
+}
+
+.calendar-sidebar__name--static {
+  cursor: default;
+  color: var(--text-secondary);
+}
+
+.calendar-sidebar__name-text {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.calendar-sidebar__tag {
+  flex-shrink: 0;
+  padding: 1px 5px;
+  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--text-tertiary);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+}
+
+.calendar-sidebar__delete {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  color: var(--text-tertiary);
+  background: transparent;
+  /* Hidden until the row is hovered so the list stays quiet. */
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.calendar-sidebar__row:hover .calendar-sidebar__delete {
+  opacity: 1;
+}
+
+.calendar-sidebar__delete:hover {
+  background: var(--surface-active);
+  color: var(--danger);
+}
+
+.calendar-sidebar__colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  width: 100%;
+  padding: 5px 0 3px 23px;
+}
+
+.calendar-sidebar__colors--inline {
+  padding: 0;
+}
+
+.calendar-sidebar__color {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  box-shadow: 0 0 0 1px var(--border) inset;
+}
+
+.calendar-sidebar__color--active {
+  border-color: var(--surface);
+  box-shadow: 0 0 0 2px var(--text-primary);
+}
+
+.calendar-sidebar__add {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 4px;
+  margin: 0 -4px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+.calendar-sidebar__add:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.calendar-sidebar__add-form {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+}
+
+.calendar-sidebar__add-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.calendar-sidebar__input {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 12.5px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.calendar-sidebar__input:focus {
+  outline: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  outline-offset: 1px;
+  border-color: var(--accent);
+}
+
+.calendar-sidebar__google {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.calendar-sidebar__account {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+
+.calendar-sidebar__note {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-tertiary);
+  line-height: 1.45;
+}
+
+.calendar-sidebar__note--warn {
+  color: var(--text-secondary);
+}
+
+.calendar-sidebar__error {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: var(--danger);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.calendar-sidebar__google-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.calendar-sidebar__link {
+  align-self: flex-start;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+  background: transparent;
+  padding: 0;
+  text-align: left;
+}
+
+.calendar-sidebar__link:hover {
+  text-decoration: underline;
+}
+
+.calendar-sidebar__credentials {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 9px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-sunken);
+}

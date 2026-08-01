@@ -6,6 +6,7 @@ import type { WakaTimeImportState } from '@shared/types'
 import { useAuth } from '../../auth/AuthContext'
 import { formatDuration } from '../../utils/format'
 import { fetchImportStatus, resumeImport, runImport, WakaTimeImportError } from '../../wakatime/importClient'
+import { ChartIcon } from '../../components/icons'
 import './WakaTimeImportCard.css'
 
 const API_KEY_URL = 'https://wakatime.com/api-key'
@@ -140,7 +141,10 @@ export default function WakaTimeImportCard(): JSX.Element | null {
 
   return (
     <Card className="settings__card">
-      <h2 className="settings__section-title">Import your history from WakaTime</h2>
+      <h2 className="settings__section-title">
+        <ChartIcon size={16} />
+        Import your history from WakaTime
+      </h2>
       <p className="settings__section-description">
         Already tracked your coding time with WakaTime? Bring those hours across so your languages
         and leaderboard rank include everything you did before Shiba Track. Only days from before you

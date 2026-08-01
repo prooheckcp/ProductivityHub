@@ -10,10 +10,22 @@ import { useAuth } from './AuthContext'
 type ProfileContextValue = {
   profile: Profile | null
   loading: boolean
+  /** True once we know this account has never been through the welcome flow. */
+  needsOnboarding: boolean
   updateUsername: (username: string) => Promise<{ error: string | null }>
   updateCountry: (country: string | null) => Promise<{ error: string | null }>
-  uploadAvatar: (file: File) => Promise<{ error: string | null }>
+  /** Returns the public URL too, so the welcome flow can hand it straight to
+   * `completeOnboarding` instead of racing the context update. */
+  uploadAvatar: (file: File) => Promise<{ error: string | null; url: string | null }>
   chooseAvatarTemplate: (index: number) => Promise<{ error: string | null }>
+  /** Writes everything the welcome screen collected in one go and marks the
+   * account onboarded. One upsert so a half-finished profile can't result from
+   * a failure partway through. */
+  completeOnboarding: (input: {
+    username: string
+    avatarUrl: string | null
+    country: string | null
+  }) => Promise<{ error: string | null }>
   refresh: () => void
 }
 
@@ -38,13 +50,19 @@ export function ProfileProvider({ children }: { children: ReactNode }): JSX.Elem
     setLoading(true)
     const { data } = await supabase
       .from('profiles')
-      .select('id, username, avatar_url, country')
+      .select('id, username, avatar_url, country, onboarded_at')
       .eq('id', user.id)
       .maybeSingle()
     setProfile(
       data
-        ? { id: data.id, username: data.username, avatarUrl: data.avatar_url, country: data.country }
-        : { id: user.id, username: null, avatarUrl: null, country: null }
+        ? {
+            id: data.id,
+            username: data.username,
+            avatarUrl: data.avatar_url,
+            country: data.country,
+            onboardedAt: data.onboarded_at ?? null
+          }
+        : { id: user.id, username: null, avatarUrl: null, country: null, onboardedAt: null }
     )
     setLoading(false)
   }, [user])
@@ -106,17 +124,19 @@ export function ProfileProvider({ children }: { children: ReactNode }): JSX.Elem
   )
 
   const uploadAvatar = useCallback(
-    async (file: File): Promise<{ error: string | null }> => {
-      if (!user) return { error: 'Not signed in.' }
+    async (file: File): Promise<{ error: string | null; url: string | null }> => {
+      if (!user) return { error: 'Not signed in.', url: null }
       // Fixed path per user (upsert) so we never accumulate orphaned files; a
       // cache-busting query param on the stored URL forces the new image to show.
       const path = `${user.id}/avatar`
       const { error: uploadError } = await supabase.storage
         .from('avatars')
         .upload(path, file, { upsert: true, contentType: file.type })
-      if (uploadError) return { error: uploadError.message }
+      if (uploadError) return { error: uploadError.message, url: null }
       const { data } = supabase.storage.from('avatars').getPublicUrl(path)
-      return setAvatarValue(`${data.publicUrl}?t=${Date.now()}`)
+      const url = `${data.publicUrl}?t=${Date.now()}`
+      const result = await setAvatarValue(url)
+      return { error: result.error, url: result.error ? null : url }
     },
     [user, setAvatarValue]
   )
@@ -124,8 +144,12 @@ export function ProfileProvider({ children }: { children: ReactNode }): JSX.Elem
   // First-time cosmetic setup: give a new account a random username + template
   // avatar. The localStorage flag is set ONLY after a write succeeds, so a
   // failed attempt (e.g. the profiles table not created yet) retries next login.
+  //
+  // Skipped entirely while onboarding is pending — the welcome screen is about
+  // to ask for exactly these, and racing it would mean writing a random username
+  // that the user is in the middle of choosing.
   useEffect(() => {
-    if (!user || !profile) return
+    if (!user || !profile || profile.onboardedAt === null) return
     const flagKey = `profile-initialized-${user.id}`
     if (localStorage.getItem(flagKey) || initializedForUser.current === user.id) return
     initializedForUser.current = user.id
@@ -155,8 +179,10 @@ export function ProfileProvider({ children }: { children: ReactNode }): JSX.Elem
 
   // Auto-detect country (OS locale → IP) whenever it's unset. Attempted once per
   // session; if it fails (offline / table missing) it retries on the next login.
+  // Also skipped during onboarding: the welcome screen shows the detected
+  // country as a pre-filled, editable choice rather than silently saving it.
   useEffect(() => {
-    if (!user || !profile || profile.country) return
+    if (!user || !profile || profile.country || profile.onboardedAt === null) return
     if (countryAttempted.current === user.id) return
     countryAttempted.current = user.id
     void (async () => {
@@ -170,17 +196,64 @@ export function ProfileProvider({ children }: { children: ReactNode }): JSX.Elem
     })()
   }, [user, profile, updateCountry])
 
+  const completeOnboarding = useCallback(
+    async (input: {
+      username: string
+      avatarUrl: string | null
+      country: string | null
+    }): Promise<{ error: string | null }> => {
+      if (!user) return { error: 'Not signed in.' }
+      const username = input.username.trim()
+      if (!username) return { error: 'empty' }
+      const onboardedAt = new Date().toISOString()
+      const { error } = await supabase.from('profiles').upsert(
+        {
+          id: user.id,
+          username,
+          avatar_url: input.avatarUrl,
+          country: input.country,
+          onboarded_at: onboardedAt,
+          updated_at: onboardedAt
+        },
+        { onConflict: 'id' }
+      )
+      // 23505 = unique_violation, i.e. the username was taken between the
+      // availability check and this write.
+      if (error) return { error: error.code === '23505' ? 'taken' : error.message }
+      setProfile((prev) =>
+        prev
+          ? { ...prev, username, avatarUrl: input.avatarUrl, country: input.country, onboardedAt }
+          : prev
+      )
+      return { error: null }
+    },
+    [user]
+  )
+
   const value = useMemo<ProfileContextValue>(
     () => ({
+      profile,
+      loading,
+      // Only true once the profile has actually loaded — otherwise the welcome
+      // screen would flash on every launch before the row arrives.
+      needsOnboarding: profile !== null && profile.onboardedAt === null,
+      updateUsername,
+      updateCountry,
+      uploadAvatar,
+      chooseAvatarTemplate,
+      completeOnboarding,
+      refresh: () => void load()
+    }),
+    [
       profile,
       loading,
       updateUsername,
       updateCountry,
       uploadAvatar,
       chooseAvatarTemplate,
-      refresh: () => void load()
-    }),
-    [profile, loading, updateUsername, updateCountry, uploadAvatar, chooseAvatarTemplate, load]
+      completeOnboarding,
+      load
+    ]
   )
 
   return <ProfileContext.Provider value={value}>{children}</ProfileContext.Provider>
