@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import type { User } from '@supabase/supabase-js'
+import type { DataBundle } from '@shared/types'
 import { isSupabaseConfigured, supabase } from '../supabase/client'
 import { bundleHasData, pullRemote, pushRemote, startPushEngine, type RemoteData } from '../sync/syncEngine'
 
@@ -57,13 +58,29 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
 
   // Switch to the account's data dir, reconcile local vs cloud, then mount the
   // app. Captures the guest bundle BEFORE switching identity (current dir is
-  // guest). Existing cloud data is adopted; a new/empty account offers to seed
-  // the cloud from local (guest) data.
+  // guest). Existing cloud data is adopted; a brand-new account may offer to
+  // seed itself from local (guest) data — but only once per machine, ever.
   const completeLogin = useCallback(
     async (u: User): Promise<void> => {
-      const guestBundle = await window.api.data.getBundle() // current dir = guest
+      const identityBefore = await window.api.auth.getState()
+      // The guest pool is shared by every account on this machine, so it may be
+      // adopted exactly once. Previously nothing recorded the adoption, and each
+      // new account inherited the same timers, sessions and achievements from it
+      // — which then got pushed to the leaderboards under the new user's id.
+      const guestDataAvailable = identityBefore.guestDataClaimedBy === null
+      const guestBundle = guestDataAvailable
+        ? await window.api.data.getBundle() // current dir = guest
+        : null
+
       await window.api.auth.setIdentity('account', u.id, true)
       const accountBundle = await window.api.data.getBundle() // account dir now active
+
+      // Adopt the guest pool into this account and mark it claimed, so no later
+      // account is ever offered it again.
+      const adoptGuestData = async (bundle: DataBundle): Promise<void> => {
+        await window.api.data.restoreBundle(bundle)
+        await window.api.auth.claimGuestData(u.id)
+      }
 
       // LOCAL-FIRST: if this machine already has data for the account, it is
       // authoritative — NEVER overwrite it with the cloud (which could be
@@ -87,19 +104,24 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         if (!pullFailed && remote && bundleHasData(remote.bundle)) {
           // Existing account, restore its cloud data onto this fresh machine.
           await window.api.data.restoreBundle(remote.bundle)
-        } else if (!pullFailed && !remote && bundleHasData(guestBundle)) {
-          // Brand-new account (no cloud row) + you have guest data → offer import.
+        } else if (guestBundle && bundleHasData(guestBundle)) {
+          // Empty account + an unclaimed guest pool. ALWAYS ask, including when
+          // the cloud was unreachable: silently seeding here is what put one
+          // machine's guest timers into brand-new accounts. Declining leaves the
+          // account empty, which is the correct state for a new account.
           const wantsUpload = await askUpload()
-          if (wantsUpload) {
-            await window.api.data.restoreBundle(guestBundle)
-            await pushRemote(u.id, await window.api.data.getBundle())
-          } else {
-            await pushRemote(u.id, accountBundle)
+          if (wantsUpload) await adoptGuestData(guestBundle)
+          try {
+            await pushRemote(u.id, wantsUpload ? await window.api.data.getBundle() : accountBundle)
+          } catch {
+            // offline — the push engine will retry
           }
-        } else if (bundleHasData(guestBundle)) {
-          // Cloud empty/unreachable but you have local guest data → seed it so
-          // the app is never blank. (No prompt: nothing to overwrite.)
-          await window.api.data.restoreBundle(guestBundle)
+        } else {
+          try {
+            await pushRemote(u.id, accountBundle)
+          } catch {
+            // offline — the push engine will retry
+          }
         }
       }
 

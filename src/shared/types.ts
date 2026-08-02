@@ -401,6 +401,9 @@ export type CalendarEvent = {
   reminderMinutes: number[]
   /** Overrides the calendar's color when set. */
   color: string | null
+  /** To-Do tasks attached to this event. Local-only: Google has no field for it,
+   *  and smuggling them into the description would corrupt it on round-trip. */
+  taskIds: string[]
   /** A local edit that hasn't reached Google yet (offline, or the push failed). */
   pendingSync: boolean
   /** Google's `updated` timestamp, so a pull can skip rows that didn't change. */
@@ -425,6 +428,17 @@ export type CalendarEventFormInput = {
   recurrence: CalendarRecurrence | null
   reminderMinutes: number[]
   color: string | null
+  taskIds: string[]
+}
+
+/** Payload of an event reminder coming due, pushed from the main process. */
+export type CalendarReminder = {
+  eventId: string
+  title: string
+  /** Pre-formatted "In 10 min · 2:30 PM · Room 4" line. */
+  detail: string
+  startMs: number
+  minutesBefore: number
 }
 
 export type GoogleCalendarStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
@@ -595,6 +609,11 @@ export type AuthState = {
   mode: AuthMode
   userId: string | null
   skipLogin: boolean
+  /** The account that adopted this machine's guest data, if any. Guest data is
+   * a single shared pool at `userData/data` — exactly one account may ever
+   * claim it. Without this, every subsequent account logging in on this machine
+   * inherited the same timers/sessions/achievements from that pool. */
+  guestDataClaimedBy: string | null
 }
 
 // Public profile, mirrored from the Supabase `profiles` table.

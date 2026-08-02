@@ -1,4 +1,4 @@
-import type { Alarm, CalendarCollection, CalendarEvent, CalendarSource } from '@shared/types'
+import type { Alarm, CalendarCollection, CalendarEvent, CalendarSource, Task, TaskPriority } from '@shared/types'
 import { calendarColorHex } from '@shared/calendarColors'
 import { expandOccurrences } from '@shared/calendarRecurrence'
 
@@ -162,7 +162,7 @@ export function formatDayHeading(ms: number): string {
 /** Everything the grid can draw. Alarms ride alongside real events so the tab
  *  answers "what is happening today" in one place, which is the whole point of
  *  showing them here — they're read-only, owned by the Alarms page. */
-export type CalendarItemSource = CalendarSource | 'alarm'
+export type CalendarItemSource = CalendarSource | 'alarm' | 'task'
 
 export type CalendarItem = {
   /** Unique per occurrence, so recurring events get one key per instance. */
@@ -184,6 +184,12 @@ export type CalendarItem = {
   recurring: boolean
   /** For alarms: the id on the Alarms page, so a click can jump there. */
   alarmId: string | null
+  /** For task deadlines: the task it came from, so a click can open it. */
+  taskId: string | null
+  /** Finished task deadlines stay on the grid but are drawn as done. */
+  done: boolean
+  /** Set only on the copy being dragged, so it can render as lifted. */
+  dragging?: boolean
 }
 
 function eventColorHex(event: CalendarEvent, calendar: CalendarCollection | undefined): string {
@@ -220,7 +226,9 @@ export function buildEventItems(
         readOnly: calendar.readOnly,
         pendingSync: event.pendingSync,
         recurring: event.recurrence !== null || event.recurringEventId !== null,
-        alarmId: null
+        alarmId: null,
+        taskId: null,
+        done: false
       })
     }
   }
@@ -263,11 +271,56 @@ export function buildAlarmItems(alarms: Alarm[], windowStartMs: number, windowEn
         readOnly: true,
         pendingSync: false,
         recurring: alarm.repeat === 'weekly',
-        alarmId: alarm.id
+        alarmId: alarm.id,
+        taskId: null,
+        done: false
       })
 
       if (alarm.repeat === 'once') break
     }
+  }
+  return items
+}
+
+/** How long a task-deadline block is drawn as. A deadline is an instant, same
+ *  as an alarm ring — it needs a height to be visible on the time grid. */
+const TASK_BLOCK_MS = 30 * 60 * 1000
+
+// Deadlines are colour-coded by urgency rather than taking one flat colour:
+// the whole reason to put them on the calendar is to see what's about to bite.
+const TASK_PRIORITY_COLOR: Record<TaskPriority, string> = {
+  urgent: 'red',
+  high: 'orange',
+  medium: 'blue',
+  low: 'slate'
+}
+
+/** Task deadlines falling inside the window, as read-only items. */
+export function buildTaskItems(tasks: Task[], windowStartMs: number, windowEndMs: number): CalendarItem[] {
+  const items: CalendarItem[] = []
+  for (const task of tasks) {
+    if (task.deadline === null) continue
+    if (task.deadline < windowStartMs || task.deadline >= windowEndMs) continue
+    items.push({
+      key: `task:${task.id}`,
+      source: 'task',
+      title: task.name,
+      startMs: task.deadline,
+      endMs: task.deadline + TASK_BLOCK_MS,
+      allDay: false,
+      colorHex: calendarColorHex(TASK_PRIORITY_COLOR[task.priority]),
+      location: '',
+      eventId: null,
+      calendarId: null,
+      // Rescheduling a deadline is a To-Do decision with its own side effects
+      // (recurrence, notifications), so the calendar shows it but doesn't own it.
+      readOnly: true,
+      pendingSync: false,
+      recurring: task.recurrence !== null,
+      alarmId: null,
+      taskId: task.id,
+      done: task.status === 'finished'
+    })
   }
   return items
 }

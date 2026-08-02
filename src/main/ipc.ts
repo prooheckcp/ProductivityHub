@@ -89,7 +89,7 @@ import {
 } from './googleCalendar'
 import { defaultSyncWindow } from './calendarWindow'
 import { getSettings, updateSettings } from './store/settings'
-import { getAuthState, setIdentity, type AuthMode } from './store/identity'
+import { claimGuestData, getAuthState, setIdentity, type AuthMode } from './store/identity'
 import {
   createCategory,
   createProject,
@@ -511,6 +511,7 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('auth:setIdentity', (_event, mode: AuthMode, userId: string | null, skipLogin?: boolean) =>
     setIdentity(mode, userId, skipLogin)
   )
+  ipcMain.handle('auth:claimGuestData', (_event, userId: string) => claimGuestData(userId))
 
   // Open an external URL in the user's browser (used to start OAuth sign-in).
   ipcMain.handle('system:openExternal', (_event, url: string) => shell.openExternal(url))

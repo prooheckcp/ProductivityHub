@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { CalendarCollection, CalendarEvent, CalendarEventFormInput, GoogleCalendarState } from '@shared/types'
+import type {
+  CalendarCollection,
+  CalendarEvent,
+  CalendarEventFormInput,
+  Category,
+  GoogleCalendarState,
+  Task
+} from '@shared/types'
 
 // A sync covers a fixed window (see main/calendarWindow.ts). Navigating outside
 // it has to ask for that span explicitly, or the month would render empty with
@@ -13,6 +20,11 @@ export function useCalendar(windowStartMs: number, windowEndMs: number) {
   const [calendars, setCalendars] = useState<CalendarCollection[]>([])
   const [events, setEvents] = useState<CalendarEvent[]>([])
   const [google, setGoogle] = useState<GoogleCalendarState | null>(null)
+  // Tasks power two things: deadline chips on the grid, and the picker that
+  // links tasks to an event. Categories come along only to resolve a task's
+  // project, so clicking a deadline can navigate to it.
+  const [tasks, setTasks] = useState<Task[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -21,14 +33,18 @@ export function useCalendar(windowStartMs: number, windowEndMs: number) {
   const syncedRange = useRef<{ startMs: number; endMs: number } | null>(null)
 
   const refresh = useCallback(async () => {
-    const [calendarList, eventList, googleState] = await Promise.all([
+    const [calendarList, eventList, googleState, taskList, categoryList] = await Promise.all([
       window.api.calendar.calendars.list(),
       window.api.calendar.events.list(),
-      window.api.calendar.google.getState()
+      window.api.calendar.google.getState(),
+      window.api.todo.tasks.list(),
+      window.api.todo.categories.list()
     ])
     setCalendars(calendarList)
     setEvents(eventList)
     setGoogle(googleState)
+    setTasks(taskList)
+    setCategories(categoryList)
     setLoading(false)
   }, [])
 
@@ -176,6 +192,8 @@ export function useCalendar(windowStartMs: number, windowEndMs: number) {
     calendars,
     writableCalendars,
     events,
+    tasks,
+    categories,
     google,
     loading,
     error,

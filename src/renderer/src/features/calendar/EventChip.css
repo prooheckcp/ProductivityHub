@@ -96,3 +96,26 @@
 .event-chip--alarm {
   color: var(--text-secondary);
 }
+
+.event-chip--draggable {
+  cursor: grab;
+}
+
+/* The copy being dragged: lifted off the grid and following the pointer. Kept
+   semi-transparent so the slot underneath stays readable as a drop target. */
+.event-chip--dragging {
+  opacity: 0.75;
+  cursor: grabbing;
+  box-shadow: var(--shadow-md);
+}
+
+/* A task deadline is an instant someone else owns — italic marks it as a
+   reference to work living on the To-Do page, not an event on this one. */
+.event-chip--task .event-chip__title {
+  font-style: italic;
+}
+
+.event-chip--done .event-chip__title {
+  text-decoration: line-through;
+  opacity: 0.6;
+}

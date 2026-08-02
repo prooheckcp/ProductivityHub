@@ -207,70 +207,9 @@
   border-color: var(--accent);
 }
 
-.calendar-sidebar__google {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.calendar-sidebar__account {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-primary);
-  overflow-wrap: anywhere;
-}
-
 .calendar-sidebar__note {
   margin: 0;
   font-size: 11.5px;
   color: var(--text-tertiary);
   line-height: 1.45;
-}
-
-.calendar-sidebar__note--warn {
-  color: var(--text-secondary);
-}
-
-.calendar-sidebar__error {
-  margin: 0;
-  font-size: 11.5px;
-  font-weight: 550;
-  color: var(--danger);
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-
-.calendar-sidebar__google-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.calendar-sidebar__link {
-  align-self: flex-start;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--accent);
-  background: transparent;
-  padding: 0;
-  text-align: left;
-}
-
-.calendar-sidebar__link:hover {
-  text-decoration: underline;
-}
-
-.calendar-sidebar__credentials {
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding: 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-sunken);
 }

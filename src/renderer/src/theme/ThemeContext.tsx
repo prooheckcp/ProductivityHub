@@ -2,7 +2,14 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import type { AppSettings, FontChoice } from '@shared/types'
 import type { LanguageCode } from '@shared/languages'
-import { DEFAULT_GRADIENT_ID, getGradient, GRADIENTS, resolveGradientId, type Gradient } from './gradients'
+import {
+  DEFAULT_GRADIENT_ID,
+  getGradient,
+  GRADIENTS,
+  isGradientUnlocked,
+  resolveGradientId,
+  type Gradient
+} from './gradients'
 
 export const FONT_STACKS: Record<FontChoice, string> = {
   system: `-apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Roboto, Helvetica, Arial, sans-serif`,
@@ -62,9 +69,8 @@ const LIGHT_CHROME = {
   '--shadow-md': '0 6px 20px rgba(15, 15, 20, 0.08)'
 }
 
-function applyToDocument(settings: AppSettings): void {
+function applyToDocument(settings: AppSettings, background: Gradient): void {
   const root = document.documentElement
-  const background = getGradient(settings.backgroundGradient)
 
   for (const [prop, value] of Object.entries(LIGHT_CHROME)) {
     root.style.setProperty(prop, value)
@@ -118,6 +124,17 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
   const [unlockedAchievementIds, setUnlockedAchievementIds] = useState<Set<string>>(new Set())
+  // Unlock enforcement waits on this: with an empty set, every achievement-gated
+  // theme reads as locked, so applying it before the first read would flash the
+  // default over a theme the account legitimately owns.
+  const [achievementsLoaded, setAchievementsLoaded] = useState(false)
+
+  function loadAchievements(): void {
+    window.api.achievements.get().then((progress) => {
+      setUnlockedAchievementIds(new Set(Object.keys(progress.unlocked)))
+      setAchievementsLoaded(true)
+    })
+  }
 
   function load(): void {
     window.api.settings.get().then((loadedSettings) => {
@@ -143,23 +160,29 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
   useEffect(() => {
     const onReloaded = (): void => {
       load()
-      window.api.achievements.get().then((progress) => {
-        setUnlockedAchievementIds(new Set(Object.keys(progress.unlocked)))
-      })
+      loadAchievements()
     }
     window.addEventListener('app:data-reloaded', onReloaded)
     return () => window.removeEventListener('app:data-reloaded', onReloaded)
   }, [])
 
-  useEffect(() => {
-    window.api.achievements.get().then((progress) => {
-      setUnlockedAchievementIds(new Set(Object.keys(progress.unlocked)))
-    })
-  }, [])
+  useEffect(loadAchievements, [])
+
+  // The theme that actually renders. A stored `backgroundGradient` is only a
+  // request: an id travels between identities (guest → account on first login,
+  // and cloud → local via restoreBundle), so the account rendering it is not
+  // necessarily the account that unlocked it. Re-check ownership here — the
+  // picker's lock icon only ever gated *clicking* a swatch, never the value
+  // already sitting in settings.json.
+  const background = useMemo(() => {
+    const requested = getGradient(settings.backgroundGradient)
+    if (!achievementsLoaded || isGradientUnlocked(requested, unlockedAchievementIds)) return requested
+    return getGradient(DEFAULT_GRADIENT_ID)
+  }, [settings.backgroundGradient, unlockedAchievementIds, achievementsLoaded])
 
   useEffect(() => {
-    applyToDocument(settings)
-  }, [settings])
+    applyToDocument(settings, background)
+  }, [settings, background])
 
   async function updateSetting(patch: Partial<AppSettings>): Promise<void> {
     const updated = await window.api.settings.update(patch)
@@ -170,10 +193,16 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
     () => ({
       settings,
       gradients: GRADIENTS,
-      backgroundGradient: getGradient(settings.backgroundGradient),
+      backgroundGradient: background,
       loaded,
       unlockedAchievementIds,
-      setBackgroundGradient: (id) => updateSetting({ backgroundGradient: id }),
+      // Refuse to persist a theme this account hasn't earned. The picker already
+      // ignores clicks on locked swatches; this closes the same hole for any
+      // other caller.
+      setBackgroundGradient: (id) => {
+        if (achievementsLoaded && !isGradientUnlocked(getGradient(id), unlockedAchievementIds)) return
+        void updateSetting({ backgroundGradient: id })
+      },
       setFont: (font) => updateSetting({ font }),
       setTextColor: (color) => updateSetting({ textColor: color }),
       setLaunchAtLogin: (enabled) => updateSetting({ launchAtLogin: enabled }),
@@ -181,7 +210,7 @@ export function ThemeProvider({ children }: { children: ReactNode }): JSX.Elemen
       setLanguage: (language) => updateSetting({ language }),
       reloadSettings: load
     }),
-    [settings, loaded, unlockedAchievementIds]
+    [settings, loaded, unlockedAchievementIds, achievementsLoaded, background]
   )
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>

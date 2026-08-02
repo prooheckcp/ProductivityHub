@@ -56,13 +56,26 @@ function checkReminders(): void {
       if (event.firedReminders.includes(reminderKey(occurrence.startMs, minutes))) continue
 
       markReminderFired(event.id, occurrence.startMs, minutes)
+      const when = formatEventTime(occurrence.startMs, event.allDay)
+      const detail = event.location
+        ? `${describeLead(minutes)} · ${when} · ${event.location}`
+        : `${describeLead(minutes)} · ${when}`
+
+      // Two channels on purpose. The OS notification reaches the user when the
+      // window is closed or in the background — which, for an app that hides to
+      // the tray, is most of the time. The in-app toast covers the case the OS
+      // one can't: the user is looking right at the app, where a system banner
+      // is easy to miss (or suppressed outright by Do Not Disturb / Focus).
       if (Notification.isSupported()) {
-        const when = formatEventTime(occurrence.startMs, event.allDay)
-        new Notification({
-          title: `📅 ${event.title}`,
-          body: event.location ? `${describeLead(minutes)} · ${when} · ${event.location}` : `${describeLead(minutes)} · ${when}`
-        }).show()
+        new Notification({ title: `📅 ${event.title}`, body: detail }).show()
       }
+      broadcast('calendar:reminder', {
+        eventId: event.id,
+        title: event.title,
+        detail,
+        startMs: occurrence.startMs,
+        minutesBefore: minutes
+      })
     }
   }
 }

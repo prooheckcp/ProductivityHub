@@ -17,7 +17,7 @@
     "build:win": "electron-vite build && electron-builder --win --x64",
     "build:win:arm64": "electron-vite build && electron-builder --win --arm64",
     "build:linux": "electron-vite build && electron-builder --linux",
-    "build:all": "electron-vite build && electron-builder --mac --win"
+    "build:all": "electron-vite build && electron-builder --mac --win --linux"
   },
   "keywords": [],
   "author": "",
@@ -64,7 +64,15 @@
     },
     "afterPack": "./scripts/afterPack.js",
     "mac": {
-      "target": "dmg",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
       "category": "public.app-category.productivity",
       "identity": null
     },
@@ -86,13 +94,32 @@
           "type": "link",
           "path": "/Applications"
         }
-      ]
+      ],
+      "artifactName": "${productName}-${version}-${arch}.${ext}"
     },
     "win": {
-      "target": "nsis"
+      "target": [
+        "nsis"
+      ],
+      "artifactName": "${productName}-${version}-${arch}-setup.${ext}"
     },
     "linux": {
-      "target": "AppImage"
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Utility",
+      "maintainer": "Shiba Track",
+      "synopsis": "Productivity tracker: timers, tasks, notes and calendar"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Shiba Track",
+      "deleteAppDataOnUninstall": false
     }
   }
 }

@@ -1,10 +1,18 @@
 import { useMemo, useState } from 'react'
 import type { JSX } from 'react'
-import type { CalendarCollection, CalendarEvent, CalendarEventFormInput, CalendarRecurrence, CalendarRecurrenceFreq } from '@shared/types'
+import type {
+  CalendarCollection,
+  CalendarEvent,
+  CalendarEventFormInput,
+  CalendarRecurrence,
+  CalendarRecurrenceFreq,
+  Task
+} from '@shared/types'
 import { CALENDAR_COLORS, CALENDAR_COLOR_KEYS, calendarColorHex } from '@shared/calendarColors'
 import { emptyCalendarRecurrence } from '@shared/calendarRecurrence'
 import Modal from '../../components/Modal'
 import Button from '../../components/Button'
+import { CheckIcon } from '../../components/icons'
 import { WEEKDAY_LABELS, addDays, startOfDay } from './calendarGrid'
 import './EventFormModal.css'
 
@@ -15,6 +23,10 @@ type EventFormModalProps = {
   initialStartMs: number
   initialAllDay: boolean
   calendars: CalendarCollection[]
+  /** Every task, for the "linked tasks" picker. */
+  tasks: Task[]
+  /** Opens a linked task in the To-Do page. */
+  onOpenTask: (taskId: string) => void
   onClose: () => void
   onSubmit: (input: CalendarEventFormInput) => Promise<unknown>
   onDelete?: () => void
@@ -66,6 +78,8 @@ export default function EventFormModal({
   initialStartMs,
   initialAllDay,
   calendars,
+  tasks,
+  onOpenTask,
   onClose,
   onSubmit,
   onDelete
@@ -87,6 +101,8 @@ export default function EventFormModal({
   const [description, setDescription] = useState(event?.description ?? '')
   const [color, setColor] = useState<string | null>(event?.color ?? null)
   const [reminders, setReminders] = useState<number[]>(event?.reminderMinutes ?? [])
+  const [taskIds, setTaskIds] = useState<string[]>(event?.taskIds ?? [])
+  const [taskQuery, setTaskQuery] = useState('')
 
   const [recurrence, setRecurrence] = useState<CalendarRecurrence | null>(event?.recurrence ?? null)
   const [recurrenceEnd, setRecurrenceEnd] = useState<RecurrenceEnd>(() => {
@@ -107,6 +123,21 @@ export default function EventFormModal({
   const calendarLocked = event !== null && event.googleEventId !== null
 
   const recurrenceSummaryDays = useMemo(() => recurrence?.daysOfWeek ?? [], [recurrence])
+
+  const linkedTasks = useMemo(
+    // Preserve the stored order, and skip ids whose task has since been deleted
+    // rather than carrying a tombstone around.
+    () => taskIds.map((id) => tasks.find((task) => task.id === id)).filter((task): task is Task => task !== undefined),
+    [taskIds, tasks]
+  )
+
+  const taskMatches = useMemo(() => {
+    const query = taskQuery.trim().toLowerCase()
+    if (query === '') return []
+    return tasks
+      .filter((task) => !taskIds.includes(task.id) && task.name.toLowerCase().includes(query))
+      .slice(0, 6)
+  }, [taskQuery, tasks, taskIds])
 
   function patchRecurrence(patch: Partial<CalendarRecurrence>): void {
     setRecurrence((prev) => ({ ...(prev ?? emptyCalendarRecurrence()), ...patch }))
@@ -167,7 +198,8 @@ export default function EventFormModal({
       endMs: resolvedEnd,
       recurrence: resolvedRecurrence,
       reminderMinutes: reminders,
-      color
+      color,
+      taskIds
     }
   }
 
@@ -423,6 +455,64 @@ export default function EventFormModal({
             ))}
           </div>
           {reminders.length === 0 && <span className="event-form__hint">No notification for this event.</span>}
+        </div>
+
+        <div className="form-field">
+          Linked tasks
+          {linkedTasks.length > 0 && (
+            <ul className="event-form__tasks">
+              {linkedTasks.map((task) => (
+                <li key={task.id} className="event-form__task">
+                  <button
+                    type="button"
+                    className={
+                      'event-form__task-name' + (task.status === 'finished' ? ' event-form__task-name--done' : '')
+                    }
+                    onClick={() => onOpenTask(task.id)}
+                    title="Open in To-Do"
+                  >
+                    {task.status === 'finished' && <CheckIcon size={11} />}
+                    {task.name}
+                  </button>
+                  <button
+                    type="button"
+                    className="event-form__task-remove"
+                    onClick={() => setTaskIds((prev) => prev.filter((id) => id !== task.id))}
+                    aria-label={`Unlink ${task.name}`}
+                  >
+                    ×
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <input
+            value={taskQuery}
+            onChange={(changeEvent) => setTaskQuery(changeEvent.target.value)}
+            placeholder="Search tasks to link…"
+          />
+          {taskQuery.trim() !== '' && (
+            <ul className="event-form__task-results">
+              {taskMatches.length === 0 && <li className="event-form__task-empty">No matching tasks</li>}
+              {taskMatches.map((task) => (
+                <li key={task.id}>
+                  <button
+                    type="button"
+                    className="event-form__task-result"
+                    onClick={() => {
+                      setTaskIds((prev) => [...prev, task.id])
+                      setTaskQuery('')
+                    }}
+                  >
+                    {task.name}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {linkedTasks.length === 0 && taskQuery.trim() === '' && (
+            <span className="event-form__hint">Attach the to-do items this event is for.</span>
+          )}
         </div>
 
         <label className="form-field">

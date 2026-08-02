@@ -22,8 +22,18 @@ const FONT_CHOICES: FontChoice[] = ['system', 'serif', 'rounded', 'mono', 'comic
 const STATUS_POLL_MS = 4000
 
 export default function Settings(): JSX.Element {
-  const { settings, setBackgroundGradient, setFont, setTextColor, setLaunchAtLogin, setShowTimerOverlay } =
-    useTheme()
+  // `backgroundGradient` (the effective theme), not `settings.backgroundGradient`
+  // (the raw stored id): if a locked id carried over from another identity we
+  // render the default, and the picker has to agree with what's on screen.
+  const {
+    settings,
+    backgroundGradient,
+    setBackgroundGradient,
+    setFont,
+    setTextColor,
+    setLaunchAtLogin,
+    setShowTimerOverlay
+  } = useTheme()
   const { t, preference, setLanguage } = useI18n()
   // Shown inside "Match my system (…)" so the option says what it will actually
   // resolve to rather than being an unlabelled default.
@@ -120,13 +130,13 @@ export default function Settings(): JSX.Element {
 
         <GradientPicker
           label="Background — static colors"
-          value={settings.backgroundGradient}
+          value={backgroundGradient.id}
           onChange={setBackgroundGradient}
           options={COLOR_GRADIENTS}
         />
         <GradientPicker
           label="Background — animated themes"
-          value={settings.backgroundGradient}
+          value={backgroundGradient.id}
           onChange={setBackgroundGradient}
           options={EFFECT_GRADIENTS}
         />

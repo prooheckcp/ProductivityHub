@@ -145,3 +145,14 @@ p {
   outline-offset: 1px;
   border-color: var(--accent);
 }
+
+/* Set on <body> by useEventDrag while an event is being dragged. Without it the
+   pointer sweep selects day numbers and event titles across the whole grid. */
+body.calendar-dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+body.calendar-dragging * {
+  cursor: grabbing !important;
+}

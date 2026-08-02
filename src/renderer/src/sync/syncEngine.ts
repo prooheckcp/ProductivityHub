@@ -192,6 +192,16 @@ export function startPushEngine(userId: string, intervalMs = 20000): () => void 
   async function flush(): Promise<void> {
     if (stopped) return
     try {
+      // Never push one identity's data dir under another identity's user id.
+      // Sign-out switches the active dir to guest BEFORE reloading the window,
+      // and that reload fires our own `beforeunload` handler — which used to
+      // upload the guest bundle over the departing account's user_data and
+      // leaderboard rows. Re-check the main process's live identity here rather
+      // than relying on teardown ordering, so the visibilitychange and interval
+      // paths are covered too.
+      const identity = await window.api.auth.getState()
+      if (identity.mode !== 'account' || identity.userId !== userId) return
+
       const bundle = await window.api.data.getBundle()
       const sig = signature(bundle)
       if (sig === lastSignature) return

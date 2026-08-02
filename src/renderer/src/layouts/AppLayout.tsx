@@ -10,6 +10,7 @@ import { ClockProvider } from '../features/clock/ClockContext'
 import ClockWidgets from '../features/clock/ClockWidgets'
 import AchievementToast from '../features/achievements/AchievementToast'
 import RecurringTaskToast from '../features/todo/RecurringTaskToast'
+import EventReminderToast from '../features/calendar/EventReminderToast'
 import CornerTimers from '../features/overlay/CornerTimers'
 import './AppLayout.css'
 
@@ -104,6 +105,7 @@ export default function AppLayout(): JSX.Element {
           </div>
           <AchievementToast />
           <RecurringTaskToast />
+          <EventReminderToast />
         </div>
       </ClockProvider>
     </TimersProvider>

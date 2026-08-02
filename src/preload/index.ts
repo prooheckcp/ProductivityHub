@@ -7,6 +7,7 @@ import type {
   AppDetailRange,
   AppSettings,
   CalendarEventFormInput,
+  CalendarReminder,
   CategoryFormInput,
   CountdownTimerFormInput,
   ImportedCodingDay,
@@ -189,6 +190,13 @@ const api = {
       const handler = (): void => callback()
       ipcRenderer.on('calendar:changed', handler)
       return () => ipcRenderer.removeListener('calendar:changed', handler)
+    },
+    // An event reminder came due — drives the in-app toast, alongside the OS
+    // notification the main process already raised.
+    onReminder: (callback: (reminder: CalendarReminder) => void) => {
+      const handler = (_e: IpcRendererEvent, reminder: CalendarReminder): void => callback(reminder)
+      ipcRenderer.on('calendar:reminder', handler)
+      return () => ipcRenderer.removeListener('calendar:reminder', handler)
     }
   },
   data: {
@@ -201,6 +209,7 @@ const api = {
     getState: () => ipcRenderer.invoke('auth:getState'),
     setIdentity: (mode: 'guest' | 'account', userId: string | null, skipLogin?: boolean) =>
       ipcRenderer.invoke('auth:setIdentity', mode, userId, skipLogin),
+    claimGuestData: (userId: string) => ipcRenderer.invoke('auth:claimGuestData', userId),
     onDeepLink: (callback: (url: string) => void) => {
       const handler = (_e: IpcRendererEvent, url: string): void => callback(url)
       ipcRenderer.on('auth:deep-link', handler)

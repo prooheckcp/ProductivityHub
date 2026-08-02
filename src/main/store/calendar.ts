@@ -8,6 +8,14 @@ import type {
 import { dataFile } from './paths'
 import { readJsonFile, writeJsonFile } from './jsonFile'
 
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** Local midnight — day arithmetic has to ignore the time of day. */
+function startOfDay(ms: number): number {
+  const date = new Date(ms)
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime()
+}
+
 const calendarsFile = (): string => dataFile('calendars.json')
 const eventsFile = (): string => dataFile('calendar-events.json')
 const googleStateFile = (): string => dataFile('google-calendar.json')
@@ -64,6 +72,7 @@ function normalizeEvent(event: CalendarEvent): CalendarEvent {
     recurrence: event.recurrence ?? null,
     recurringEventId: event.recurringEventId ?? null,
     reminderMinutes: event.reminderMinutes ?? [],
+    taskIds: event.taskIds ?? [],
     firedReminders: event.firedReminders ?? [],
     color: event.color ?? null,
     pendingSync: event.pendingSync ?? false,
@@ -217,6 +226,7 @@ export function createEvent(input: CalendarEventFormInput): CalendarEvent {
     recurrence: input.recurrence,
     reminderMinutes: [...new Set(input.reminderMinutes)].sort((a, b) => a - b),
     color: input.color,
+    taskIds: [...new Set(input.taskIds)],
     // Events on a Google calendar start out un-pushed; the caller pushes and
     // then calls markEventSynced. If that push fails they stay pending and get
     // retried on the next sync.
@@ -250,6 +260,7 @@ export function updateEvent(id: string, patch: CalendarEventFormInput): Calendar
   event.recurrence = patch.recurrence
   event.reminderMinutes = [...new Set(patch.reminderMinutes)].sort((a, b) => a - b)
   event.color = patch.color
+  event.taskIds = [...new Set(patch.taskIds)]
   // Reminders are keyed by occurrence start, so moving the event makes the old
   // "already notified" record meaningless and the new time gets its own reminder.
   if (startMoved) event.firedReminders = []
@@ -260,9 +271,28 @@ export function updateEvent(id: string, patch: CalendarEventFormInput): Calendar
 }
 
 /** Move just the times — used by drag-to-reschedule on the grid. */
+/**
+ * Move just the times — used by drag-to-reschedule on the grid.
+ *
+ * Dragging a repeating event moves the whole series, which is what "this weekly
+ * standup is on Tuesdays now" means. That only works if the weekday list moves
+ * with it: a weekly rule pinned to BYDAY=WE would otherwise snap the event
+ * straight back to Wednesday on the next render, making the drag look broken.
+ */
 export function moveEvent(id: string, startMs: number, endMs: number): CalendarEvent {
   const events = loadEvents()
   const event = mustFindEvent(events, id)
+
+  const dayShift = Math.round((startOfDay(startMs) - startOfDay(event.startMs)) / DAY_MS)
+  if (event.recurrence && event.recurrence.freq === 'weekly' && event.recurrence.daysOfWeek.length > 0 && dayShift !== 0) {
+    event.recurrence = {
+      ...event.recurrence,
+      daysOfWeek: [...new Set(event.recurrence.daysOfWeek.map((day) => (((day + dayShift) % 7) + 7) % 7))].sort(
+        (a, b) => a - b
+      )
+    }
+  }
+
   event.startMs = startMs
   event.endMs = Math.max(startMs, endMs)
   event.firedReminders = []
@@ -306,10 +336,15 @@ export function markReminderFired(id: string, occurrenceStartMs: number, minutes
   const key = reminderKey(occurrenceStartMs, minutes)
   if (event.firedReminders.includes(key)) return
   const cutoff = Date.now() - FIRED_REMINDER_TTL_MS
-  event.firedReminders = [
-    ...event.firedReminders.filter((entry) => Number(entry.split(':')[0]) >= cutoff),
-    key
-  ]
+  // The cutoff is applied to the incoming key too, not just the stored ones, so
+  // "every entry is within the TTL" actually holds. The watcher never fires a
+  // reminder more than a few minutes late (see MISSED_REMINDER_GRACE_MS), so a
+  // key old enough to be dropped here could only come from a misuse of this
+  // function — and dropping it is harmless, because that same grace window
+  // stops the stale reminder from being notified in the first place.
+  event.firedReminders = [...event.firedReminders, key].filter(
+    (entry) => Number(entry.split(':')[0]) >= cutoff
+  )
   saveEvents(events)
 }
 
@@ -395,6 +430,7 @@ export function applyGoogleSync(
         recurrence: null,
         reminderMinutes: instance.reminderMinutes,
         color: instance.color,
+        taskIds: [],
         pendingSync: false,
         googleUpdatedAt: instance.googleUpdatedAt,
         firedReminders: [],

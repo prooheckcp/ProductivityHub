@@ -1,37 +1,25 @@
 import { useState } from 'react'
 import type { JSX } from 'react'
-import type { CalendarCollection, GoogleCalendarState } from '@shared/types'
+import type { CalendarCollection } from '@shared/types'
 import { CALENDAR_COLORS, CALENDAR_COLOR_KEYS, DEFAULT_CALENDAR_COLOR, calendarColorHex } from '@shared/calendarColors'
 import Button from '../../components/Button'
-import { AlarmIcon, CheckIcon, GoogleIcon, PlusIcon, RestartIcon, TrashIcon } from '../../components/icons'
+import { AlarmIcon, CheckIcon, ChecklistIcon, PlusIcon, TrashIcon } from '../../components/icons'
 import { LOCAL_DEFAULT_CALENDAR_ID } from './constants'
 import './CalendarSidebar.css'
 
+// Only what shows on the grid lives here. Connecting/disconnecting Google is a
+// setup task, not a per-view toggle, so it sits behind the header button instead
+// — buried at the bottom of this list it was easy to miss entirely.
 type CalendarSidebarProps = {
   calendars: CalendarCollection[]
-  google: GoogleCalendarState | null
   showAlarms: boolean
   onToggleAlarms: (show: boolean) => void
+  showTasks: boolean
+  onToggleTasks: (show: boolean) => void
   onToggleVisible: (calendar: CalendarCollection, visible: boolean) => void
   onChangeColor: (calendar: CalendarCollection, color: string) => void
   onCreateCalendar: (name: string, color: string) => void
   onDeleteCalendar: (calendar: CalendarCollection) => void
-  onConnect: () => void
-  onDisconnect: () => void
-  onSync: () => void
-  onSetCredentials: (clientId: string, clientSecret: string) => void
-  onClearCredentials: () => void
-}
-
-const CREDENTIALS_HELP_URL = 'https://console.cloud.google.com/apis/credentials'
-
-function formatLastSynced(ms: number | null): string {
-  if (ms === null) return 'Never synced'
-  const elapsed = Date.now() - ms
-  if (elapsed < 60_000) return 'Synced just now'
-  if (elapsed < 3_600_000) return `Synced ${Math.round(elapsed / 60_000)} min ago`
-  if (elapsed < 86_400_000) return `Synced ${Math.round(elapsed / 3_600_000)}h ago`
-  return `Synced ${new Date(ms).toLocaleDateString()}`
 }
 
 function CalendarRow({
@@ -99,29 +87,21 @@ function CalendarRow({
 
 export default function CalendarSidebar({
   calendars,
-  google,
   showAlarms,
   onToggleAlarms,
+  showTasks,
+  onToggleTasks,
   onToggleVisible,
   onChangeColor,
   onCreateCalendar,
-  onDeleteCalendar,
-  onConnect,
-  onDisconnect,
-  onSync,
-  onSetCredentials,
-  onClearCredentials
+  onDeleteCalendar
 }: CalendarSidebarProps): JSX.Element {
   const [adding, setAdding] = useState(false)
   const [newName, setNewName] = useState('')
   const [newColor, setNewColor] = useState<string>(DEFAULT_CALENDAR_COLOR)
-  const [showCredentials, setShowCredentials] = useState(false)
-  const [clientId, setClientId] = useState('')
-  const [clientSecret, setClientSecret] = useState('')
 
   const localCalendars = calendars.filter((calendar) => calendar.source === 'local')
   const googleCalendars = calendars.filter((calendar) => calendar.source === 'google')
-  const syncing = google?.syncingSince !== null && google?.syncingSince !== undefined
 
   function submitNewCalendar(): void {
     if (!newName.trim()) return
@@ -191,6 +171,25 @@ export default function CalendarSidebar({
         )}
       </section>
 
+      {googleCalendars.length > 0 && (
+        <section className="calendar-sidebar__section">
+          <h2 className="calendar-sidebar__title">Google</h2>
+          <ul className="calendar-sidebar__list">
+            {googleCalendars.map((calendar) => (
+              <CalendarRow
+                key={calendar.id}
+                calendar={calendar}
+                onToggleVisible={(visible) => onToggleVisible(calendar, visible)}
+                onChangeColor={(color) => onChangeColor(calendar, color)}
+                // Google owns these — unsubscribe in Google, or disconnect the
+                // account from the header button.
+                onDelete={null}
+              />
+            ))}
+          </ul>
+        </section>
+      )}
+
       <section className="calendar-sidebar__section">
         <h2 className="calendar-sidebar__title">Other</h2>
         <ul className="calendar-sidebar__list">
@@ -210,124 +209,28 @@ export default function CalendarSidebar({
               <span className="calendar-sidebar__name-text">Alarms</span>
             </span>
           </li>
+          <li className="calendar-sidebar__row">
+            <button
+              type="button"
+              className={'calendar-sidebar__check' + (showTasks ? ' calendar-sidebar__check--on' : '')}
+              style={{ ['--calendar-color' as string]: calendarColorHex('violet') }}
+              onClick={() => onToggleTasks(!showTasks)}
+              aria-pressed={showTasks}
+              aria-label={showTasks ? 'Hide task deadlines' : 'Show task deadlines'}
+            >
+              {showTasks && <CheckIcon size={11} />}
+            </button>
+            <span className="calendar-sidebar__name calendar-sidebar__name--static">
+              <ChecklistIcon size={12} />
+              <span className="calendar-sidebar__name-text">Task deadlines</span>
+            </span>
+          </li>
         </ul>
         <p className="calendar-sidebar__note">
-          Alarms come from the Alarms page and can’t be edited here.
+          Alarms and task deadlines are shown here but edited on their own pages. Deadlines are coloured by priority.
         </p>
       </section>
 
-      <section className="calendar-sidebar__section">
-        <h2 className="calendar-sidebar__title">Google Calendar</h2>
-
-        {google?.status === 'connected' ? (
-          <div className="calendar-sidebar__google">
-            <p className="calendar-sidebar__account">
-              <GoogleIcon size={13} />
-              <span>{google.account ?? 'Connected'}</span>
-            </p>
-            <p className="calendar-sidebar__note">
-              {syncing ? 'Syncing…' : formatLastSynced(google.lastSyncedAt)}
-            </p>
-            {googleCalendars.length > 0 && (
-              <ul className="calendar-sidebar__list">
-                {googleCalendars.map((calendar) => (
-                  <CalendarRow
-                    key={calendar.id}
-                    calendar={calendar}
-                    onToggleVisible={(visible) => onToggleVisible(calendar, visible)}
-                    onChangeColor={(color) => onChangeColor(calendar, color)}
-                    onDelete={null}
-                  />
-                ))}
-              </ul>
-            )}
-            <div className="calendar-sidebar__google-actions">
-              <Button variant="secondary" onClick={onSync} disabled={syncing}>
-                <RestartIcon size={13} />
-                {syncing ? 'Syncing…' : 'Sync now'}
-              </Button>
-              <Button variant="ghost" onClick={onDisconnect}>
-                Disconnect
-              </Button>
-            </div>
-          </div>
-        ) : (
-          <div className="calendar-sidebar__google">
-            <p className="calendar-sidebar__note">
-              Connect an account to see your Google events here and push the ones you create back up. Everything on
-              this page keeps working without it.
-            </p>
-
-            {google?.configured ? (
-              <Button variant="primary" onClick={onConnect} disabled={google.status === 'connecting'}>
-                <GoogleIcon size={14} />
-                {google.status === 'connecting' ? 'Waiting for Google…' : 'Connect Google Calendar'}
-              </Button>
-            ) : (
-              <p className="calendar-sidebar__note calendar-sidebar__note--warn">
-                No Google OAuth client is set up in this build. Add your own client ID below to connect.
-              </p>
-            )}
-
-            {google?.status === 'error' && google.message && (
-              <p className="calendar-sidebar__error">{google.message}</p>
-            )}
-
-            <button type="button" className="calendar-sidebar__link" onClick={() => setShowCredentials((prev) => !prev)}>
-              {showCredentials ? 'Hide' : google?.configured ? 'Use my own OAuth client' : 'Set up an OAuth client'}
-            </button>
-
-            {showCredentials && (
-              <div className="calendar-sidebar__credentials">
-                <p className="calendar-sidebar__note">
-                  In Google Cloud Console, create an OAuth client of type <strong>Desktop app</strong> and enable the
-                  Google Calendar API, then paste its ID and secret here. They’re stored encrypted on this machine only.
-                </p>
-                <input
-                  className="calendar-sidebar__input"
-                  value={clientId}
-                  onChange={(changeEvent) => setClientId(changeEvent.target.value)}
-                  placeholder="Client ID"
-                  spellCheck={false}
-                />
-                <input
-                  className="calendar-sidebar__input"
-                  value={clientSecret}
-                  onChange={(changeEvent) => setClientSecret(changeEvent.target.value)}
-                  placeholder="Client secret"
-                  type="password"
-                  spellCheck={false}
-                />
-                <div className="calendar-sidebar__add-actions">
-                  {google?.customCredentials && (
-                    <Button variant="ghost" onClick={onClearCredentials}>
-                      Remove
-                    </Button>
-                  )}
-                  <Button
-                    variant="primary"
-                    onClick={() => {
-                      onSetCredentials(clientId, clientSecret)
-                      setClientId('')
-                      setClientSecret('')
-                    }}
-                    disabled={!clientId.trim()}
-                  >
-                    Save
-                  </Button>
-                </div>
-                <button
-                  type="button"
-                  className="calendar-sidebar__link"
-                  onClick={() => void window.api.system.openExternal(CREDENTIALS_HELP_URL)}
-                >
-                  Open Google Cloud Console
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
     </aside>
   )
 }

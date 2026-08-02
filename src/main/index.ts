@@ -1,4 +1,4 @@
-import { app, shell, BrowserWindow } from 'electron'
+import { app, dialog, shell, BrowserWindow } from 'electron'
 import { join } from 'path'
 import { electronApp, optimizer, is } from '@electron-toolkit/utils'
 import { registerIpcHandlers } from './ipc'
@@ -123,7 +123,47 @@ function showMainWindow(): void {
   }
 }
 
+/**
+ * macOS: offer to relocate into /Applications when the app is running from
+ * somewhere else.
+ *
+ * The DMG's Applications shortcut only helps people who use it — plenty double
+ * click the app straight from the mounted image, or from ~/Downloads. Both are
+ * quietly broken states: a DMG mount is read-only and disappears on eject, and
+ * "launch at login" registers a path that won't survive either. This is the last
+ * chance to catch that, so it runs before any window exists.
+ */
+function offerMoveToApplications(): void {
+  // isInApplicationsFolder/moveToApplicationsFolder are macOS-only, and in dev
+  // the "app" is the Electron binary in node_modules — never worth moving.
+  if (process.platform !== 'darwin' || !app.isPackaged) return
+  if (app.isInApplicationsFolder()) return
+
+  const choice = dialog.showMessageBoxSync({
+    type: 'question',
+    buttons: ['Move to Applications', 'Not now'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'Move to Applications?',
+    message: `Move ${APP_NAME} to your Applications folder?`,
+    detail:
+      'Keeping it there is what lets it launch at login and hold on to your data. Running it from a disk image or your Downloads folder can lose both.'
+  })
+  if (choice !== 0) return
+
+  try {
+    // Relaunches from the new location on success, so nothing after this runs.
+    app.moveToApplicationsFolder()
+  } catch (error) {
+    dialog.showErrorBox(
+      'Could not move the app',
+      `${String(error)}\n\nDrag ${APP_NAME} into Applications yourself and reopen it from there.`
+    )
+  }
+}
+
 app.whenReady().then(() => {
+  offerMoveToApplications()
   electronApp.setAppUserModelId('com.shibatracker.app')
 
   // In dev the process runs under the stock Electron binary, so the dock shows

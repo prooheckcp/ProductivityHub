@@ -9,6 +9,52 @@
   min-height: 560px;
 }
 
+/* Sits next to New Event in the page header. Deliberately quieter than the
+   primary action — it's setup, not the thing you came here to do — but still on
+   screen at all times, which the old sidebar placement wasn't. */
+.calendar-page__google {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.calendar-page__google:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+}
+
+.calendar-page__google--on {
+  color: var(--text-primary);
+}
+
+.calendar-page__google-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--text-tertiary);
+}
+
+.calendar-page__google-dot--on {
+  background: var(--success);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--success) 22%, transparent);
+}
+
+.calendar-page__google-dot--error {
+  background: var(--danger);
+  box-shadow: 0 0 0 2.5px color-mix(in srgb, var(--danger) 22%, transparent);
+}
+
 .calendar-page__toolbar {
   display: flex;
   align-items: center;

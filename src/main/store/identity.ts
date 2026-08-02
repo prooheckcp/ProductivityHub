@@ -5,7 +5,12 @@ import type { AuthMode, AuthState } from '../../shared/types'
 
 export type { AuthMode, AuthState }
 
-const DEFAULT_STATE: AuthState = { mode: 'guest', userId: null, skipLogin: false }
+const DEFAULT_STATE: AuthState = {
+  mode: 'guest',
+  userId: null,
+  skipLogin: false,
+  guestDataClaimedBy: null
+}
 
 // The identity file lives at the userData root — NOT inside a data dir — because
 // it decides *which* data dir is active. Guest data stays in `userData/data`;
@@ -40,14 +45,29 @@ export function getAuthState(): AuthState {
 // it true (remember the choice), logout sets it false (drop back to the login
 // screen) while still switching to the guest data dir so nothing is deleted.
 export function setIdentity(mode: AuthMode, userId: string | null, skipLogin = true): AuthState {
-  load()
+  const previous = load()
   current = {
     mode,
     userId: mode === 'account' ? userId : null,
-    skipLogin
+    skipLogin,
+    // Survives every identity switch — it is a fact about this machine's guest
+    // pool, not about who is currently signed in. Dropping it here would let the
+    // next account re-adopt the same guest data all over again.
+    guestDataClaimedBy: previous.guestDataClaimedBy
   }
   persist()
   return { ...current }
+}
+
+// Record that `userId` has adopted this machine's guest data. First writer wins:
+// once claimed, later accounts are never offered the pool again.
+export function claimGuestData(userId: string): AuthState {
+  const state = load()
+  if (!state.guestDataClaimedBy) {
+    current = { ...state, guestDataClaimedBy: userId }
+    persist()
+  }
+  return { ...current! }
 }
 
 // The root directory for the current identity's local data. `data`, `images`,

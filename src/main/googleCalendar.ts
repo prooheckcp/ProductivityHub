@@ -45,6 +45,12 @@ const SCOPES = ['https://www.googleapis.com/auth/calendar', 'https://www.googlea
 // listening socket around forever.
 const AUTH_TIMEOUT_MS = 5 * 60 * 1000
 
+/** Shown verbatim in the Google Calendar dialog when Google refuses the sign-in.
+ *  Kept here (not in the renderer) because it's the rejection reason attached to
+ *  the OAuth failure itself. */
+export const ACCESS_DENIED_MESSAGE =
+  'Google blocked the sign-in. This usually means the OAuth client is still in "Testing" mode, which only admits accounts on its test-user list — open Audience in Google Cloud Console and press "Publish app", then try again. (If you cancelled the consent screen yourself, you can ignore this.)'
+
 const tokenFile = (): string => dataFile('google-calendar-token.bin')
 const credentialsFile = (): string => dataFile('google-oauth-client.bin')
 
@@ -233,9 +239,21 @@ function startLoopbackServer(expectedState: string): Promise<LoopbackHandle> {
       }
 
       if (error || !returnedCode) {
+        // `access_denied` covers both "the user clicked Cancel" and the far more
+        // confusing case where Google blocks the sign-in outright because the
+        // OAuth client is still in Testing mode and this account isn't on its
+        // test-user list. The consent screen says "Access blocked: … has not
+        // completed the Google verification process", which sounds like the app
+        // is broken rather than a one-checkbox project setting — so the message
+        // names the fix instead of just relaying the code.
         response.writeHead(400, { 'Content-Type': 'text/html' })
-        response.end(RESULT_PAGE('Sign-in cancelled', 'You can close this tab and try again from the app.'))
-        settle?.reject(new Error(error === 'access_denied' ? 'Access was denied.' : (error ?? 'No code returned.')))
+        response.end(
+          RESULT_PAGE(
+            'Sign-in not completed',
+            'You can close this tab and return to Shiba Track, where the reason is explained.'
+          )
+        )
+        settle?.reject(new Error(error === 'access_denied' ? ACCESS_DENIED_MESSAGE : (error ?? 'No code returned.')))
         close()
         return
       }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { JSX } from 'react'
+import type { JSX, PointerEvent } from 'react'
 import EventChip from './EventChip'
 import {
   MONTH_GRID_WEEKS,
@@ -18,6 +18,7 @@ type MonthViewProps = {
   onSelectItem: (item: CalendarItem) => void
   onCreateAt: (dayStartMs: number) => void
   onOpenDay: (dayStartMs: number) => void
+  onItemPointerDown: (pointerEvent: PointerEvent, item: CalendarItem) => void
 }
 
 // Chips per cell before collapsing into "+N more". Six rows have to fit the
@@ -30,7 +31,8 @@ export default function MonthView({
   items,
   onSelectItem,
   onCreateAt,
-  onOpenDay
+  onOpenDay,
+  onItemPointerDown
 }: MonthViewProps): JSX.Element {
   // Which cells the user chose to un-collapse, keyed by day timestamp.
   const [expanded, setExpanded] = useState<Record<number, boolean>>({})
@@ -59,6 +61,8 @@ export default function MonthView({
           return (
             <div
               key={dayStart}
+              // Read by useEventDrag's hit test to resolve the drop target.
+              data-day-start={dayStart}
               className={
                 'month-view__cell' +
                 // Leading/trailing days of adjacent months are dimmed, so the
@@ -84,7 +88,12 @@ export default function MonthView({
 
               <div className="month-view__items">
                 {visible.map((item) => (
-                  <EventChip key={item.key} item={item} onClick={() => onSelectItem(item)} />
+                  <EventChip
+                    key={item.key}
+                    item={item}
+                    onClick={() => onSelectItem(item)}
+                    onPointerDown={(pointerEvent) => onItemPointerDown(pointerEvent, item)}
+                  />
                 ))}
                 {hidden > 0 && (
                   <button

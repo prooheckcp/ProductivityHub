@@ -12,6 +12,7 @@ import type {
   CalendarCollection,
   CalendarEvent,
   CalendarEventFormInput,
+  CalendarReminder,
   DataBundle,
   Category,
   CategoryFormInput,
@@ -176,6 +177,7 @@ export type Api = {
       clearCredentials: () => Promise<GoogleCalendarState>
     }
     onChanged: (callback: () => void) => () => void
+    onReminder: (callback: (reminder: CalendarReminder) => void) => () => void
   }
   data: {
     export: () => Promise<{ canceled: boolean; path?: string }>
@@ -186,6 +188,7 @@ export type Api = {
   auth: {
     getState: () => Promise<AuthState>
     setIdentity: (mode: AuthMode, userId: string | null, skipLogin?: boolean) => Promise<AuthState>
+    claimGuestData: (userId: string) => Promise<AuthState>
     onDeepLink: (callback: (url: string) => void) => () => void
   }
   system: {

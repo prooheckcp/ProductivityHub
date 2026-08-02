@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import type { JSX, MouseEvent } from 'react'
+import type { JSX, MouseEvent, PointerEvent as ReactPointerEvent } from 'react'
 import EventChip from './EventChip'
 import {
   DAY_MS,
@@ -22,6 +22,7 @@ type TimeGridViewProps = {
   onSelectItem: (item: CalendarItem) => void
   /** Clicked slot's start time, plus whether it came from the all-day strip. */
   onCreateAt: (startMs: number, allDay: boolean) => void
+  onItemPointerDown: (pointerEvent: ReactPointerEvent, item: CalendarItem) => void
 }
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour)
@@ -42,7 +43,8 @@ export default function TimeGridView({
   anchorMs,
   items,
   onSelectItem,
-  onCreateAt
+  onCreateAt,
+  onItemPointerDown
 }: TimeGridViewProps): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null)
   const days =
@@ -92,9 +94,19 @@ export default function TimeGridView({
         <div className="time-grid__allday">
           <div className="time-grid__gutter-label">All day</div>
           {days.map((dayStart) => (
-            <div key={dayStart} className="time-grid__allday-cell" onClick={() => onCreateAt(dayStart, true)}>
+            <div
+              key={dayStart}
+              data-day-start={dayStart}
+              className="time-grid__allday-cell"
+              onClick={() => onCreateAt(dayStart, true)}
+            >
               {allDayItems(itemsOnDay(items, dayStart), dayStart).map((item) => (
-                <EventChip key={item.key} item={item} onClick={() => onSelectItem(item)} />
+                <EventChip
+                  key={item.key}
+                  item={item}
+                  onClick={() => onSelectItem(item)}
+                  onPointerDown={(pointerEvent) => onItemPointerDown(pointerEvent, item)}
+                />
               ))}
             </div>
           ))}
@@ -114,6 +126,9 @@ export default function TimeGridView({
           {days.map((dayStart) => (
             <div
               key={dayStart}
+              // The hour area is the drop zone: useEventDrag reads this plus the
+              // element's rect to turn a pointer position into a time of day.
+              data-day-start={dayStart}
               className="time-grid__column"
               onClick={(clickEvent) => handleColumnClick(clickEvent, dayStart)}
             >
@@ -140,7 +155,12 @@ export default function TimeGridView({
                     width: `calc(${100 / positioned.columns}% - 4px)`
                   }}
                 >
-                  <EventChip item={positioned.item} variant="block" onClick={() => onSelectItem(positioned.item)} />
+                  <EventChip
+                    item={positioned.item}
+                    variant="block"
+                    onClick={() => onSelectItem(positioned.item)}
+                    onPointerDown={(pointerEvent) => onItemPointerDown(pointerEvent, positioned.item)}
+                  />
                 </div>
               ))}
             </div>
