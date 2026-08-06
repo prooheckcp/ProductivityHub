@@ -25,7 +25,12 @@ export default function CategorySection({
   const [newTaskName, setNewTaskName] = useState('')
   const [adding, setAdding] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
+  // Finished work starts hidden: it's a record, not a to-do list, and leaving it
+  // expanded is what made the active tasks hard to pick out.
+  const [showCompleted, setShowCompleted] = useState(false)
   const topLevel = tasks.filter((task) => task.parentTaskId === null)
+  const activeTopLevel = topLevel.filter((task) => task.status !== 'finished')
+  const completedTopLevel = topLevel.filter((task) => task.status === 'finished')
   const allInCategory = tasks
   const completedCount = allInCategory.filter((task) => task.status === 'finished').length
   const percent = allInCategory.length === 0 ? 0 : (completedCount / allInCategory.length) * 100
@@ -61,7 +66,7 @@ export default function CategorySection({
 
       {!collapsed && (
         <div className="category-group__tasks">
-          {topLevel.map((task) => (
+          {activeTopLevel.map((task) => (
             <TaskTree
               key={task.id}
               task={task}
@@ -101,6 +106,42 @@ export default function CategorySection({
               <PlusIcon size={13} />
               Add task
             </button>
+          )}
+
+          {completedTopLevel.length > 0 && (
+            <div className="category-group__completed">
+              <button
+                type="button"
+                className="category-group__completed-toggle"
+                onClick={() => setShowCompleted((value) => !value)}
+                aria-expanded={showCompleted}
+              >
+                <span
+                  className={
+                    'category-group__chevron' + (showCompleted ? '' : ' category-group__chevron--collapsed')
+                  }
+                >
+                  <ChevronDownIcon size={13} />
+                </span>
+                Completed
+                <span className="category-group__completed-count">{completedTopLevel.length}</span>
+              </button>
+
+              {showCompleted && (
+                <div className="category-group__completed-list">
+                  {completedTopLevel.map((task) => (
+                    <TaskTree
+                      key={task.id}
+                      task={task}
+                      allTasks={tasks}
+                      depth={0}
+                      onOpen={onOpenTask}
+                      onChangeStatus={onChangeTaskStatus}
+                    />
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       )}

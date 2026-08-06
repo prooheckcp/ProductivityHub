@@ -301,3 +301,18 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Language leaderboard rows open a breakdown, so they're real buttons now. */
+.leaderboard__row--button {
+  width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border-radius: var(--radius-sm);
+  transition: background-color 120ms ease;
+}
+
+.leaderboard__row--button:hover {
+  background: var(--surface-hover);
+}

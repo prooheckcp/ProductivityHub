@@ -88,15 +88,22 @@ export default function StatsChart({
 }: StatsChartProps): JSX.Element {
   const shown = entries.slice(0, limit)
   const icons = useAppIcons(showTickIcons ? shown : [])
-  const data = shown.map((entry) => ({ name: entry.label, minutes: Math.round(entry.ms / 60000) }))
+  // `key` rides along so onSelect can identify the entry rather than guessing
+  // from the label — timers are keyed by id, and two can share a name.
+  const data = shown.map((entry) => ({ name: entry.label, entryKey: entry.key, minutes: Math.round(entry.ms / 60000) }))
 
   if (data.length === 0) {
     return <div className="stats-chart stats-chart--empty">No data in this range yet.</div>
   }
 
   const cursor = onSelect ? 'pointer' : undefined
-  function handleClick(payload: { name?: string } | undefined): void {
-    if (payload?.name) onSelect?.(payload.name)
+  // Recharts types the click argument as its own sector/rectangle shape rather
+  // than the datum, and puts the original row on `payload` for bars while
+  // spreading it for pie slices — so accept `unknown` and check both places.
+  function handleClick(data: unknown): void {
+    const item = data as { entryKey?: string; payload?: { entryKey?: string } } | undefined
+    const entryKey = item?.entryKey ?? item?.payload?.entryKey
+    if (entryKey) onSelect?.(entryKey)
   }
 
   if (view === 'pie') {

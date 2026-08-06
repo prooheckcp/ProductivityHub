@@ -103,13 +103,42 @@ function resolveRange(query: StatsQuery, now: number): { start: number; end: num
   return { start: span === null ? -Infinity : now - span, end: now }
 }
 
+/**
+ * Current display name for every timer id that appears in the session log.
+ *
+ * A TimerSession stores the name the timer had when that session ended, and
+ * sumByKey labels each bucket from the first interval it meets. For a renamed
+ * timer that first interval is the oldest one, so the whole bucket inherited a
+ * name the timer hasn't used for months — a rename made the timer look like it
+ * had vanished from longer ranges (its time was there, filed under the old
+ * name) while short ranges containing only post-rename sessions looked correct.
+ *
+ * The live timer list is authoritative. Deleted timers have no current name, so
+ * they fall back to their most recent session's snapshot.
+ */
+export function resolveTimerNames(): Map<string, string> {
+  const names = new Map<string, string>()
+  const latestSession = new Map<string, number>()
+  for (const session of listTimerSessions()) {
+    const seenAt = latestSession.get(session.timerId)
+    if (seenAt === undefined || session.endedAt > seenAt) {
+      latestSession.set(session.timerId, session.endedAt)
+      names.set(session.timerId, session.timerName)
+    }
+  }
+  // Live timers win over any historical snapshot.
+  for (const timer of listTimers()) names.set(timer.id, timer.name)
+  return names
+}
+
 export async function getStats(query: StatsQuery): Promise<StatsResult> {
   const now = Date.now()
   const { start, end } = resolveRange(query, now)
 
+  const timerNames = resolveTimerNames()
   const timerIntervals: Interval[] = listTimerSessions().map((session) => ({
     key: session.timerId,
-    label: session.timerName,
+    label: timerNames.get(session.timerId) ?? session.timerName,
     startedAt: session.startedAt,
     endedAt: session.endedAt
   }))
@@ -273,13 +302,11 @@ function sumCodeByProjectAndFile(
   return result
 }
 
-export function getCodeStats(query: StatsQuery): CodeStatsResult {
+/** Live coding intervals (recorded sessions plus whatever is being edited right
+ *  now). Only languages in the extension map are counted — unknown extensions
+ *  that fell back to a raw languageId or 'Other' are excluded from code stats. */
+export function buildLiveCodeIntervals(): CodeInterval[] {
   const now = Date.now()
-  const { start, end } = resolveRange(query, now)
-
-  // Only count languages we actually track (files whose extension is in the
-  // language map). Unknown extensions that fell back to a raw languageId or
-  // 'Other' are excluded from all code stats.
   const intervals: CodeInterval[] = listCodingSessions()
     .filter((session) => isTrackedLanguage(session.language))
     .map((session) => ({
@@ -301,7 +328,17 @@ export function getCodeStats(query: StatsQuery): CodeStatsResult {
       fileName: live.fileName
     })
   }
+  return intervals
+}
 
+export { buildImportedIntervals }
+export type { CodeInterval }
+
+export function getCodeStats(query: StatsQuery): CodeStatsResult {
+  const now = Date.now()
+  const { start, end } = resolveRange(query, now)
+
+  const intervals = buildLiveCodeIntervals()
   const imported = buildImportedIntervals()
   const combined = [...intervals, ...imported]
 

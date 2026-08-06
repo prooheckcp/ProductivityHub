@@ -10,6 +10,8 @@ import './StatsChart.css'
 type CodeLanguageChartProps = {
   entries: CodeStatsEntry[]
   view: ChartView
+  /** Called with the language key when a bar or slice is clicked. */
+  onSelect?: (language: string) => void
 }
 
 type TickProps = {
@@ -50,12 +52,22 @@ function LanguageLegend({ payload }: { payload?: LegendPayloadEntry[] }): JSX.El
   )
 }
 
-export default function CodeLanguageChart({ entries, view }: CodeLanguageChartProps): JSX.Element {
+export default function CodeLanguageChart({ entries, view, onSelect }: CodeLanguageChartProps): JSX.Element {
   const shown = entries.slice(0, 8)
-  const data = shown.map((entry) => ({ name: entry.label, minutes: Math.round(entry.ms / 60000) }))
+  const data = shown.map((entry) => ({ name: entry.label, entryKey: entry.key, minutes: Math.round(entry.ms / 60000) }))
 
   if (data.length === 0) {
     return <div className="stats-chart stats-chart--empty">No data in this range yet.</div>
+  }
+
+  const cursor = onSelect ? 'pointer' : undefined
+  // Recharts types the click argument as its own sector/rectangle shape rather
+  // than the datum, and puts the original row on `payload` for bars while
+  // spreading it for pie slices — so accept `unknown` and check both places.
+  function handleClick(data: unknown): void {
+    const item = data as { entryKey?: string; payload?: { entryKey?: string } } | undefined
+    const entryKey = item?.entryKey ?? item?.payload?.entryKey
+    if (entryKey) onSelect?.(entryKey)
   }
 
   if (view === 'pie') {
@@ -63,7 +75,16 @@ export default function CodeLanguageChart({ entries, view }: CodeLanguageChartPr
       <div className="stats-chart">
         <ResponsiveContainer width="100%" height={260}>
           <PieChart>
-            <Pie data={data} dataKey="minutes" nameKey="name" innerRadius={50} outerRadius={90} paddingAngle={2}>
+            <Pie
+              data={data}
+              dataKey="minutes"
+              nameKey="name"
+              innerRadius={50}
+              outerRadius={90}
+              paddingAngle={2}
+              onClick={handleClick}
+              cursor={cursor}
+            >
               {data.map((_, index) => (
                 <Cell key={index} fill={CHART_PALETTE[index % CHART_PALETTE.length]} />
               ))}
@@ -84,7 +105,7 @@ export default function CodeLanguageChart({ entries, view }: CodeLanguageChartPr
           <XAxis dataKey="name" interval={0} height={50} tick={<LanguageTick />} />
           <YAxis tick={{ fontSize: 11 }} tickFormatter={(value) => formatMinutes(Number(value))} width={56} />
           <Tooltip formatter={(value) => [formatMinutes(Number(value)), 'Time']} />
-          <Bar dataKey="minutes" fill="#6366f1" radius={[4, 4, 0, 0]} />
+          <Bar dataKey="minutes" fill="#6366f1" radius={[4, 4, 0, 0]} onClick={handleClick} cursor={cursor} />
         </BarChart>
       </ResponsiveContainer>
     </div>

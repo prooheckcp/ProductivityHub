@@ -8,6 +8,7 @@ import { formatDuration } from '../../utils/format'
 import { getLanguageIcon } from './languageIcons'
 import CodeLanguageChart from './CodeLanguageChart'
 import CodeProjectFilesModal from './CodeProjectFilesModal'
+import LanguageDetailModal from './LanguageDetailModal'
 import InstallExtensionCard from './InstallExtensionCard'
 import type { ChartView } from './StatsChart'
 
@@ -21,6 +22,7 @@ const MEDALS = ['🥇', '🥈', '🥉']
 
 export default function CodeStatsPanel({ stats, status, view }: CodeStatsPanelProps): JSX.Element {
   const [selectedProject, setSelectedProject] = useState<string | null>(null)
+  const [selectedLanguage, setSelectedLanguage] = useState<string | null>(null)
   const topProjectMs = stats.byProject[0]?.ms ?? 0
 
   const recentlyConnected =
@@ -55,13 +57,20 @@ export default function CodeStatsPanel({ stats, status, view }: CodeStatsPanelPr
               {stats.byLanguage.map((entry, index) => {
                 const Icon = getLanguageIcon(entry.key)
                 return (
-                  <li key={entry.key} className="leaderboard__row">
-                    <span className="leaderboard__rank">{MEDALS[index] ?? index + 1}</span>
-                    <span className="leaderboard__app">
-                      <Icon size={22} />
-                      <span className="leaderboard__label">{entry.label}</span>
-                    </span>
-                    <span className="leaderboard__value">{formatDuration(entry.ms)}</span>
+                  <li key={entry.key}>
+                    <button
+                      type="button"
+                      className="leaderboard__row leaderboard__row--button"
+                      onClick={() => setSelectedLanguage(entry.key)}
+                      title={`See how your ${entry.label} time is spread out`}
+                    >
+                      <span className="leaderboard__rank">{MEDALS[index] ?? index + 1}</span>
+                      <span className="leaderboard__app">
+                        <Icon size={22} />
+                        <span className="leaderboard__label">{entry.label}</span>
+                      </span>
+                      <span className="leaderboard__value">{formatDuration(entry.ms)}</span>
+                    </button>
                   </li>
                 )
               })}
@@ -73,7 +82,7 @@ export default function CodeStatsPanel({ stats, status, view }: CodeStatsPanelPr
       <div className="stats-columns">
         <Card>
           <h2 className="stats-section-title">By language (chart)</h2>
-          <CodeLanguageChart entries={stats.byLanguage} view={view} />
+          <CodeLanguageChart entries={stats.byLanguage} view={view} onSelect={setSelectedLanguage} />
         </Card>
 
         <Card>
@@ -101,6 +110,10 @@ export default function CodeStatsPanel({ stats, status, view }: CodeStatsPanelPr
           )}
         </Card>
       </div>
+
+      {selectedLanguage && (
+        <LanguageDetailModal language={selectedLanguage} onClose={() => setSelectedLanguage(null)} />
+      )}
 
       {selectedProjectEntry && (
         <CodeProjectFilesModal

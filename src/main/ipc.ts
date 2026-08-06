@@ -19,6 +19,8 @@ import type {
 } from '../shared/types'
 import { getAppIconDataUrl } from './appIcons'
 import { getAppDetail } from './appDetailStats'
+import { getTimerDetail } from './timerDetailStats'
+import { getLanguageDetail } from './codeDetailStats'
 import { copyAttachment, deleteAttachmentIfExists, saveAttachment } from './attachments'
 import { getCodeTrackerStatus, resetCodeTracking } from './codeTracker'
 import { backupCurrentData, buildBundle, exportData, importData, restoreBundle } from './dataTransfer'
@@ -228,6 +230,12 @@ export function registerIpcHandlers(): void {
   ipcMain.handle('stats:getCode', (_event, query: StatsQuery) => getCodeStats(query))
   ipcMain.handle('stats:getAppDetail', (_event, appName: string, range: AppDetailRange = 'all') =>
     getAppDetail(appName, range)
+  )
+  ipcMain.handle('stats:getTimerDetail', (_event, timerId: string, range: AppDetailRange = 'all') =>
+    getTimerDetail(timerId, range)
+  )
+  ipcMain.handle('stats:getLanguageDetail', (_event, language: string, range: AppDetailRange = 'all') =>
+    getLanguageDetail(language, range)
   )
   ipcMain.handle('code:getStatus', () => getCodeTrackerStatus())
   ipcMain.handle('code:resetStats', () => {

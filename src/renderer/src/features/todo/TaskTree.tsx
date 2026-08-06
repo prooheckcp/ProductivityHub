@@ -14,7 +14,11 @@ type TaskTreeProps = {
 
 export default function TaskTree({ task, allTasks, depth, onOpen, onChangeStatus }: TaskTreeProps): JSX.Element {
   const [expanded, setExpanded] = useState(false)
-  const children = allTasks.filter((t) => t.parentTaskId === task.id)
+  const children = allTasks
+    .filter((t) => t.parentTaskId === task.id)
+    // Finished subtasks sink to the bottom rather than getting their own
+    // "Completed" header — at this depth another collapsible would be noise.
+    .sort((a, b) => Number(a.status === 'finished') - Number(b.status === 'finished'))
   const completedChildren = children.filter((t) => t.status === 'finished').length
 
   return (

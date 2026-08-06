@@ -16,6 +16,7 @@ import type {
 import { formatDuration } from '../utils/format'
 import AppIcon from '../features/stats/AppIcon'
 import AppDetailModal from '../features/stats/AppDetailModal'
+import TimerDetailModal from '../features/stats/TimerDetailModal'
 import { getCategoryIcon } from '../features/stats/categoryIcons'
 import StatsChart, { type ChartView } from '../features/stats/StatsChart'
 import TodoStatsPanel from '../features/stats/TodoStatsPanel'
@@ -65,6 +66,7 @@ export default function Stats(): JSX.Element {
   const [codeStatus, setCodeStatus] = useState<CodeTrackerStatus | null>(null)
   const [showCalendar, setShowCalendar] = useState(false)
   const [selectedApp, setSelectedApp] = useState<string | null>(null)
+  const [selectedTimer, setSelectedTimer] = useState<string | null>(null)
   const now = Date.now()
   const [customStart, setCustomStart] = useState(() => toDateInputValue(now - 7 * 24 * 60 * 60 * 1000))
   const [customEnd, setCustomEnd] = useState(() => toDateInputValue(now))
@@ -215,7 +217,8 @@ export default function Stats(): JSX.Element {
             <div className="stats-columns">
               <Card>
                 <h2 className="stats-section-title">Timers</h2>
-                <StatsChart entries={stats.timers} view={view} limit={15} />
+                <StatsChart entries={stats.timers} view={view} onSelect={setSelectedTimer} limit={15} />
+                <p className="stats-note">Click a timer to see how its time is spread out.</p>
               </Card>
             </div>
           )}
@@ -301,6 +304,14 @@ export default function Stats(): JSX.Element {
       </>
 
       {selectedApp && <AppDetailModal appName={selectedApp} onClose={() => setSelectedApp(null)} />}
+
+      {selectedTimer && (
+        <TimerDetailModal
+          timerId={selectedTimer}
+          fallbackName={stats?.timers.find((entry) => entry.key === selectedTimer)?.label ?? 'Timer'}
+          onClose={() => setSelectedTimer(null)}
+        />
+      )}
     </>
   )
 }

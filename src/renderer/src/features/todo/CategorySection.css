@@ -134,3 +134,47 @@
   font-size: 12.5px;
   font-weight: 600;
 }
+
+/* Completed work, parked at the bottom of the category and collapsed by default. */
+.category-group__completed {
+  margin-top: 6px;
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+}
+
+.category-group__completed-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 4px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.02em;
+  color: var(--text-tertiary);
+  background: transparent;
+  text-align: left;
+}
+
+.category-group__completed-toggle:hover {
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+}
+
+.category-group__completed-count {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-tertiary);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+}
+
+.category-group__completed-list {
+  /* Dimmed as a block: everything inside is done, so it shouldn't compete with
+     the active list for attention. */
+  opacity: 0.72;
+}

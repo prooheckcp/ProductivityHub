@@ -75,7 +75,11 @@ const api = {
     getTodo: (query: StatsQuery) => ipcRenderer.invoke('stats:getTodo', query),
     getCode: (query: StatsQuery) => ipcRenderer.invoke('stats:getCode', query),
     getAppDetail: (appName: string, range: AppDetailRange) =>
-      ipcRenderer.invoke('stats:getAppDetail', appName, range)
+      ipcRenderer.invoke('stats:getAppDetail', appName, range),
+    getTimerDetail: (timerId: string, range: AppDetailRange) =>
+      ipcRenderer.invoke('stats:getTimerDetail', timerId, range),
+    getLanguageDetail: (language: string, range: AppDetailRange) =>
+      ipcRenderer.invoke('stats:getLanguageDetail', language, range)
   },
   code: {
     getStatus: () => ipcRenderer.invoke('code:getStatus'),

@@ -160,10 +160,9 @@ export type AppDetailBucket = {
   ms: number
 }
 
-export type AppDetailResult = {
-  appName: string
-  appPath: string | null
-  range: AppDetailRange
+/** The time-window breakdown shared by the app, timer and language detail views
+ *  — see main/intervalDetail.ts, which produces all three. */
+export type TimeDetail = {
   /** All-time total, regardless of the selected range. */
   totalMs: number
   /** Time tracked within the selected range. */
@@ -175,6 +174,30 @@ export type AppDetailResult = {
   /** Breakdown buckets appropriate to the range, in chronological order. */
   breakdown: AppDetailBucket[]
   breakdownTitle: string
+}
+
+export type AppDetailResult = TimeDetail & {
+  appName: string
+  appPath: string | null
+  range: AppDetailRange
+}
+
+export type TimerDetailResult = TimeDetail & {
+  timerId: string
+  /** The timer's current name — not the historical one stored on old sessions. */
+  name: string
+  range: AppDetailRange
+  /** True when the timer itself has been deleted and only its sessions remain. */
+  deleted: boolean
+}
+
+export type LanguageDetailResult = TimeDetail & {
+  language: string
+  range: AppDetailRange
+  /** How the in-range time for this language splits across projects. */
+  byProject: CodeStatsEntry[]
+  /** Share of windowMs that came from imported WakaTime history. */
+  importedMs: number
 }
 
 // ---- Settings ----

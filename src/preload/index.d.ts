@@ -23,6 +23,7 @@ import type {
   GoogleCalendarState,
   HomeSummary,
   ImportedCodingDay,
+  LanguageDetailResult,
   Note,
   NoteFile,
   NoteFileFormInput,
@@ -37,6 +38,7 @@ import type {
   TaskFormInput,
   TaskStatus,
   Timer,
+  TimerDetailResult,
   TimerFormInput,
   TodoStatsResult,
   WakaTimeImportState,
@@ -82,6 +84,8 @@ export type Api = {
     getTodo: (query: StatsQuery) => Promise<TodoStatsResult>
     getCode: (query: StatsQuery) => Promise<CodeStatsResult>
     getAppDetail: (appName: string, range: AppDetailRange) => Promise<AppDetailResult>
+    getTimerDetail: (timerId: string, range: AppDetailRange) => Promise<TimerDetailResult>
+    getLanguageDetail: (language: string, range: AppDetailRange) => Promise<LanguageDetailResult>
   }
   code: {
     getStatus: () => Promise<CodeTrackerStatus>
