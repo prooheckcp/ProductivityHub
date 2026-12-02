@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
-import type { User } from '@supabase/supabase-js'
+import { isAuthRetryableFetchError, type User } from '@supabase/supabase-js'
 import type { DataBundle } from '@shared/types'
 import { isSupabaseConfigured, supabase } from '../supabase/client'
 import { bundleHasData, pullRemote, pushRemote, startPushEngine, type RemoteData } from '../sync/syncEngine'
@@ -30,6 +30,9 @@ type AuthContextValue = {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+
+// How often to retry restoring the session while Supabase is unreachable.
+const SESSION_RETRY_MS = 60 * 1000
 
 // Full reload is only used for logout (back to the login screen). The login
 // path mounts the app in-place instead — the app tree isn't mounted while the
@@ -84,14 +87,9 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
 
       // LOCAL-FIRST: if this machine already has data for the account, it is
       // authoritative — NEVER overwrite it with the cloud (which could be
-      // staler and cause data loss). Just back it up to the cloud.
-      if (bundleHasData(accountBundle)) {
-        try {
-          await pushRemote(u.id, accountBundle)
-        } catch {
-          // offline — the push engine will retry
-        }
-      } else {
+      // staler and cause data loss). The push engine started below backs it up
+      // on its own schedule, so nothing is uploaded here.
+      if (!bundleHasData(accountBundle)) {
         // The account dir is empty on this machine. Safe to seed it.
         let remote: RemoteData = null
         let pullFailed = false
@@ -135,13 +133,26 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
 
   useEffect(() => {
     let cancelled = false
+    let retryHandle: ReturnType<typeof setTimeout> | null = null
 
     async function resolve(): Promise<void> {
       const mainState = await window.api.auth.getState()
       const {
-        data: { session }
+        data: { session },
+        error
       } = await supabase.auth.getSession()
       if (cancelled) return
+
+      // The token refresh failed for a transient reason (offline, or Supabase
+      // returning 5xx/522). supabase-js keeps the session stored in that case,
+      // but still reports `session: null`. That is NOT a sign-out: stay on the
+      // account's data dir and keep retrying, rather than silently switching
+      // to the guest dir (which made tracked data look lost).
+      if (!session && isAuthRetryableFetchError(error) && mainState.mode === 'account') {
+        setStatus('authenticated')
+        retryHandle = setTimeout(resolve, SESSION_RETRY_MS)
+        return
+      }
 
       if (session) {
         if (mainState.mode !== 'account' || mainState.userId !== session.user.id) {
@@ -172,6 +183,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     resolve()
     return () => {
       cancelled = true
+      if (retryHandle) clearTimeout(retryHandle)
     }
   }, [completeLogin])
 
