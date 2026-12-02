@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
 import { isAuthRetryableFetchError, type User } from '@supabase/supabase-js'
 import type { DataBundle } from '@shared/types'
@@ -26,6 +26,10 @@ type AuthContextValue = {
   signUp: (email: string, password: string) => Promise<SignResult>
   signInWithOAuth: (provider: OAuthProvider) => Promise<SignResult>
   continueAsGuest: () => Promise<void>
+  /** True while the login screen was opened from inside the app. */
+  signInOpen: boolean
+  openSignIn: () => void
+  closeSignIn: () => Promise<void>
   signOut: () => Promise<void>
 }
 
@@ -48,6 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   const [user, setUser] = useState<User | null>(null)
   const [authError, setAuthError] = useState<string | null>(null)
   const [uploadResolver, setUploadResolver] = useState<((upload: boolean) => void) | null>(null)
+  // True while the user opened the login screen from inside the app (guest, or
+  // an account whose session is still unresolved). The ref lets the background
+  // session retry see it without re-running its effect: a pending retry must
+  // not yank the user back out of the login screen they asked for.
+  const [signInOpen, setSignInOpen] = useState(false)
+  const signInOpenRef = useRef(false)
+  const setSignInOpenBoth = useCallback((open: boolean): void => {
+    signInOpenRef.current = open
+    setSignInOpen(open)
+  }, [])
 
   // Opens the "upload local data?" modal and resolves once the user answers.
   const askUpload = useCallback((): Promise<boolean> => {
@@ -129,9 +143,10 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       notifyDataReloaded()
       setUser(u)
       setAuthError(null)
+      setSignInOpenBoth(false)
       setStatus('authenticated')
     },
-    [askUpload]
+    [askUpload, setSignInOpenBoth]
   )
 
   useEffect(() => {
@@ -148,7 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       // Supabase is unreachable — that must not hold the window on a blank
       // splash. The session resolves below in the background; uploads start
       // only once it does (the push engine needs `user`).
-      if (mainState.mode === 'account' && mainState.userId) setStatus('authenticated')
+      if (mainState.mode === 'account' && mainState.userId && !signInOpenRef.current) setStatus('authenticated')
 
       const {
         data: { session },
@@ -162,7 +177,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       // account's data dir and keep retrying, rather than silently switching
       // to the guest dir (which made tracked data look lost).
       if (!session && isAuthRetryableFetchError(error) && mainState.mode === 'account') {
-        setStatus('authenticated')
+        if (!signInOpenRef.current) setStatus('authenticated')
         retryHandle = setTimeout(resolve, SESSION_RETRY_MS)
         return
       }
@@ -176,7 +191,9 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         // Identity matches. Local data on this machine is authoritative — do NOT
         // pull/restore on startup (that risked overwriting newer local data with
         // a staler cloud copy). The push engine backs local up to the cloud.
+        // A restored session also completes a login screen the user opened.
         setUser(session.user)
+        setSignInOpenBoth(false)
         if (!cancelled) setStatus('authenticated')
         return
       }
@@ -200,7 +217,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       cancelled = true
       if (retryHandle) clearTimeout(retryHandle)
     }
-  }, [completeLogin])
+  }, [completeLogin, setSignInOpenBoth])
 
   // Push local changes to the cloud while signed in.
   useEffect(() => {
@@ -267,8 +284,25 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         return { error: null }
       },
       continueAsGuest: async () => {
+        setSignInOpenBoth(false)
         await window.api.auth.setIdentity('guest', null, true)
         setStatus('guest')
+      },
+      signInOpen,
+      // Show the login screen without signing out or switching data dirs.
+      // Signing out first (what "Sign in" used to do) needs the network, so it
+      // hung for ~20s while Supabase was unreachable and then moved an account
+      // whose session was merely pending over to the guest dir.
+      openSignIn: () => {
+        setAuthError(null)
+        setSignInOpenBoth(true)
+        setStatus('needs-auth')
+      },
+      // Leave a login screen opened from the app: back to whatever was active.
+      closeSignIn: async () => {
+        setSignInOpenBoth(false)
+        const mainState = await window.api.auth.getState()
+        setStatus(mainState.mode === 'account' ? 'authenticated' : 'guest')
       },
       signOut: async () => {
         await supabase.auth.signOut()
@@ -276,7 +310,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         window.location.reload()
       }
     }),
-    [status, user, authError, uploadResolver, completeLogin]
+    [status, user, authError, uploadResolver, completeLogin, signInOpen, setSignInOpenBoth]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

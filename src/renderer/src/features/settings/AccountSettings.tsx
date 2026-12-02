@@ -18,7 +18,7 @@ function initials(name: string): string {
 
 export default function AccountSettings(): JSX.Element {
   const t = useT()
-  const { status, user, signOut } = useAuth()
+  const { status, user, signOut, openSignIn } = useAuth()
   const { profile, updateUsername, updateCountry, uploadAvatar, chooseAvatarTemplate } = useProfile()
   const fileRef = useRef<HTMLInputElement>(null)
   const [username, setUsername] = useState('')
@@ -75,12 +75,13 @@ export default function AccountSettings(): JSX.Element {
           {t('account.title')}
         </h2>
         <p className="settings__section-description">
-          You’re using Shiba Track as a guest — your data stays on this computer only. Sign in or
-          create an account to back it up and sync your stats and theme across devices.
+          {status === 'authenticated'
+            ? 'Couldn’t reach the server to confirm your sign-in. Tracking keeps saving to your account on this computer, and sync resumes once the connection is back. You can also sign in again.'
+            : 'You’re using Shiba Track as a guest — your data stays on this computer only. Sign in or create an account to back it up and sync your stats and theme across devices.'}
         </p>
         <div className="settings__data-actions">
-          <Button variant="primary" onClick={() => void signOut()}>
-            Sign in / create account
+          <Button variant="primary" onClick={openSignIn}>
+            {status === 'authenticated' ? 'Sign in again' : 'Sign in / create account'}
           </Button>
         </div>
       </Card>
