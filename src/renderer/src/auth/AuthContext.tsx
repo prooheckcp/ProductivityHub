@@ -70,7 +70,10 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       // adopted exactly once. Previously nothing recorded the adoption, and each
       // new account inherited the same timers, sessions and achievements from it
       // — which then got pushed to the leaderboards under the new user's id.
-      const guestDataAvailable = identityBefore.guestDataClaimedBy === null
+      // Only a guest dir can be adopted: when an account's session expired, its
+      // dir stays active behind the login screen, and that data belongs to it,
+      // not to whichever account signs in next.
+      const guestDataAvailable = identityBefore.mode === 'guest' && identityBefore.guestDataClaimedBy === null
       const guestBundle = guestDataAvailable
         ? await window.api.data.getBundle() // current dir = guest
         : null
@@ -137,6 +140,16 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
 
     async function resolve(): Promise<void> {
       const mainState = await window.api.auth.getState()
+      if (cancelled) return
+
+      // An account is already active on this machine: its data is local and
+      // authoritative, so render it now. getSession() may have to refresh an
+      // expired token over the network first, which takes ~40s to fail while
+      // Supabase is unreachable — that must not hold the window on a blank
+      // splash. The session resolves below in the background; uploads start
+      // only once it does (the push engine needs `user`).
+      if (mainState.mode === 'account' && mainState.userId) setStatus('authenticated')
+
       const {
         data: { session },
         error
@@ -170,10 +183,12 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
 
       // No session.
       if (mainState.mode === 'account') {
-        // Stale account identity (session expired/cleared) — drop to the guest
-        // dir and show the login screen again.
-        await window.api.auth.setIdentity('guest', null, false)
-        window.location.reload()
+        // The session is gone for good (expired or revoked server-side). Ask the
+        // user to sign in again, but keep this account's data dir active: the
+        // tracker keeps recording into it, and signing back in resumes it.
+        // Switching to the guest dir here silently split tracked data between
+        // two places. Only an explicit sign-out moves to the guest dir.
+        setStatus('needs-auth')
         return
       }
       if (mainState.skipLogin && mainState.mode === 'guest') setStatus('guest')
