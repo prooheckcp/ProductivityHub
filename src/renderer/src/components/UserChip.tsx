@@ -14,7 +14,7 @@ function initials(name: string): string {
 }
 
 export default function UserChip(): JSX.Element {
-  const { status, user, signOut } = useAuth()
+  const { status, user, signOut, openSignIn } = useAuth()
   const { profile } = useProfile()
   const navigate = useNavigate()
   const [open, setOpen] = useState(false)
@@ -29,9 +29,12 @@ export default function UserChip(): JSX.Element {
     return () => document.removeEventListener('mousedown', onClick)
   }, [open])
 
+  // An account whose session hasn't been confirmed yet (Supabase unreachable):
+  // its data is still this account's, so it must not be presented as a guest.
+  const isPending = status === 'authenticated' && !user
   const isGuest = status !== 'authenticated' || !user
-  const name = isGuest ? 'Guest' : profile?.username || user?.email || 'Account'
-  const subtitle = isGuest ? 'Local only' : user?.email ?? ''
+  const name = isPending ? 'Account' : isGuest ? 'Guest' : profile?.username || user?.email || 'Account'
+  const subtitle = isPending ? 'Reconnecting…' : isGuest ? 'Local only' : user?.email ?? ''
   const avatarUrl = isGuest ? null : resolveAvatar(profile?.avatarUrl ?? null)
 
   return (
@@ -56,7 +59,8 @@ export default function UserChip(): JSX.Element {
             role="menuitem"
             onClick={() => {
               setOpen(false)
-              void signOut()
+              if (isGuest) openSignIn()
+              else void signOut()
             }}
           >
             {isGuest ? <UserIcon size={15} /> : <LogOutIcon size={15} />}

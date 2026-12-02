@@ -49,10 +49,54 @@ export async function pushRemote(userId: string, bundle: DataBundle): Promise<{ 
   const { error } = await supabase
     .from('user_data')
     .upsert({ user_id: userId, bundle: cloudBundle, total_tracked_ms: totalTrackedMs }, { onConflict: 'user_id' })
+  if (!error) writeLastBackupAt(userId, Date.now())
   return { error: error ? error.message : null }
 }
 
-// A small, cheap content signature so we only push when something changed.
+// ---- Upload pacing ----
+// `user_data.bundle` is a full snapshot of every session ever tracked (tens of
+// MB for a long-time user), and Postgres rewrites the whole JSONB value on each
+// update. Uploading it every few seconds exhausted the project's Disk IO budget,
+// which throttled the database until Auth stopped answering (HTTP 522). The
+// snapshot only exists to seed a fresh machine — local data is authoritative —
+// so it is backed up rarely. The leaderboards are tiny and user-visible, so they
+// go more often, and only the rows whose values actually changed are sent.
+const TICK_MS = 60 * 1000
+const LEADERBOARD_INTERVAL_MS = 5 * 60 * 1000
+const BACKUP_INTERVAL_MS = 6 * 60 * 60 * 1000
+
+// Persisted so restarting the app doesn't re-upload the snapshot every launch.
+function lastBackupKey(userId: string): string {
+  return `sync:last-backup-at:${userId}`
+}
+
+function readLastBackupAt(userId: string): number {
+  try {
+    return Number(localStorage.getItem(lastBackupKey(userId))) || 0
+  } catch {
+    return 0
+  }
+}
+
+function writeLastBackupAt(userId: string, at: number): void {
+  try {
+    localStorage.setItem(lastBackupKey(userId), String(at))
+  } catch {
+    // Storage unavailable — worst case the next launch backs up once more.
+  }
+}
+
+// Leaderboard rows whose content differs from what this session last sent
+// successfully. `sent` maps a row's conflict key to its serialized content; with
+// no cache every row counts as changed.
+function changedRows<T>(rows: T[], keyOf: (row: T) => string, sent: Map<string, string> | undefined): T[] {
+  return sent ? rows.filter((row) => sent.get(keyOf(row)) !== JSON.stringify(row)) : rows
+}
+
+function markRowsSent<T>(rows: T[], keyOf: (row: T) => string, sent: Map<string, string> | undefined): void {
+  if (sent) for (const row of rows) sent.set(keyOf(row), JSON.stringify(row))
+}
+
 // ---- Leaderboard aggregation (per language: all-time / today / this week) ----
 // Dates are computed in UTC so they line up exactly with the Postgres RPCs,
 // which use `(now() at time zone 'utc')` and `to_char(..., 'IYYY"-W"IW')`.
@@ -77,7 +121,11 @@ export function isoWeekKey(date: Date): string {
 // Recompute the caller's per-language totals from coding sessions and upsert them
 // to the public leaderboard. All languages are always written (today/week reset
 // to 0 when a session isn't in the current window) so stale windows clear out.
-export async function pushLeaderboard(userId: string, bundle: DataBundle): Promise<{ error: string | null }> {
+export async function pushLeaderboard(
+  userId: string,
+  bundle: DataBundle,
+  sent?: Map<string, string>
+): Promise<{ error: string | null }> {
   const now = new Date()
   const todayStr = utcDateString(now)
   const weekKey = isoWeekKey(now)
@@ -105,19 +153,27 @@ export async function pushLeaderboard(userId: string, bundle: DataBundle): Promi
     week_ms: v.week,
     week_key: weekKey
   }))
-  const { error } = await supabase.from('coding_leaderboard').upsert(rows, { onConflict: 'user_id,language' })
+  const keyOf = (row: (typeof rows)[number]): string => row.language
+  const changed = changedRows(rows, keyOf, sent)
+  if (changed.length === 0) return { error: null }
+  const { error } = await supabase.from('coding_leaderboard').upsert(changed, { onConflict: 'user_id,language' })
   if (error) {
     // eslint-disable-next-line no-console
     console.warn('[sync] leaderboard push failed (will retry):', error.message)
     return { error: error.message }
   }
+  markRowsSent(changed, keyOf, sent)
   return { error: null }
 }
 
 // Aggregate app-usage sessions into (category, item) buckets and upsert them to
 // the app leaderboard. Only apps in the curated catalog (Dev Tools / Games) are
 // ranked; everything else is ignored.
-export async function pushAppLeaderboard(userId: string, bundle: DataBundle): Promise<{ error: string | null }> {
+export async function pushAppLeaderboard(
+  userId: string,
+  bundle: DataBundle,
+  sent?: Map<string, string>
+): Promise<{ error: string | null }> {
   const now = new Date()
   const todayStr = utcDateString(now)
   const weekKey = isoWeekKey(now)
@@ -146,22 +202,24 @@ export async function pushAppLeaderboard(userId: string, bundle: DataBundle): Pr
     week_ms: v.week,
     week_key: weekKey
   }))
-  const { error } = await supabase.from('app_leaderboard').upsert(rows, { onConflict: 'user_id,category,item' })
+  const keyOf = (row: (typeof rows)[number]): string => `${row.category}|${row.item}`
+  const changed = changedRows(rows, keyOf, sent)
+  if (changed.length === 0) return { error: null }
+  const { error } = await supabase.from('app_leaderboard').upsert(changed, { onConflict: 'user_id,category,item' })
   if (error) {
     // eslint-disable-next-line no-console
     console.warn('[sync] app leaderboard push failed (will retry):', error.message)
     return { error: error.message }
   }
+  markRowsSent(changed, keyOf, sent)
   return { error: null }
 }
 
+// A small, cheap content signature so the snapshot is only re-uploaded when
+// something changed. (Leaderboard day/week rollovers don't need it: their rows
+// carry today_date/week_key, so a rollover changes the rows themselves.)
 function signature(bundle: DataBundle): string {
-  const now = new Date()
   return JSON.stringify({
-    // Include the current UTC day/week so a rollover past midnight triggers a
-    // push (which recomputes today/week leaderboard windows) even with no edits.
-    day: utcDateString(now),
-    week: isoWeekKey(now),
     t: computeTotalTrackedMs(bundle),
     counts: [
       bundle.timers.length,
@@ -182,15 +240,28 @@ function signature(bundle: DataBundle): string {
   })
 }
 
-// Periodically pushes local changes to the cloud while signed in. Also flushes
-// when the window is hidden or about to unload, so a quit doesn't lose the last
-// edits. Returns a stop() cleanup.
-export function startPushEngine(userId: string, intervalMs = 20000): () => void {
-  let lastSignature = ''
+// Periodically pushes local changes to the cloud while signed in: changed
+// leaderboard rows every LEADERBOARD_INTERVAL_MS, the full snapshot at most every
+// BACKUP_INTERVAL_MS. Hiding the window or quitting flushes the leaderboards
+// early (cheap), never the snapshot. Returns a stop() cleanup.
+export function startPushEngine(userId: string): () => void {
   let stopped = false
+  let busy = false
+  let lastLeaderboardAt = 0
+  // Signature of the bundle as of the last snapshot this session uploaded, so an
+  // idle machine doesn't re-upload an identical snapshot every interval.
+  let lastBackupSignature = ''
+  const codingRowsSent = new Map<string, string>()
+  const appRowsSent = new Map<string, string>()
 
-  async function flush(): Promise<void> {
-    if (stopped) return
+  async function flush(forceLeaderboards: boolean): Promise<void> {
+    // A snapshot upload can outlast a tick; never run two flushes at once.
+    if (stopped || busy) return
+    const now = Date.now()
+    const leaderboardsDue = forceLeaderboards || now - lastLeaderboardAt >= LEADERBOARD_INTERVAL_MS
+    const backupDue = now - readLastBackupAt(userId) >= BACKUP_INTERVAL_MS
+    if (!leaderboardsDue && !backupDue) return
+    busy = true
     try {
       // Never push one identity's data dir under another identity's user id.
       // Sign-out switches the active dir to guest BEFORE reloading the window,
@@ -203,39 +274,46 @@ export function startPushEngine(userId: string, intervalMs = 20000): () => void 
       if (identity.mode !== 'account' || identity.userId !== userId) return
 
       const bundle = await window.api.data.getBundle()
-      const sig = signature(bundle)
-      if (sig === lastSignature) return
-      // Push both independently — a user_data failure (e.g. anti-cheat) must not
-      // block the leaderboard, and vice-versa.
-      const userData = await pushRemote(userId, bundle)
-      const leaderboard = await pushLeaderboard(userId, bundle)
-      const appLeaderboard = await pushAppLeaderboard(userId, bundle)
-      if (userData.error) {
-        // eslint-disable-next-line no-console
-        console.warn('[sync] user_data push failed (will retry):', userData.error)
+      // Push each independently — a user_data failure (e.g. anti-cheat) must not
+      // block the leaderboards, and vice-versa. Failures retry on a later tick.
+      if (leaderboardsDue) {
+        const leaderboard = await pushLeaderboard(userId, bundle, codingRowsSent)
+        const appLeaderboard = await pushAppLeaderboard(userId, bundle, appRowsSent)
+        if (!leaderboard.error && !appLeaderboard.error) lastLeaderboardAt = now
       }
-      // Only mark this state as synced when everything landed; otherwise retry
-      // on the next tick.
-      if (!userData.error && !leaderboard.error && !appLeaderboard.error) lastSignature = sig
+      if (backupDue) {
+        const sig = signature(bundle)
+        if (sig !== lastBackupSignature) {
+          const userData = await pushRemote(userId, bundle)
+          if (userData.error) {
+            // eslint-disable-next-line no-console
+            console.warn('[sync] user_data push failed (will retry):', userData.error)
+          } else {
+            lastBackupSignature = sig
+          }
+        }
+      }
     } catch (err) {
       // eslint-disable-next-line no-console
       console.warn('[sync] push error (will retry):', err)
+    } finally {
+      busy = false
     }
   }
 
-  const interval = setInterval(flush, intervalMs)
+  const interval = setInterval(() => void flush(false), TICK_MS)
   const onHide = (): void => {
-    if (document.visibilityState === 'hidden') void flush()
+    if (document.visibilityState === 'hidden') void flush(true)
   }
   const onUnload = (): void => {
-    void flush()
+    void flush(true)
   }
   document.addEventListener('visibilitychange', onHide)
   window.addEventListener('beforeunload', onUnload)
 
-  // Push once on start (lastSignature is empty) so the cloud + leaderboard are
-  // seeded immediately on login without waiting for the first edit.
-  void flush()
+  // Flush once on start so the leaderboards are current immediately on login.
+  // The snapshot only goes up if the last backup is older than the interval.
+  void flush(true)
 
   return () => {
     stopped = true

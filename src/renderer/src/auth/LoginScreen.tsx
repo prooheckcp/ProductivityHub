@@ -10,7 +10,8 @@ import './LoginScreen.css'
 type Mode = 'signin' | 'signup'
 
 export default function LoginScreen(): JSX.Element {
-  const { signInWithPassword, signUp, signInWithOAuth, continueAsGuest, supabaseEnabled, authError } = useAuth()
+  const { signInWithPassword, signUp, signInWithOAuth, continueAsGuest, signInOpen, closeSignIn, supabaseEnabled, authError } =
+    useAuth()
   const [mode, setMode] = useState<Mode>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -183,11 +184,21 @@ export default function LoginScreen(): JSX.Element {
           </p>
         )}
 
-        <button type="button" className="login__guest" disabled={busy} onClick={onGuest}>
-          <UserIcon size={16} />
-          <span>Continue as guest</span>
-        </button>
-        <p className="login__guest-hint">Guest data stays on this computer and is never uploaded.</p>
+        {signInOpen ? (
+          // Opened from inside the app: go back to it unchanged. "Continue as
+          // guest" here would move an account's tracking into the guest dir.
+          <button type="button" className="login__guest" disabled={busy} onClick={() => void closeSignIn()}>
+            <span>Back to the app</span>
+          </button>
+        ) : (
+          <>
+            <button type="button" className="login__guest" disabled={busy} onClick={onGuest}>
+              <UserIcon size={16} />
+              <span>Continue as guest</span>
+            </button>
+            <p className="login__guest-hint">Guest data stays on this computer and is never uploaded.</p>
+          </>
+        )}
       </div>
     </div>
   )

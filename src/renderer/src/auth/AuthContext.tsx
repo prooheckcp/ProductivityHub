@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { JSX, ReactNode } from 'react'
-import type { User } from '@supabase/supabase-js'
+import { isAuthRetryableFetchError, type User } from '@supabase/supabase-js'
 import type { DataBundle } from '@shared/types'
 import { isSupabaseConfigured, supabase } from '../supabase/client'
 import { bundleHasData, pullRemote, pushRemote, startPushEngine, type RemoteData } from '../sync/syncEngine'
@@ -26,10 +26,17 @@ type AuthContextValue = {
   signUp: (email: string, password: string) => Promise<SignResult>
   signInWithOAuth: (provider: OAuthProvider) => Promise<SignResult>
   continueAsGuest: () => Promise<void>
+  /** True while the login screen was opened from inside the app. */
+  signInOpen: boolean
+  openSignIn: () => void
+  closeSignIn: () => Promise<void>
   signOut: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null)
+
+// How often to retry restoring the session while Supabase is unreachable.
+const SESSION_RETRY_MS = 60 * 1000
 
 // Full reload is only used for logout (back to the login screen). The login
 // path mounts the app in-place instead — the app tree isn't mounted while the
@@ -45,6 +52,16 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
   const [user, setUser] = useState<User | null>(null)
   const [authError, setAuthError] = useState<string | null>(null)
   const [uploadResolver, setUploadResolver] = useState<((upload: boolean) => void) | null>(null)
+  // True while the user opened the login screen from inside the app (guest, or
+  // an account whose session is still unresolved). The ref lets the background
+  // session retry see it without re-running its effect: a pending retry must
+  // not yank the user back out of the login screen they asked for.
+  const [signInOpen, setSignInOpen] = useState(false)
+  const signInOpenRef = useRef(false)
+  const setSignInOpenBoth = useCallback((open: boolean): void => {
+    signInOpenRef.current = open
+    setSignInOpen(open)
+  }, [])
 
   // Opens the "upload local data?" modal and resolves once the user answers.
   const askUpload = useCallback((): Promise<boolean> => {
@@ -67,7 +84,10 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       // adopted exactly once. Previously nothing recorded the adoption, and each
       // new account inherited the same timers, sessions and achievements from it
       // — which then got pushed to the leaderboards under the new user's id.
-      const guestDataAvailable = identityBefore.guestDataClaimedBy === null
+      // Only a guest dir can be adopted: when an account's session expired, its
+      // dir stays active behind the login screen, and that data belongs to it,
+      // not to whichever account signs in next.
+      const guestDataAvailable = identityBefore.mode === 'guest' && identityBefore.guestDataClaimedBy === null
       const guestBundle = guestDataAvailable
         ? await window.api.data.getBundle() // current dir = guest
         : null
@@ -84,14 +104,9 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
 
       // LOCAL-FIRST: if this machine already has data for the account, it is
       // authoritative — NEVER overwrite it with the cloud (which could be
-      // staler and cause data loss). Just back it up to the cloud.
-      if (bundleHasData(accountBundle)) {
-        try {
-          await pushRemote(u.id, accountBundle)
-        } catch {
-          // offline — the push engine will retry
-        }
-      } else {
+      // staler and cause data loss). The push engine started below backs it up
+      // on its own schedule, so nothing is uploaded here.
+      if (!bundleHasData(accountBundle)) {
         // The account dir is empty on this machine. Safe to seed it.
         let remote: RemoteData = null
         let pullFailed = false
@@ -128,20 +143,44 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
       notifyDataReloaded()
       setUser(u)
       setAuthError(null)
+      setSignInOpenBoth(false)
       setStatus('authenticated')
     },
-    [askUpload]
+    [askUpload, setSignInOpenBoth]
   )
 
   useEffect(() => {
     let cancelled = false
+    let retryHandle: ReturnType<typeof setTimeout> | null = null
 
     async function resolve(): Promise<void> {
       const mainState = await window.api.auth.getState()
+      if (cancelled) return
+
+      // An account is already active on this machine: its data is local and
+      // authoritative, so render it now. getSession() may have to refresh an
+      // expired token over the network first, which takes ~40s to fail while
+      // Supabase is unreachable — that must not hold the window on a blank
+      // splash. The session resolves below in the background; uploads start
+      // only once it does (the push engine needs `user`).
+      if (mainState.mode === 'account' && mainState.userId && !signInOpenRef.current) setStatus('authenticated')
+
       const {
-        data: { session }
+        data: { session },
+        error
       } = await supabase.auth.getSession()
       if (cancelled) return
+
+      // The token refresh failed for a transient reason (offline, or Supabase
+      // returning 5xx/522). supabase-js keeps the session stored in that case,
+      // but still reports `session: null`. That is NOT a sign-out: stay on the
+      // account's data dir and keep retrying, rather than silently switching
+      // to the guest dir (which made tracked data look lost).
+      if (!session && isAuthRetryableFetchError(error) && mainState.mode === 'account') {
+        if (!signInOpenRef.current) setStatus('authenticated')
+        retryHandle = setTimeout(resolve, SESSION_RETRY_MS)
+        return
+      }
 
       if (session) {
         if (mainState.mode !== 'account' || mainState.userId !== session.user.id) {
@@ -152,17 +191,21 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         // Identity matches. Local data on this machine is authoritative — do NOT
         // pull/restore on startup (that risked overwriting newer local data with
         // a staler cloud copy). The push engine backs local up to the cloud.
+        // A restored session also completes a login screen the user opened.
         setUser(session.user)
+        setSignInOpenBoth(false)
         if (!cancelled) setStatus('authenticated')
         return
       }
 
       // No session.
       if (mainState.mode === 'account') {
-        // Stale account identity (session expired/cleared) — drop to the guest
-        // dir and show the login screen again.
-        await window.api.auth.setIdentity('guest', null, false)
-        window.location.reload()
+        // The session is gone for good (expired or revoked server-side). Ask the
+        // user to sign in again, but keep this account's data dir active: the
+        // tracker keeps recording into it, and signing back in resumes it.
+        // Switching to the guest dir here silently split tracked data between
+        // two places. Only an explicit sign-out moves to the guest dir.
+        setStatus('needs-auth')
         return
       }
       if (mainState.skipLogin && mainState.mode === 'guest') setStatus('guest')
@@ -172,8 +215,9 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
     resolve()
     return () => {
       cancelled = true
+      if (retryHandle) clearTimeout(retryHandle)
     }
-  }, [completeLogin])
+  }, [completeLogin, setSignInOpenBoth])
 
   // Push local changes to the cloud while signed in.
   useEffect(() => {
@@ -240,8 +284,25 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         return { error: null }
       },
       continueAsGuest: async () => {
+        setSignInOpenBoth(false)
         await window.api.auth.setIdentity('guest', null, true)
         setStatus('guest')
+      },
+      signInOpen,
+      // Show the login screen without signing out or switching data dirs.
+      // Signing out first (what "Sign in" used to do) needs the network, so it
+      // hung for ~20s while Supabase was unreachable and then moved an account
+      // whose session was merely pending over to the guest dir.
+      openSignIn: () => {
+        setAuthError(null)
+        setSignInOpenBoth(true)
+        setStatus('needs-auth')
+      },
+      // Leave a login screen opened from the app: back to whatever was active.
+      closeSignIn: async () => {
+        setSignInOpenBoth(false)
+        const mainState = await window.api.auth.getState()
+        setStatus(mainState.mode === 'account' ? 'authenticated' : 'guest')
       },
       signOut: async () => {
         await supabase.auth.signOut()
@@ -249,7 +310,7 @@ export function AuthProvider({ children }: { children: ReactNode }): JSX.Element
         window.location.reload()
       }
     }),
-    [status, user, authError, uploadResolver, completeLogin]
+    [status, user, authError, uploadResolver, completeLogin, signInOpen, setSignInOpenBoth]
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
