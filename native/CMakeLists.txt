@@ -1,0 +1,40 @@
+cmake_minimum_required(VERSION 3.24)
+project(ShibaTrack VERSION 2.0.0 LANGUAGES C CXX)
+
+if(APPLE)
+  enable_language(OBJC OBJCXX)
+  set(CMAKE_OSX_DEPLOYMENT_TARGET "12.0" CACHE STRING "Minimum macOS version")
+endif()
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+option(SHIBA_BUILD_TESTS "Build unit and golden tests" ON)
+option(SHIBA_BUILD_APP "Build the GUI application" ON)
+
+# Shared compiler cache across every build directory (parallel agents, CI).
+find_program(CCACHE_PROGRAM ccache)
+if(CCACHE_PROGRAM)
+  set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+  set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+  set(CMAKE_OBJC_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+  set(CMAKE_OBJCXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
+endif()
+
+list(APPEND CMAKE_MODULE_PATH ${CMAKE_CURRENT_SOURCE_DIR}/cmake)
+include(Dependencies)
+include(ShibaModule)
+
+add_subdirectory(core)
+add_subdirectory(platform)
+add_subdirectory(net)
+if(SHIBA_BUILD_APP)
+  add_subdirectory(ui)
+  add_subdirectory(app)
+endif()
+if(SHIBA_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
