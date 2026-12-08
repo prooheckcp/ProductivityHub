@@ -39,6 +39,7 @@ std::vector<ModalFrame> g_frames;
 struct Stored {
   float bodyH = 0, footerH = 0, footerW = 0;
   double openedAt = 0;
+  int lastFrame = -1;  // ImGui frame count of the last beginModal call
 };
 std::vector<std::pair<ImGuiID, Stored>> g_stored;
 
@@ -65,6 +66,7 @@ bool beginModal(const std::string& title, bool* open, const ModalOptions& o) {
     return false;
   }
   Stored& st = stored(id);
+  st.lastFrame = ImGui::GetFrameCount();
   if (!isOpen) {
     ImGui::OpenPopup(popupName.c_str());
     st.openedAt = ImGui::GetTime();
@@ -183,7 +185,8 @@ void endModal() {
 
   // Escape (topmost modal only) and a mouse-down on the backdrop close it.
   const bool topmost = ImGui::GetTopMostPopupModal() == ImGui::GetCurrentWindow();
-  bool close = f.requestClose;
+  // The caller may also clear *open from inside the body or footer.
+  bool close = f.requestClose || !*f.open;
   if (topmost && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) close = true;
   if (topmost && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !f.panel.Contains(ImGui::GetIO().MousePos) &&
       ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
@@ -213,6 +216,24 @@ ConfirmResult confirmDialog(const std::string& title, const std::string& descrip
   endModal();
   if (wasOpen && !*open && result == ConfirmResult::None) result = ConfirmResult::Cancelled;
   return result;
+}
+
+void closeStaleModals() {
+  // A screen that stops calling beginModal while its popup is open would leave
+  // an invisible modal blocking all input; close any modal not drawn this frame.
+  ImGuiContext& g = *ImGui::GetCurrentContext();
+  const int frame = ImGui::GetFrameCount();
+  for (auto& [id, st] : g_stored) {
+    if (st.lastFrame == frame || st.lastFrame < 0) continue;
+    for (int i = 0; i < g.OpenPopupStack.Size; ++i) {
+      if (g.OpenPopupStack[i].PopupId == id) {
+        ImGui::ClosePopupToLevel(i, true);
+        requestRedraw();
+        break;
+      }
+    }
+    st.lastFrame = -1;
+  }
 }
 
 }  // namespace shiba::ui

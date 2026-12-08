@@ -4,6 +4,7 @@
 #include <stb_image_write.h>
 
 #include "debug_panel.hpp"
+#include "widgets/modal_internal.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/app_layout.hpp"
 #include "shiba/ui/fonts.hpp"
@@ -41,6 +42,7 @@ void beginFrame() {
 void drawFrame() {
   if (!(app().drawGate && app().drawGate())) drawAppLayout();
   drawDebugPanel();
+  closeStaleModals();
   // The text cursor blinks (0.8s on / 0.4s off): keep frames coming only while typing.
   if (ImGui::GetIO().WantTextInput) requestRedrawIn(400);
 }
