@@ -30,6 +30,9 @@ struct Services {
   std::function<std::optional<core::LiveCodingSession>()> liveCodingSession;
   // Heartbeat server port actually bound (0 when not listening). Settings shows it.
   std::function<int()> heartbeatPort;
+  // Settings > Code tracker: window.api.code.getStatus() / code.resetStats() (tracker part).
+  std::function<core::CodeTrackerStatus()> codeTrackerStatus;
+  std::function<void()> resetCodeTracker;
 
   // ---- Cloud (accounts module) ----
   net::HttpClient* http = nullptr;
