@@ -337,7 +337,11 @@ int main(int argc, char** argv) {
     std::filesystem::path dataDir;
     if (!env("SHIBA_USER_DATA_DIR").empty()) {
       dataDir = env("SHIBA_USER_DATA_DIR");
+#if defined(SHIBA_RELEASE_IDENTITY)
+    } else if (true) {  // shipping build: the real data folder is the default
+#else
     } else if (env("SHIBA_ALLOW_REAL_DATA") == "1") {
+#endif
       if (auto p = core::resolveUserDataDir()) dataDir = *p;
       realData = true;
     }

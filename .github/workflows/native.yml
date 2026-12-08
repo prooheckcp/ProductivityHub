@@ -1,0 +1,130 @@
+# Native (C++20 + Dear ImGui) build: configure, build, test and package on
+# macOS, Windows and Linux. Packages are uploaded as workflow artifacts.
+name: native
+
+on:
+  push:
+    branches: [main, DearGuiRewrite]
+    paths: ['native/**', '.github/workflows/native.yml']
+  pull_request:
+    paths: ['native/**', '.github/workflows/native.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos
+            os: macos-14
+          - name: windows
+            os: windows-latest
+          - name: linux
+            os: ubuntu-24.04
+    env:
+      JOBS: '4'
+      BUILD_DIR: native/build/ci
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_COMPILERCHECK: content
+      # Cloud configuration (native/ui/cmake/BuildConfig.cmake reads these at
+      # configure time). Without the secrets they are empty and the app is
+      # built with the cloud features disabled. Values are never printed.
+      RENDERER_VITE_SUPABASE_URL: ${{ secrets.RENDERER_VITE_SUPABASE_URL }}
+      RENDERER_VITE_SUPABASE_ANON_KEY: ${{ secrets.RENDERER_VITE_SUPABASE_ANON_KEY }}
+      MAIN_VITE_GOOGLE_CLIENT_ID: ${{ secrets.MAIN_VITE_GOOGLE_CLIENT_ID }}
+      MAIN_VITE_GOOGLE_CLIENT_SECRET: ${{ secrets.MAIN_VITE_GOOGLE_CLIENT_SECRET }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config dpkg-dev file xvfb \
+            libx11-dev libxext-dev libxss-dev libnotify-dev libsecret-1-dev libcurl4-openssl-dev \
+            libglib2.0-dev \
+            libxcursor-dev libxi-dev libxrandr-dev libxfixes-dev libxtst-dev libxkbcommon-dev \
+            libwayland-dev wayland-protocols libdecor-0-dev \
+            libgl1-mesa-dev libegl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev \
+            libasound2-dev libpulse-dev libpipewire-0.3-dev libdbus-1-dev libudev-dev
+
+      - name: MSVC developer environment
+        if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: NSIS
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue) -and
+              -not (Test-Path "${env:ProgramFiles(x86)}\NSIS\makensis.exe")) {
+            choco install nsis -y --no-progress
+          }
+
+      - name: ccache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: ${{ matrix.name }}
+          max-size: 1G
+
+      - name: Cache third-party sources
+        uses: actions/cache@v4
+        with:
+          path: native/third_party
+          key: third-party-${{ runner.os }}-${{ hashFiles('native/cmake/Dependencies.cmake') }}
+          restore-keys: third-party-${{ runner.os }}-
+
+      # Each package script configures a Release build with
+      # SHIBA_RELEASE_IDENTITY=ON, builds the tests too (--tests) and packages.
+      - name: Build and package (macOS)
+        if: runner.os == 'macOS'
+        run: native/packaging/macos/package.sh --universal --tests --build-dir "$BUILD_DIR"
+
+      - name: Build and package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: native/packaging/windows/package.ps1 -Tests -BuildDir $env:BUILD_DIR -Generator Ninja
+
+      - name: Build and package (Linux)
+        if: runner.os == 'Linux'
+        run: native/packaging/linux/package.sh --tests --build-dir "$BUILD_DIR"
+
+      - name: Test (core, net, platform, app)
+        if: runner.os != 'Linux'
+        run: ctest --test-dir ${{ env.BUILD_DIR }} -C Release --output-on-failure
+
+      - name: Test (core, net, platform, app)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a ctest --test-dir "$BUILD_DIR" -C Release --output-on-failure
+
+      - name: Smoke test (macOS, screenshot mode)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          scratch="$(mktemp -d)"
+          mkdir -p "$scratch/userData"
+          SHIBA_USER_DATA_DIR="$scratch/userData" SHIBA_HEARTBEAT_PORT=0 SHIBA_SCREENSHOT="$scratch/shot.png" \
+            "$BUILD_DIR/stage/Shiba Track.app/Contents/MacOS/Shiba Track" -ApplePersistenceIgnoreState YES
+          test -s "$scratch/shot.png"
+
+      - name: Upload packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: shiba-track-${{ matrix.name }}
+          path: native/dist/*
+          if-no-files-found: error

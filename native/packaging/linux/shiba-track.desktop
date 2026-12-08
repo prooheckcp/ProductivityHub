@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Shiba Track
+GenericName=Productivity Tracker
+Comment=Timers, tasks, notes and calendar
+Exec=shiba-track %u
+Icon=shiba-track
+Terminal=false
+Categories=Utility;Office;
+MimeType=x-scheme-handler/shibatrack;
+StartupWMClass=shiba-track
+StartupNotify=true
