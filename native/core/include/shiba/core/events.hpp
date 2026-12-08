@@ -31,6 +31,7 @@ inline constexpr const char* kClockChanged = "clock:changed";                // 
 inline constexpr const char* kSettingsChanged = "settings:changed";
 inline constexpr const char* kIdentityChanged = "identity:changed";          // active data folder switched
 inline constexpr const char* kOverlayPinsChanged = "overlay:pins-changed";
+inline constexpr const char* kAchievementsChanged = "achievements:changed";    // counters or unlocks changed
 inline constexpr const char* kAchievementsUnlocked = "achievements:unlocked";  // payload: array of ids
 inline constexpr const char* kRecurringTaskDue = "todo:recurring-due";         // payload: {id, name}
 inline constexpr const char* kCalendarReminder = "calendar:reminder";

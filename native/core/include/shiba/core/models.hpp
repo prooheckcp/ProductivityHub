@@ -188,7 +188,7 @@ struct AppDetailBucket {
 struct TimeDetail {
   int64_t totalMs = 0;
   int64_t windowMs = 0;
-  int64_t averageMs = 0;
+  double averageMs = 0;  // TS number (fractional), main/intervalDetail.ts
   std::string averageUnit;  // 'hour' | 'day' | 'month'
   std::vector<AppDetailBucket> breakdown;
   std::string breakdownTitle;

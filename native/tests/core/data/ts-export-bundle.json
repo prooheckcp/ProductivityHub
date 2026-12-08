@@ -1,0 +1,360 @@
+{
+  "exportedAt": 1765000000999,
+  "settings": {
+    "backgroundGradient": "sunset",
+    "font": "mono",
+    "textColor": "#ffeedd",
+    "launchAtLogin": true,
+    "showTimerOverlay": false,
+    "language": "ja"
+  },
+  "timers": [
+    {
+      "id": "t1",
+      "name": "Deep work 日本語",
+      "description": "Line one\nline \"two\" \\ tab\t ctrl\u0001",
+      "imagePath": null,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000005,
+      "accumulatedMs": 123456,
+      "runningSince": null,
+      "lastResetAt": null
+    },
+    {
+      "id": "t2",
+      "name": "Running 🐕",
+      "description": "",
+      "imagePath": "images/a.png",
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000,
+      "accumulatedMs": 0,
+      "runningSince": 1765000000100,
+      "lastResetAt": 1764999999950
+    }
+  ],
+  "timerSessions": [
+    {
+      "id": "s1",
+      "timerId": "t1",
+      "timerName": "Deep work 日本語",
+      "startedAt": 1765000000000,
+      "endedAt": 1765000060000,
+      "durationMs": 60000
+    }
+  ],
+  "appUsageSessions": [
+    {
+      "id": "a1",
+      "appName": "Visual Studio Code",
+      "appPath": "/Applications/Visual Studio Code.app",
+      "startedAt": 1765000000000,
+      "endedAt": 1765000030000,
+      "durationMs": 30000
+    },
+    {
+      "id": "a2",
+      "appName": "Safari",
+      "appPath": null,
+      "startedAt": 1765000030000,
+      "endedAt": 1765000031000,
+      "durationMs": 1000
+    }
+  ],
+  "projects": [
+    {
+      "id": "p1",
+      "name": "Thesis",
+      "description": "",
+      "imagePath": null,
+      "sprintSizeDays": 14,
+      "sprintStartDate": 1765000000000,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ],
+  "categories": [
+    {
+      "id": "c1",
+      "projectId": "p1",
+      "name": "Backlog",
+      "order": 0,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ],
+  "tasks": [
+    {
+      "id": "k1",
+      "categoryId": "c1",
+      "parentTaskId": null,
+      "name": "Write intro",
+      "description": "**md**",
+      "images": [
+        "images/x.png"
+      ],
+      "priority": "high",
+      "status": "in_progress",
+      "statusChangedAt": 1765000000000,
+      "deadline": 1765086400000,
+      "estimatedMs": 3600000,
+      "accumulatedMs": 10,
+      "runningSince": null,
+      "deadlineNotifiedAt": null,
+      "sprintNumber": 2,
+      "linkedTimerId": "t1",
+      "timerTargetMs": 7200000,
+      "recurrence": {
+        "mode": "custom",
+        "calendarMode": "week",
+        "daysOfWeek": [
+          1,
+          3
+        ],
+        "daysOfMonth": []
+      },
+      "completionCount": 3,
+      "lastCompletedAt": 1764999999999,
+      "nextDueAt": null,
+      "order": 0,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    },
+    {
+      "id": "k2",
+      "categoryId": "c1",
+      "parentTaskId": "k1",
+      "name": "Sub",
+      "description": "",
+      "images": [],
+      "priority": "low",
+      "status": "todo",
+      "statusChangedAt": null,
+      "deadline": null,
+      "estimatedMs": null,
+      "accumulatedMs": 0,
+      "runningSince": null,
+      "deadlineNotifiedAt": null,
+      "sprintNumber": null,
+      "linkedTimerId": null,
+      "timerTargetMs": null,
+      "recurrence": null,
+      "completionCount": 0,
+      "lastCompletedAt": null,
+      "nextDueAt": null,
+      "order": 0,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ],
+  "achievements": {
+    "timersCreated": 2,
+    "tasksCompleted": 1,
+    "devToolsMs": 30000,
+    "timerUsageMs": 60000,
+    "codingMs": 0,
+    "notesCreated": 1,
+    "noteCellsCreated": 6,
+    "gamingMs": 0,
+    "unlocked": {
+      "cells-1": 1765000000000,
+      "notes-1": 1765000000000,
+      "timers-1": 1765000000001
+    }
+  },
+  "alarms": [
+    {
+      "id": "al1",
+      "name": "Wake",
+      "hour": 7,
+      "minute": 30,
+      "repeat": "weekly",
+      "daysOfWeek": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "enabled": true,
+      "lastTriggeredAt": null,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ],
+  "countdownTimers": [
+    {
+      "id": "cd1",
+      "name": "Tea",
+      "durationMs": 180000,
+      "remainingMs": 42000,
+      "status": "paused",
+      "endsAt": null,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ],
+  "codingSessions": [
+    {
+      "id": "cs1",
+      "filePath": "/src/main.cpp",
+      "fileName": "main.cpp",
+      "projectName": null,
+      "language": "C++",
+      "startedAt": 1765000000000,
+      "endedAt": 1765000005000,
+      "durationMs": 5000
+    }
+  ],
+  "importedCodingDays": [
+    {
+      "date": "2026-01-02",
+      "language": "TypeScript",
+      "ms": 7200000
+    }
+  ],
+  "notes": [
+    {
+      "id": "n1",
+      "title": "Ideas",
+      "color": "rose",
+      "groupId": "g1",
+      "order": 0,
+      "blocks": [
+        {
+          "id": "b1",
+          "type": "markdown",
+          "text": "# Hello"
+        },
+        {
+          "id": "b2",
+          "type": "table",
+          "rows": [
+            [
+              "a",
+              "b"
+            ],
+            [
+              "1",
+              "2"
+            ]
+          ]
+        },
+        {
+          "id": "b3",
+          "type": "image",
+          "path": "images/i.png"
+        },
+        {
+          "id": "b4",
+          "type": "pdf",
+          "name": "paper.pdf",
+          "path": "attachments/p.pdf"
+        },
+        {
+          "id": "b5",
+          "type": "audio",
+          "name": "memo.m4a",
+          "path": "attachments/m.m4a"
+        },
+        {
+          "id": "b6",
+          "type": "drawing",
+          "strokes": [
+            {
+              "color": "#000",
+              "size": 2.5,
+              "points": [
+                0,
+                0,
+                10.25,
+                3,
+                7,
+                0.125
+              ]
+            }
+          ],
+          "height": 240
+        }
+      ],
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ],
+  "noteGroups": [
+    {
+      "id": "g1",
+      "name": "Research",
+      "color": null,
+      "order": 0,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ],
+  "noteFiles": [
+    {
+      "id": "f1",
+      "name": "scan.png",
+      "path": "images/s.png",
+      "kind": "image",
+      "groupId": "g1",
+      "parentNoteId": null,
+      "order": 0,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ],
+  "calendars": [
+    {
+      "id": "local-default",
+      "googleId": null,
+      "name": "My Calendar",
+      "color": "indigo",
+      "visible": true,
+      "readOnly": false,
+      "primary": false,
+      "source": "local",
+      "order": 0,
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ],
+  "calendarEvents": [
+    {
+      "id": "e1",
+      "calendarId": "local-default",
+      "source": "local",
+      "googleEventId": null,
+      "recurringEventId": null,
+      "title": "Standup",
+      "description": "",
+      "location": "Room 4",
+      "allDay": false,
+      "startMs": 1765000000000,
+      "endMs": 1765000900000,
+      "recurrence": {
+        "freq": "weekly",
+        "interval": 1,
+        "daysOfWeek": [
+          2
+        ],
+        "count": 0,
+        "untilMs": null
+      },
+      "reminderMinutes": [
+        5,
+        10
+      ],
+      "color": null,
+      "taskIds": [
+        "k1"
+      ],
+      "pendingSync": false,
+      "googleUpdatedAt": null,
+      "firedReminders": [
+        "1765000000000:5"
+      ],
+      "createdAt": 1765000000000,
+      "updatedAt": 1765000000000
+    }
+  ]
+}
