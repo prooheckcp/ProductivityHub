@@ -21,11 +21,15 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "shiba/core/events.hpp"
 #include "shiba/core/main_queue.hpp"
+#include "shiba/core/paths.hpp"
+#include "shiba/core/stores/settings.hpp"
+#include "shiba/core/stores/store_context.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/app_layout.hpp"
 #include "shiba/ui/redraw.hpp"
@@ -164,9 +168,30 @@ int main(int, char**) {
 
   shiba::ui::InitOptions opts;
   opts.assetsDir = findAssetsDir();
-  // Nothing in the UI reads user data yet; without the override it stays empty
-  // rather than defaulting to the real folder.
-  opts.userDataDir = env("SHIBA_USER_DATA_DIR");
+  // Until cutover the real data folder is only opened when explicitly allowed:
+  // development runs must point SHIBA_USER_DATA_DIR at a scratch copy.
+  std::unique_ptr<shiba::core::StoreContext> stores;
+  {
+    std::filesystem::path dataDir;
+    if (!env("SHIBA_USER_DATA_DIR").empty()) {
+      dataDir = env("SHIBA_USER_DATA_DIR");
+    } else if (env("SHIBA_ALLOW_REAL_DATA") == "1") {
+      if (auto p = shiba::core::resolveUserDataDir()) dataDir = *p;
+    }
+    if (!dataDir.empty()) {
+      stores = std::make_unique<shiba::core::StoreContext>(dataDir);
+      std::string err;
+      if (!stores->open(&err)) SDL_Log("Opening data in %s failed: %s", dataDir.string().c_str(), err.c_str());
+      opts.userDataDir = dataDir.string();
+      if (auto db = stores->db()) opts.settings = shiba::core::getSettings(*db);
+    } else {
+      SDL_Log("No SHIBA_USER_DATA_DIR set: running without data");
+    }
+  }
+  shiba::ui::app().stores = stores.get();
+  shiba::ui::app().onSettingsChanged = [](const shiba::AppSettings& s) {
+    if (auto db = shiba::ui::app().db()) shiba::core::setSettings(*db, s);
+  };
   if (!env("SHIBA_THEME").empty()) opts.settings.backgroundGradient = env("SHIBA_THEME");
   if (!env("SHIBA_LANG").empty()) opts.settings.language = env("SHIBA_LANG");
   if (!env("SHIBA_FONT").empty()) opts.settings.font = parseFont(env("SHIBA_FONT"));

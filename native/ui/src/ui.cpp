@@ -39,7 +39,7 @@ void beginFrame() {
 }
 
 void drawFrame() {
-  drawAppLayout();
+  if (!(app().drawGate && app().drawGate())) drawAppLayout();
   drawDebugPanel();
   // The text cursor blinks (0.8s on / 0.4s off): keep frames coming only while typing.
   if (ImGui::GetIO().WantTextInput) requestRedrawIn(400);

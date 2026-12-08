@@ -10,6 +10,7 @@
 #include <string>
 
 #include "shiba/core/models.hpp"
+#include "shiba/core/stores/store_context.hpp"
 #include "shiba/ui/icons.hpp"
 #include "shiba/ui/theme.hpp"
 
@@ -59,8 +60,20 @@ class AppContext {
   std::function<void()> onSignIn;   // UserChip "Sign in"
   std::function<void()> onSignOut;  // UserChip "Log out"
 
-  // SHIBA_USER_DATA_DIR or the platform default; the UI reads nothing from it yet.
+  // SHIBA_USER_DATA_DIR or the platform default.
   std::string userDataDir;
+
+  // ---- Data (Wave C) ----
+  // The active identity's stores, opened by the app before the first frame. Screens
+  // call the core store functions with *db(): `core::listTimers(*app().db())`.
+  // db() may be null only if opening failed (screens then show an empty state).
+  // Subscribe to core::EventBus topics to refresh cached data.
+  core::StoreContext* stores = nullptr;
+  std::shared_ptr<core::Database> db() const { return stores ? stores->db() : nullptr; }
+
+  // Full-window gate drawn instead of the app layout while it returns true
+  // (login screen, onboarding). Set by the accounts module.
+  std::function<bool()> drawGate;
 
  private:
   AppContext() = default;
