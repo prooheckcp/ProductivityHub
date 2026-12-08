@@ -1,7 +1,7 @@
 #pragma once
 
 namespace shiba::ui {
-// Closes modal popups whose beginModal() was not called this frame. Called once
-// per frame by ui::drawFrame after all screens have drawn.
+// Closes modal popups whose beginModal() was not called during the previous
+// frame. Called once per frame at the start of ui::drawFrame.
 void closeStaleModals();
 }  // namespace shiba::ui

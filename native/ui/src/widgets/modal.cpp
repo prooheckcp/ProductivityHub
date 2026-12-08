@@ -220,11 +220,13 @@ ConfirmResult confirmDialog(const std::string& title, const std::string& descrip
 
 void closeStaleModals() {
   // A screen that stops calling beginModal while its popup is open would leave
-  // an invisible modal blocking all input; close any modal not drawn this frame.
+  // an invisible modal blocking all input. Runs at the start of a frame and
+  // closes any modal that was not drawn during the whole previous frame (modals
+  // may be drawn after the screens, e.g. by the app).
   ImGuiContext& g = *ImGui::GetCurrentContext();
   const int frame = ImGui::GetFrameCount();
   for (auto& [id, st] : g_stored) {
-    if (st.lastFrame == frame || st.lastFrame < 0) continue;
+    if (st.lastFrame < 0 || st.lastFrame >= frame - 1) continue;
     for (int i = 0; i < g.OpenPopupStack.Size; ++i) {
       if (g.OpenPopupStack[i].PopupId == id) {
         ImGui::ClosePopupToLevel(i, true);
