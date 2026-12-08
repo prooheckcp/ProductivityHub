@@ -7,13 +7,13 @@ Deviations from the Electron app: `docs/native-deviations.md`.
 
 | Phase | State | Notes |
 |---|---|---|
-| 0. Skeleton and risk checks | in progress | CMake + pinned deps build on macOS. Idle check: 69 MB, ~0% CPU with window open. |
+| 0. Skeleton and risk checks | done | CMake + pinned deps build on macOS. Idle check: 69 MB, ~0% CPU with window open. |
 | 1. Core library and storage | done | real-data import verified; 15,902 golden checks |
-| 2. Background engine and platform layers | libraries done; engine wiring in wave C | Win/Linux code untested at runtime |
+| 2. Background engine and platform layers | done (macOS) | hidden in tray 0.02% CPU, ~16 MB; Win/Linux untested at runtime |
 | 3. Interface foundation | done | idle: 0 frames, 0% CPU, ~47 MB visible |
-| 4. Screens | wave C running | screens-timers, screens-stats, screens-todo-notes, screens-calendar, accounts (settings, leaderboard) |
-| 5. Accounts and cloud | wave C running | accounts |
-| 6. Animated themes | wave C running | themes-a, themes-b |
+| 4. Screens | done | every route ported; screenshot-checked on a copy of real data |
+| 5. Accounts and cloud | done, not yet live-tested | owner does the first real sign-in |
+| 6. Animated themes | done | all 15 scenes ported, none dropped; ~10% CPU while animating |
 | 7. Packaging and cutover | wave D | Windows/Linux runtime checks need the owner's machines |
 
 ## Deviations from the plan
@@ -34,3 +34,7 @@ Deviations from the Electron app: `docs/native-deviations.md`.
   ui-foundation). Stores wired into the UI. Wave C started with eight agents:
   app-wiring, screens-timers, screens-stats, screens-todo-notes, screens-calendar,
   accounts, themes-a, themes-b.
+- 2026-12-08: Wave C finished and committed. Integration: modal sweep fix, dev
+  bundle id (no shibatrack:// claim), public accounts header, SF Mono fallback.
+  All suites pass (core 54, net 51, platform 22, app 6). Deviations collected in
+  docs/native-deviations.md. Next: Wave D (packaging, CI, cutover).

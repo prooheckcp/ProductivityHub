@@ -32,6 +32,17 @@
 namespace shiba::ui {
 
 namespace {
+int sceneFrameIntervalMs() {
+  static const int ms = [] {
+    const char* v = std::getenv("SHIBA_SCENE_FPS");
+    const int fps = v ? std::atoi(v) : 60;
+    return fps > 0 ? std::max(8, 1000 / fps) : 16;
+  }();
+  return ms;
+}
+}  // namespace
+
+namespace {
 
 std::map<std::string, ThemeSceneFn>& scenes() {
   static std::map<std::string, ThemeSceneFn> m;
@@ -189,7 +200,10 @@ bool drawActiveThemeScene(ImDrawList* dl, ImVec2 min, ImVec2 max) {
   g_rt.time += dt;
   dl->PopClipRect();
 
-  if (!paused && !screenshot) requestRedrawIn(16);
+  // Up to 60 fps (SHIBA_SCENE_FPS overrides). Measured on an M-series Mac in
+  // Release: ~10% CPU while a scene animates in a focused, visible window; 30 fps
+  // measured the same because presentation is vsync-paced, so 60 is kept.
+  if (!paused && !screenshot) requestRedrawIn(sceneFrameIntervalMs());
   return true;
 }
 
