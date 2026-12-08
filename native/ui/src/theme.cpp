@@ -1,5 +1,7 @@
 #include "shiba/ui/theme.hpp"
 
+#include "shiba/ui/theme_scenes.hpp"
+
 #include <algorithm>
 #include <map>
 
@@ -241,6 +243,9 @@ void drawAppBackground(ImDrawList* dl, ImVec2 min, ImVec2 max) {
   dl->AddRectFilled(min, max, t.bg);
   drawBackground(dl, min, max, t.gradient->background);
   dl->AddRectFilled(min, max, rgba(0, 0, 0, 0.08f));
+  // DecorationOverlay: fixed, full window, z-index -1, pointer-events none: over
+  // the body gradient, under everything else (the opaque sidebar included).
+  drawActiveThemeScene(dl, min, max);
 }
 
 void drawSidebarBackground(ImDrawList* dl, ImVec2 min, ImVec2 max) {
