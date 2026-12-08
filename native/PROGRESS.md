@@ -27,3 +27,6 @@ Deviations from the Electron app: `docs/native-deviations.md`.
 
 - 2026-12-08: plan committed; skeleton builds (`ShibaTrack.app`, `core_tests`,
   `net_tests`); Phase 0 idle check passed with the window open.
+- 2026-12-08: shared core helpers committed (time_util, ids, EventBus, MainQueue).
+  Wave B started with five parallel agents: core-data, core-logic, platform, net,
+  ui-foundation.

@@ -1,0 +1,218 @@
+#include "shiba/ui/widgets/modal.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+#include "shiba/ui/anim.hpp"
+#include "shiba/ui/draw.hpp"
+#include "shiba/ui/fonts.hpp"
+#include "shiba/ui/i18n.hpp"
+#include "shiba/ui/redraw.hpp"
+#include "shiba/ui/text.hpp"
+#include "shiba/ui/theme.hpp"
+#include "shiba/ui/widgets/button.hpp"
+#include "util.hpp"
+
+namespace shiba::ui {
+namespace {
+
+// Modal.css
+constexpr float kRadius = 20.0f;
+constexpr float kHeaderPadX = 18.0f, kHeaderPadY = 16.0f, kClose = 26.0f;
+constexpr float kBodyPad = 18.0f;
+constexpr float kFooterPadX = 18.0f, kFooterPadY = 14.0f;
+constexpr float kOverlayPad = 24.0f;
+constexpr float kHeaderH = kHeaderPadY * 2 + kClose + 1;  // + border-bottom
+
+struct ModalFrame {
+  ImGuiID id;
+  bool* open;
+  ImRect panel;
+  bool inFooter = false;
+  float footerStartY = 0;
+  float footerLeft = 0;
+  bool requestClose = false;
+};
+std::vector<ModalFrame> g_frames;
+
+struct Stored {
+  float bodyH = 0, footerH = 0, footerW = 0;
+  double openedAt = 0;
+};
+std::vector<std::pair<ImGuiID, Stored>> g_stored;
+
+Stored& stored(ImGuiID id) {
+  for (auto& [k, v] : g_stored)
+    if (k == id) return v;
+  g_stored.emplace_back(id, Stored{});
+  return g_stored.back().second;
+}
+
+}  // namespace
+
+bool beginModal(const std::string& title, bool* open, const ModalOptions& o) {
+  const std::string popupName = std::string("##modal_") + (o.id ? o.id : title.c_str());
+  const ImGuiID id = ImGui::GetID(popupName.c_str());
+  const bool isOpen = ImGui::IsPopupOpen(popupName.c_str());
+  if (!*open) {
+    // The caller flipped the flag: close the popup if it is still open.
+    if (isOpen && ImGui::BeginPopupModal(popupName.c_str(), nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground)) {
+      ImGui::CloseCurrentPopup();
+      ImGui::EndPopup();
+      requestRedraw();
+    }
+    return false;
+  }
+  Stored& st = stored(id);
+  if (!isOpen) {
+    ImGui::OpenPopup(popupName.c_str());
+    st.openedAt = ImGui::GetTime();
+  }
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  ImGui::SetNextWindowPos(vp->Pos);
+  ImGui::SetNextWindowSize(vp->Size);
+  // Entrance: overlay fades over 160ms, panel rises 6px and fades over 180ms.
+  const float p = std::clamp(static_cast<float>((ImGui::GetTime() - st.openedAt) * 1000.0 / 180.0), 0.0f, 1.0f);
+  if (p < 1.0f) requestRedraw();
+  const float e = ease(Ease::Spring, p);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+  ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, e);
+  const bool began = ImGui::BeginPopupModal(popupName.c_str(), nullptr,
+                                            ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                                                ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoScrollbar);
+  ImGui::PopStyleVar(2);
+  if (!began) {
+    ImGui::PopStyleVar();
+    return false;
+  }
+
+  const Tokens& t = tokens();
+  // max-width 92vw, max-height 85vh, centred in the 24px-padded overlay.
+  const float width = std::min(o.width, std::min(vp->Size.x * 0.92f, vp->Size.x - 2 * kOverlayPad));
+  const float maxH = std::min(vp->Size.y * 0.85f, vp->Size.y - 2 * kOverlayPad);
+  const float maxBody = std::max(40.0f, maxH - kHeaderH - st.footerH);
+  const float bodyH = std::min(st.bodyH, maxBody);
+  const float height = kHeaderH + bodyH + st.footerH;
+  const float rise = (1.0f - e) * 6.0f;
+  const ImVec2 min(std::round(vp->Pos.x + (vp->Size.x - width) * 0.5f), std::round(vp->Pos.y + (vp->Size.y - height) * 0.5f + rise));
+  const ImRect panel(min, ImVec2(min.x + width, min.y + height));
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  Shadow sh = t.shadowMd;
+  sh.color = withAlpha(sh.color, e);
+  drawShadow(dl, panel.Min, panel.Max, kRadius, sh);
+  dl->AddRectFilled(panel.Min, panel.Max, detail::styleAlpha(t.surface), kRadius);
+
+  // Header: title (15px / 650) + round close button, border-bottom.
+  {
+    TextStyle ts{15.0f, 650, detail::styleAlpha(t.textPrimary), 1.5f};
+    drawText(dl, ImVec2(panel.Min.x + kHeaderPadX, panel.Min.y + kHeaderPadY + (kClose - 15.0f * 1.5f) * 0.5f),
+             ellipsize(title, width - 2 * kHeaderPadX - kClose - 8, 15.0f, 650), ts);
+    const ImRect close(ImVec2(panel.Max.x - kHeaderPadX - kClose, panel.Min.y + kHeaderPadY),
+                       ImVec2(panel.Max.x - kHeaderPadX, panel.Min.y + kHeaderPadY + kClose));
+    ImGui::SetCursorScreenPos(close.Min);
+    bool hovered = false, held = false;
+    ImGui::ItemSize(close);
+    const ImGuiID closeId = ImGui::GetID("##close");
+    ImGui::ItemAdd(close, closeId);
+    const bool pressed = ImGui::ButtonBehavior(close, closeId, &hovered, &held);
+    if (hovered) {
+      dl->AddCircleFilled(close.GetCenter(), kClose * 0.5f, detail::styleAlpha(t.surfaceHover));
+      ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    }
+    const ImU32 xc = detail::styleAlpha(hovered ? t.textPrimary : t.textSecondary);
+    const ImVec2 xs = textSize("×", 18.0f, 400);
+    pushFont(18.0f);
+    dl->AddText(ImVec2(close.GetCenter().x - xs.x * 0.5f, close.GetCenter().y - xs.y * 0.5f), xc, "×");
+    popFont();
+    dl->AddLine(ImVec2(panel.Min.x, panel.Min.y + kHeaderH - 0.5f), ImVec2(panel.Max.x, panel.Min.y + kHeaderH - 0.5f),
+                detail::styleAlpha(t.border));
+    ModalFrame f{id, open, panel};
+    f.requestClose = pressed;
+    g_frames.push_back(f);
+  }
+
+  // Body: scrolls past the height cap.
+  ImGui::SetCursorScreenPos(ImVec2(panel.Min.x, panel.Min.y + kHeaderH));
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kBodyPad, kBodyPad));
+  ImGui::SetNextWindowSizeConstraints(ImVec2(width, 0), ImVec2(width, maxBody));
+  ImGui::BeginChild("##body", ImVec2(width, 0), ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
+  ImGui::PopStyleVar();
+  return true;
+}
+
+bool modalFooter() {
+  ModalFrame& f = g_frames.back();
+  ImGuiWindow* body = ImGui::GetCurrentWindow();
+  const float contentH = body->DC.CursorMaxPos.y - body->DC.CursorStartPos.y + 2 * kBodyPad;
+  ImGui::EndChild();
+  if (std::fabs(contentH - stored(f.id).bodyH) > 0.5f) requestRedraw();
+  stored(f.id).bodyH = contentH;
+  const float y = ImGui::GetItemRectMax().y;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddLine(ImVec2(f.panel.Min.x, y + 0.5f), ImVec2(f.panel.Max.x, y + 0.5f), detail::styleAlpha(tokens().border));
+  const float w = stored(f.id).footerW;
+  ImGui::SetCursorScreenPos(ImVec2(f.panel.Max.x - kFooterPadX - w, y + 1 + kFooterPadY));
+  f.inFooter = true;
+  f.footerStartY = y;
+  ImGui::BeginGroup();
+  return true;
+}
+
+void endModal() {
+  ModalFrame f = g_frames.back();
+  g_frames.pop_back();
+  Stored& st = stored(f.id);
+  if (f.inFooter) {
+    ImGui::EndGroup();
+    const ImVec2 sz = ImGui::GetItemRectSize();
+    if (std::fabs(sz.x - st.footerW) > 0.5f) requestRedraw();
+    st.footerW = sz.x;
+    st.footerH = sz.y + 2 * kFooterPadY + 1;
+  } else {
+    ImGuiWindow* body = ImGui::GetCurrentWindow();
+    const float contentH = body->DC.CursorMaxPos.y - body->DC.CursorStartPos.y + 2 * kBodyPad;
+    ImGui::EndChild();
+    if (std::fabs(contentH - st.bodyH) > 0.5f) requestRedraw();
+    st.bodyH = contentH;
+    st.footerH = 0;
+  }
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRect(f.panel.Min, f.panel.Max, detail::styleAlpha(tokens().border), kRadius, 1.0f);
+
+  // Escape (topmost modal only) and a mouse-down on the backdrop close it.
+  const bool topmost = ImGui::GetTopMostPopupModal() == ImGui::GetCurrentWindow();
+  bool close = f.requestClose;
+  if (topmost && ImGui::IsKeyPressed(ImGuiKey_Escape, false)) close = true;
+  if (topmost && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !f.panel.Contains(ImGui::GetIO().MousePos) &&
+      ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem))
+    close = true;
+  if (close) {
+    *f.open = false;
+    ImGui::CloseCurrentPopup();
+    requestRedraw();
+  }
+  ImGui::EndPopup();
+  ImGui::PopStyleVar();  // Alpha
+}
+
+ConfirmResult confirmDialog(const std::string& title, const std::string& description, bool* open,
+                            const std::string& confirmLabel, bool danger) {
+  ConfirmResult result = ConfirmResult::None;
+  if (!beginModal(title, open, ModalOptions{380.0f, nullptr})) return result;
+  text(description, TextStyle{13.5f, 400, tokens().textSecondary, 1.6f, true});
+  if (modalFooter()) {
+    if (button(tr("common.cancel") + "##confirm-cancel", ButtonOptions{ButtonVariant::Ghost})) result = ConfirmResult::Cancelled;
+    ImGui::SameLine(0, 8);
+    if (button(confirmLabel + "##confirm-ok", ButtonOptions{danger ? ButtonVariant::Danger : ButtonVariant::Primary}))
+      result = ConfirmResult::Confirmed;
+  }
+  if (result != ConfirmResult::None) *open = false;
+  const bool wasOpen = *open;
+  endModal();
+  if (wasOpen && !*open && result == ConfirmResult::None) result = ConfirmResult::Cancelled;
+  return result;
+}
+
+}  // namespace shiba::ui

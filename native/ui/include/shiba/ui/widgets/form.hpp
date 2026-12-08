@@ -1,0 +1,46 @@
+// Form controls styled per global.css (.form-field) and the feature styles the
+// app reuses: text input, select, toggle switch (AlarmRow.css), segmented
+// control (Calendar view switch), tabs (LoginScreen sliding pill) and tooltip.
+#pragma once
+
+#include <imgui.h>
+
+#include <string>
+#include <vector>
+
+namespace shiba::ui {
+
+// .form-field: a 12.5px/550 secondary-colour label above its control, gap 6px.
+// Call before the control; fields stack with ui::gap(14) (.form-fields gap).
+void formLabel(const std::string& label);
+
+struct TextInputOptions {
+  const char* placeholder = nullptr;
+  bool multiline = false;
+  float height = 0.0f;        // multiline only; 0 = 3 lines
+  bool password = false;
+  float width = 0.0f;         // 0: all available
+  float fontSize = 12.5f;     // inherits the .form-field font
+  int fontWeight = 550;
+  ImGuiInputTextFlags flags = 0;
+};
+// Returns true when the text changed. IME works through SDL text input.
+bool textInput(const char* id, std::string* value, const TextInputOptions& options = {});
+
+// A plain dropdown (IconSelect look without icons). Returns true on change.
+bool select(const char* id, int* current, const std::vector<std::string>& items, float width = 0.0f);
+
+// The 40x24 switch from AlarmRow.css. Returns true when toggled.
+bool toggle(const char* id, bool* on);
+
+// .calendar-page__views: bordered strip of small buttons, the active one filled
+// with the accent gradient. Returns true when the selection changed.
+bool segmented(const char* id, int* current, const std::vector<std::string>& items);
+
+// .login__tabs: sunken track with a sliding white pill, equal-width tabs.
+bool tabs(const char* id, int* current, const std::vector<std::string>& items, float width = 0.0f);
+
+// A small tooltip for the last item when hovered (the `title` attribute).
+void tooltip(const char* text);
+
+}  // namespace shiba::ui
