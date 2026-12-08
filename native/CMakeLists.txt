@@ -12,6 +12,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(SHIBA_BUILD_TESTS "Build unit and golden tests" ON)
+option(SHIBA_RELEASE_IDENTITY "Build with the shipping bundle id and URL scheme (packaging only)" OFF)
 option(SHIBA_BUILD_APP "Build the GUI application" ON)
 
 # Shared compiler cache across every build directory (parallel agents, CI).

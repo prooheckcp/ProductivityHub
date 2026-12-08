@@ -30,16 +30,5 @@
   <true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key>
   <true/>
-  <key>CFBundleURLTypes</key>
-  <array>
-    <dict>
-      <key>CFBundleURLName</key>
-      <string>com.shibatracker.app.auth</string>
-      <key>CFBundleURLSchemes</key>
-      <array>
-        <string>shibatrack</string>
-      </array>
-    </dict>
-  </array>
-</dict>
+${SHIBA_PLIST_URL_TYPES}</dict>
 </plist>

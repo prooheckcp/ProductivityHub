@@ -13,11 +13,5 @@
 // with the URL string as payload and this module completes the sign-in.
 #pragma once
 
-namespace shiba::ui {
-
-void initAccounts();
-void accountsOnWindowHidden();
-void accountsOnQuit();
-void shutdownAccounts();
-
-}  // namespace shiba::ui
+// The declarations live in the public header.
+#include "shiba/ui/accounts.hpp"

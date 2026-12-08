@@ -66,23 +66,10 @@
 #include "shiba/ui/ui.hpp"
 #include "shiba/ui/widgets/button.hpp"
 #include "shiba/ui/widgets/modal.hpp"
+#include "shiba/ui/accounts.hpp"
 #include "tray.hpp"
 #include "window_chrome.hpp"
 
-// The accounts module's app-facing calls (ui/src/accounts/accounts_api.hpp, not
-// yet a public header). Weak where the toolchain allows, so the app still links
-// if that module is not built in.
-#if defined(__clang__) || defined(__GNUC__)
-#define SHIBA_WEAK __attribute__((weak))
-#else
-#define SHIBA_WEAK
-#endif
-namespace shiba::ui {
-SHIBA_WEAK void initAccounts();
-SHIBA_WEAK void accountsOnWindowHidden();
-SHIBA_WEAK void accountsOnQuit();
-SHIBA_WEAK void shutdownAccounts();
-}  // namespace shiba::ui
 
 namespace core = shiba::core;
 namespace platform = shiba::platform;
@@ -375,7 +362,7 @@ int main(int argc, char** argv) {
   opts.debugPanel = env("SHIBA_DEBUG_PANEL") == "1";
   if (!ui::init(opts)) SDL_Log("UI init incomplete (assets at %s)", opts.assetsDir.c_str());
   // Screenshots leave it to the auth gate, which initialises lazily on its first frame.
-  if (!offscreen && &ui::initAccounts != nullptr) ui::initAccounts();
+  if (!offscreen) ui::initAccounts();
   ui::app().sidebarCollapsed = env("SHIBA_SIDEBAR_COLLAPSED") == "1";
   ui::overlay::init();
   checkUpgradeNote(stores.get());
@@ -529,7 +516,7 @@ int main(int argc, char** argv) {
               if (isMain) {
                 g_visible = false;
                 overlayWindow.setMainFocused(false);
-                if (&ui::accountsOnWindowHidden != nullptr) ui::accountsOnWindowHidden();
+                ui::accountsOnWindowHidden();
               }
               break;
             case SDL_EVENT_WINDOW_SHOWN:
@@ -592,7 +579,7 @@ int main(int argc, char** argv) {
 
     // before-quit: overlay first, then the trackers close their sessions.
     for (auto id : subscriptions) bus.unsubscribe(id);
-    if (&ui::accountsOnQuit != nullptr) ui::accountsOnQuit();
+    ui::accountsOnQuit();
     overlayWindow.destroy();
     engine.shutdown();
     ui::services().liveAppUsage = nullptr;
@@ -610,7 +597,7 @@ int main(int argc, char** argv) {
   // Every mode: the auth gate starts the accounts worker threads lazily on the
   // first frame (screenshots included), and a static std::thread still joinable
   // at exit ends the process in std::terminate.
-  if (&ui::shutdownAccounts != nullptr) ui::shutdownAccounts();
+  ui::shutdownAccounts();
   ui::shutdown();
   ImGui_ImplSDLRenderer3_Shutdown();
   ImGui_ImplSDL3_Shutdown();

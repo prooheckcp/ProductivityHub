@@ -15,11 +15,32 @@ foreach(f ${APP_SRCS_ALL})
   list(APPEND APP_SRCS ${f})
 endforeach()
 if(APPLE)
+  # Development bundles get their own identity and do not claim the shibatrack://
+  # scheme, so macOS keeps routing sign-in links and keychain items to the
+  # installed app. Packaging turns SHIBA_RELEASE_IDENTITY on.
+  if(SHIBA_RELEASE_IDENTITY)
+    set(SHIBA_BUNDLE_ID com.shibatracker.app)
+    set(SHIBA_PLIST_URL_TYPES "  <key>CFBundleURLTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleURLName</key>
+      <string>com.shibatracker.app.auth</string>
+      <key>CFBundleURLSchemes</key>
+      <array>
+        <string>shibatrack</string>
+      </array>
+    </dict>
+  </array>
+")
+  else()
+    set(SHIBA_BUNDLE_ID com.shibatracker.app.dev)
+    set(SHIBA_PLIST_URL_TYPES "")
+  endif()
   add_executable(ShibaTrack MACOSX_BUNDLE ${APP_SRCS})
   set_target_properties(ShibaTrack PROPERTIES
     OUTPUT_NAME "Shiba Track"
     MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/packaging/macos/Info.plist.in
-    MACOSX_BUNDLE_GUI_IDENTIFIER com.shibatracker.app
+    MACOSX_BUNDLE_GUI_IDENTIFIER ${SHIBA_BUNDLE_ID}
     MACOSX_BUNDLE_BUNDLE_NAME "Shiba Track"
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION}
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION})
