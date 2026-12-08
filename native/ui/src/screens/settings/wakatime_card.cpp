@@ -34,7 +34,6 @@ struct WakaState {
 WakaState g_wk;
 // Polling loops check this so leaving the page stops them ("paused").
 std::atomic<bool> g_mounted{false};
-std::atomic<uint64_t> g_mountGen{0};
 
 // "Dec 8, 2026" (toLocaleDateString(undefined, {year:'numeric', month:'short', day:'numeric'})).
 std::string formatDay(const std::string& date) {

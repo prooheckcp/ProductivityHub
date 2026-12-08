@@ -42,7 +42,6 @@ namespace cg = core::calgrid;
 constexpr int kAgendaDays = 30;
 // Default hour for an event created by clicking a month cell, which carries a
 // day but no time of its own.
-constexpr int kMonthClickHour = 9;
 
 const char* viewSlug(CalendarViewMode v) {
   switch (v) {

@@ -369,8 +369,10 @@ void drawLoginScreen() {
   ImGui::PopItemWidth();
   ImGui::EndGroup();
   const float contentBottom = ImGui::GetItemRectMax().y;
-  const float cardH = contentBottom + kPadBottom + 1 - cardY;
-  if (std::fabs(cardH - g_login.lastCardH) > 0.5f) {
+  // Rounded, with a 1px dead band: the card is centred on its own height, and
+  // sub-pixel rounding of that position used to make the height oscillate.
+  const float cardH = std::round(contentBottom + kPadBottom + 1 - cardY);
+  if (std::fabs(cardH - g_login.lastCardH) > 1.0f) {
     g_login.lastCardH = cardH;
     requestRedraw();
   }

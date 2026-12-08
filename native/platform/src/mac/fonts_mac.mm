@@ -73,6 +73,19 @@ std::optional<FontFace> systemFontPath(FontRole role, int cssWeight) {
     NSFont* font = fontFor(role, cssWeight);
     if (font == nil) return std::nullopt;
     CFTypeRef url = CTFontCopyAttribute((__bridge CTFontRef)font, kCTFontURLAttribute);
+    if (url == nullptr && role == FontRole::Mono) {
+      // The monospaced system font has no file URL; use its file directly
+      // (SF Mono, as the CSS ui-monospace stack resolves), then Menlo.
+      for (const char* path : {"/System/Library/Fonts/SFNSMono.ttf", "/System/Library/Fonts/Menlo.ttc"}) {
+        if (access(path, R_OK) == 0) {
+          FontFace face;
+          face.path = path;
+          face.weight = cssWeight;
+          return face;
+        }
+      }
+      return std::nullopt;
+    }
     if (url == nullptr) return std::nullopt;
     NSURL* nsurl = (__bridge_transfer NSURL*)url;
     if (!nsurl.isFileURL || nsurl.path == nil) return std::nullopt;
