@@ -31,7 +31,8 @@ endif()
 # shiba_ui is linked whole so screens that register themselves with
 # SHIBA_SCREEN(...) from their own file are not dropped by the linker.
 target_link_libraries(ShibaTrack PRIVATE "$<LINK_LIBRARY:WHOLE_ARCHIVE,shiba_ui>" shiba_net shiba_platform shiba_core)
-target_include_directories(ShibaTrack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+# UI-side glue the engine calls (alarm sound): shiba_ui sources, app-only headers.
+target_include_directories(ShibaTrack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/ui/src/engine_glue)
 if(APPLE)
   target_link_libraries(ShibaTrack PRIVATE "-framework AppKit")
   set_source_files_properties(${APP_SRCS} PROPERTIES COMPILE_OPTIONS "$<$<COMPILE_LANGUAGE:OBJCXX>:-fobjc-arc>")
@@ -56,4 +57,20 @@ else()
   if(UNIX)
     set_target_properties(ShibaTrack PROPERTIES BUILD_RPATH "$ORIGIN" INSTALL_RPATH "$ORIGIN")
   endif()
+endif()
+
+# ---- app_tests: the engine (trackers, watchers, heartbeat wiring) without the UI ----
+# engine.cpp plus the alarm-sound glue, linked against core/platform/net only, so
+# the tests run headless and do not need shiba_ui.
+file(GLOB APP_TEST_SRCS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/*.cpp)
+if(APP_TEST_SRCS)
+  add_executable(app_tests ${CMAKE_SOURCE_DIR}/tests/main.cpp ${APP_TEST_SRCS}
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/engine.cpp ${CMAKE_SOURCE_DIR}/ui/src/engine_glue/alarm_sound.cpp)
+  target_include_directories(app_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/ui/src/engine_glue)
+  target_link_libraries(app_tests PRIVATE shiba_net shiba_platform shiba_core SDL3::SDL3-static
+    shiba::doctest shiba::httplib)
+  if(APPLE)
+    target_link_libraries(app_tests PRIVATE "-framework AppKit")
+  endif()
+  add_test(NAME app_tests COMMAND app_tests)
 endif()
