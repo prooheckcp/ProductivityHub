@@ -6,3 +6,4 @@
 struct SDL_Window;
 
 void applyWindowChrome(SDL_Window* window);
+void logWindowChrome(SDL_Window* window);  // SHIBA_SCALE_DEBUG: traffic-light frames

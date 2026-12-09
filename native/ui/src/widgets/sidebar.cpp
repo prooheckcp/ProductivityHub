@@ -8,6 +8,7 @@
 #include <string>
 
 #include "shiba/ui/anim.hpp"
+#include "shiba/ui/app_layout.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/fonts.hpp"
@@ -25,9 +26,9 @@
 namespace shiba::ui {
 namespace {
 
-// Sidebar.css, measured inside the floating panel (the panel starts 10px down,
-// so the brand row stays clear of the macOS traffic lights).
-constexpr float kPadX = 12.0f, kPadTop = 26.0f, kPadBottom = 10.0f;
+// Sidebar.css, measured inside the floating panel (the panel starts 10px down;
+// the macOS traffic lights sit at y 18-34, the brand row starts 14px below).
+constexpr float kPadX = 12.0f, kPadTop = 34.0f, kPadBottom = 10.0f;
 constexpr float kLinkPadX = 10.0f, kLinkPadY = 8.0f, kLinkIcon = 18.0f, kLinkGap = 10.0f, kLinkFont = 13.5f;
 constexpr float kSubIndent = 34.0f, kSubPadX = 10.0f, kSubPadY = 6.0f, kSubIcon = 14.0f, kSubGap = 8.0f, kSubFont = 12.5f;
 constexpr float kLinkH = kLinkPadY * 2 + kLinkFont * 1.5f;  // 36.25
@@ -249,11 +250,13 @@ void sidebar(float height) {
     // The brand links home.
     ImGui::SetCursorScreenPos(row);
     if (ImGui::InvisibleButton("##brand", ImVec2(26 + 10 + 90, rowH))) navigate("/");
+    markNoDrag();
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX + innerW - 6.0f - 28.0f, row.y));
     ImGui::PushID("##collapse");
     const ImGuiID cid = ImGui::GetID("btn");
     const bool clicked = ImGui::InvisibleButton("btn", ImVec2(28, 28));
+    markNoDrag();
     const bool hov = ImGui::IsItemHovered();
     ImGui::PopID();
     const float ht = tween(cid, hov ? 1.0f : 0.0f, 120, Ease::Ease);
@@ -283,6 +286,7 @@ void sidebar(float height) {
   ImGui::BeginChild("##nav", ImVec2(innerW, std::max(0.0f, listBottom - listTop)), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
   navList(navItems());
   ImGui::EndChild();
+  markNoDrag();
   ImGui::PopStyleColor(3);
   ImGui::PopStyleVar();
 
@@ -293,6 +297,7 @@ void sidebar(float height) {
                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
   navList(secondaryNavItems());
   ImGui::EndChild();
+  markNoDrag();
 
   // ---- UserChip ----
   ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX, O.y + panelH - kPadBottom - chipH));
@@ -304,6 +309,7 @@ void sidebar(float height) {
   userChip();
   win->ContentRegionRect.Max.x = savedMax;
   ImGui::EndGroup();
+  markNoDrag();
   ImGui::PopItemWidth();
   ImGui::End();
 }

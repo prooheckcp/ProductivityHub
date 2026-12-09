@@ -396,6 +396,7 @@ void renderFrame(SDL_Renderer* renderer, bool fixedStep) {
   ImGui_ImplSDL3_NewFrame();
   if (static const bool scaleDebug = env("SHIBA_SCALE_DEBUG") == "1"; scaleDebug) {
     SDL_Window* w = SDL_GetRenderWindow(renderer);
+    if (static int chromeLogs = 0; chromeLogs++ < 3) logWindowChrome(w);
     int lw = 0, lh = 0, pw = 0, ph = 0, ow = 0, oh = 0;
     SDL_GetWindowSize(w, &lw, &lh);
     SDL_GetWindowSizeInPixels(w, &pw, &ph);

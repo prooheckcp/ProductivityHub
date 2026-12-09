@@ -2,6 +2,8 @@
 
 #include <imgui_internal.h>
 
+#include <cstring>
+
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/draw.hpp"
@@ -20,7 +22,8 @@ namespace shiba::ui {
 namespace {
 
 ImRect g_dragRect;
-bool g_anyItemHovered = false;
+bool g_anyPopupOpen = false;
+ImVector<ImRect> g_noDrag;
 
 constexpr ImGuiWindowFlags kFixed = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                                     ImGuiWindowFlags_NoBackground;
@@ -37,6 +40,7 @@ void drawAppLayout() {
   // The sidebar floats inset 10px; the content column starts after it.
   const float left = showSidebar ? kSidebarColumn : 0.0f;
   g_dragRect = showSidebar ? ImRect(0, 0, kSidebarColumn, size.y) : ImRect();
+  g_noDrag.resize(0);
   if (showSidebar) sidebar(size.y);
 
   if (!ctx.wallpaperOnly) {
@@ -62,11 +66,11 @@ void drawAppLayout() {
 
   // Floating pill to re-open the sidebar; clears the macOS traffic lights.
   if (ctx.sidebarCollapsed && !ctx.wallpaperOnly) {
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 82.0f - 24.0f, vp->Pos.y + 14.0f - 24.0f));
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 88.0f - 24.0f, vp->Pos.y + 10.0f - 24.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 24));  // room for the glass shadow
     ImGui::Begin("##sidebar-show", nullptr, kFixed | ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::PopStyleVar();
-    ImGui::SetCursorScreenPos(ImVec2(vp->Pos.x + 82.0f, vp->Pos.y + 14.0f));
+    ImGui::SetCursorScreenPos(ImVec2(vp->Pos.x + 88.0f, vp->Pos.y + 10.0f));
     IconButtonOptions o;
     o.size = 32.0f;
     o.width = 36.0f;
@@ -114,9 +118,26 @@ void drawAppLayout() {
 
   if (!ctx.wallpaperOnly) drawFloatingWidgets();
   drawToasts();
-  g_anyItemHovered = ImGui::IsAnyItemHovered() || ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
+  g_anyPopupOpen = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId);
 }
 
-bool isWindowDragPoint(float x, float y) { return g_dragRect.Contains(ImVec2(x, y)) && !g_anyItemHovered; }
+void markNoDrag() { g_noDrag.push_back(ImGui::GetCurrentContext()->LastItemData.Rect); }
+
+bool isWindowDragPoint(float x, float y) {
+  const ImVec2 p(x, y);
+  ImGuiContext* g = ImGui::GetCurrentContext();
+  if (g == nullptr || g_anyPopupOpen || !g_dragRect.Contains(p)) return false;
+  for (const ImRect& r : g_noDrag)
+    if (r.Contains(p)) return false;
+  // Only the sidebar panel itself drags: not a floating widget, toast or modal
+  // drawn over it. The topmost root window under the point, as of last frame.
+  for (int i = g->Windows.Size - 1; i >= 0; --i) {
+    const ImGuiWindow* w = g->Windows[i];
+    if (!w->WasActive || w->Hidden || (w->Flags & (ImGuiWindowFlags_ChildWindow | ImGuiWindowFlags_NoMouseInputs)) != 0) continue;
+    if (!w->OuterRectClipped.Contains(p)) continue;
+    return std::strcmp(w->Name, "##sidebar") == 0;
+  }
+  return false;
+}
 
 }  // namespace shiba::ui

@@ -11,4 +11,10 @@ void drawAppLayout();
 // (-webkit-app-region: drag) as of the last frame: the sidebar, away from controls.
 bool isWindowDragPoint(float x, float y);
 
+// Marks the last submitted item as -webkit-app-region: no-drag. The hit-test
+// can't rely on hover: SDL drops mouse motion inside a drag region, so a control
+// there would never become hovered.
+void markNoDrag();
+
+
 }  // namespace shiba::ui
