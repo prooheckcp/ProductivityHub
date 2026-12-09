@@ -5,6 +5,7 @@
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/fonts.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/format.hpp"
 #include "shiba/ui/i18n.hpp"
 #include "shiba/ui/icons.hpp"
@@ -21,4 +22,5 @@
 #include "shiba/ui/widgets/modal.hpp"
 #include "shiba/ui/widgets/page_header.hpp"
 #include "shiba/ui/widgets/progress_bar.hpp"
+#include "shiba/ui/widgets/recipes.hpp"
 #include "shiba/ui/widgets/toasts.hpp"

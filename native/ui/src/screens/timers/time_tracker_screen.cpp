@@ -95,7 +95,7 @@ void drawTimeTracker(const Route& route) {
   int nextTick = INT_MAX;
   if (!st.timers.empty()) {
     // .timer-grid: repeat(auto-fill, minmax(240px, 1fr)), gap 14px; rows stretch to the tallest card.
-    constexpr float kGap = 14.0f;
+    constexpr float kGap = space::x4;  // between cards
     const float avail = ImGui::GetContentRegionAvail().x;
     const int cols = gridColumns(avail, 240.0f, kGap);
     const float colW = std::floor((avail - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols));

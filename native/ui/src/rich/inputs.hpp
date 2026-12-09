@@ -21,12 +21,12 @@ struct InputStyle {
   float lineHeight = 1.5f;
   ImVec2 padding = ImVec2(10.0f, 7.0f);
   float width = 0.0f;       // 0: all available
-  float rounding = 8.0f;    // --radius-sm
+  float rounding = 10.0f;   // --radius-md (controls)
   bool border = true;       // 1px --border, --accent while focused
   ImU32 borderColor = 0;    // 0: --border (fixed colour when set, e.g. --accent)
   bool focusOutline = true; // outline: 2px accent 40%
   bool transparent = false; // background: transparent
-  ImU32 background = 0;     // 0: --surface
+  ImU32 background = 0;     // 0: --input-bg (sunken glass)
   ImU32 textColor = 0;      // 0: --text-primary
   const char* placeholder = nullptr;
   bool multiline = false;

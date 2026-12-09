@@ -23,5 +23,9 @@ const AchievementProgress& progress();
 
 // A 14/16px green check badge with an optional ring (Home / Achievements cards).
 void drawCheckBadge(ImDrawList* dl, ImVec2 center, float size, float checkSize, float ring);
+// The opaque "card" colour for cut-out rings around small badges.
+ImU32 ringColor();
+// Icon colour on a status fill (white, or ink on light fills).
+ImU32 onFill(ImU32 fill);
 
 }  // namespace shiba::ui::achievements

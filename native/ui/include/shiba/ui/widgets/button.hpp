@@ -10,7 +10,9 @@
 
 namespace shiba::ui {
 
-enum class ButtonVariant { Primary, Secondary, Ghost, Danger };  // default 'secondary'
+// DangerGhost: a ghost button with a danger label and a dangerSoft hover pill
+// (destructive actions in forms: "Delete").
+enum class ButtonVariant { Primary, Secondary, Ghost, Danger, DangerGhost };  // default 'secondary'
 
 struct ButtonOptions {
   ButtonVariant variant = ButtonVariant::Secondary;
@@ -39,5 +41,24 @@ struct IconButtonOptions {
   const char* tooltip = nullptr;
 };
 bool iconButton(const char* id, IconId icon, const IconButtonOptions& options = {});
+
+// Round icon buttons (play/pause, restart, clock actions):
+//   Primary:   the accent sheen fill with a soft accent glow; hover brightens, press darkens.
+//   Secondary: the secondary-button look (controlBg, inner highlight, input border).
+enum class RoundButtonVariant { Primary, Secondary };
+struct RoundIconButtonOptions {
+  RoundButtonVariant variant = RoundButtonVariant::Secondary;
+  float size = 36.0f;        // diameter
+  float iconSize = 16.0f;
+  ImU32 iconColor = 0;       // 0: accentContrast (primary) / textPrimary (secondary)
+  bool disabled = false;     // 45% and not clickable
+  const char* tooltip = nullptr;
+};
+// Lays the button out at the cursor. Returns true when clicked.
+bool roundIconButton(const char* id, IconId icon, const RoundIconButtonOptions& options = {});
+// Draw-only version for a box you hit-test yourself (absolute layouts). `id`
+// keys the hover/press tweens; `alpha` multiplies everything (fades, disabled).
+void drawRoundButton(ImDrawList* dl, ImVec2 min, ImVec2 max, ImGuiID id, bool hovered, bool held, RoundButtonVariant variant,
+                     float alpha = 1.0f);
 
 }  // namespace shiba::ui

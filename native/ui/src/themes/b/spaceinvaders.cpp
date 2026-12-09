@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "canvas.hpp"
+#include "themes/common/scene_kit.hpp"
 #include "scene_util.hpp"
 #include "shiba/ui/draw.hpp"
 
@@ -310,12 +311,25 @@ struct SpaceInvaders {
 
   void draw(double now) {
     const float tm = static_cast<float>(now);
-    // starfield
+    ImDrawList* dl = ctx.drawList();
+    const ImVec2 o = ctx.matrix().apply(0, 0);
+    // starfield (reskin): drifting down at a speed set by size, so the big near
+    // stars slide past the small far ones (parallax); sprite dots, the
+    // brightest with a halo.
     for (const StarDot& s : stars) {
-      ctx.globalAlpha = 0.3f + 0.5f * std::fabs(std::sin(tm / 900 + s.x));
-      ctx.fillCircle(s.x, s.y, s.r, rgbaf(255, 255, 255, 0.5f));
+      const float tw = 0.3f + 0.5f * std::fabs(std::sin(tm / 900 + s.x));
+      const float speed = 0.004f + s.r * 0.006f;  // px per ms
+      float y = std::fmod(s.y + tm * speed, height);
+      const ImVec2 p(o.x + s.x, o.y + y);
+      if (s.r > 1.35f) scene::glow(dl, p, s.r * 7, rgbaf(200, 210, 255, 0.18f * tw));
+      scene::dot(dl, p, s.r, rgbaf(255, 255, 255, 0.5f * tw));
     }
-    ctx.globalAlpha = 1;
+    // neon underglow for the fleet
+    for (const Alien& a : aliens) {
+      if (!a.alive) continue;
+      const float warp = a.warpAt > 0 ? static_cast<float>(std::min(1.0, (now - a.warpAt) / WARP_MS)) : 1.0f;
+      scene::glow(dl, ImVec2(o.x + alienX(a) + ALIEN / 2, o.y + alienY(a) + ALIEN / 2), ALIEN * 1.4f, rgbaf(155, 79, 216, 0.22f * warp));
+    }
 
     // aliens — one sprite throughout, animated by squash and warp-in scale
     const float squash = stepPhase == 0 ? 1.0f : 0.88f;
@@ -333,13 +347,18 @@ struct SpaceInvaders {
     }
 
     // bullets
-    for (const Bullet& b : bullets) ctx.fillRect(b.x - 1.5f, b.y, 3, 12, hex("#8affc1"));
+    for (const Bullet& b : bullets) {
+      scene::glowEllipse(dl, ImVec2(o.x + b.x, o.y + b.y + 8), 6, 18, rgbaf(138, 255, 193, 0.45f));
+      ctx.fillRect(b.x - 1.5f, b.y, 3, 12, hex("#c8ffe2"));
+    }
 
     // explosions, with the points earned floating up out of them
     for (const Boom& boom : booms) {
       const float age = static_cast<float>((now - boom.t) / 620);
       if (age > 1 || age < 0) continue;
       ctx.globalAlpha = 1 - age;
+      // a flash of light that blooms and fades with the burst
+      scene::glow(dl, ImVec2(o.x + boom.x, o.y + boom.y), ALIEN * (2.2f + age * 1.5f), rgbaf(255, 150, 60, 0.5f * (1 - age) * (1 - age)));
       drawBurst(boom.x, boom.y, ALIEN * (1 + std::min(age, 0.4f)) * 0.45f);
       // Cannon hits reuse this list with points 0 — no score popup for those.
       if (boom.points > 0)
@@ -350,6 +369,7 @@ struct SpaceInvaders {
     // incoming bombs — a zig-zagging bolt, distinct from the cannon's tracer
     for (const Bomb& b : bombs) {
       const float bx = b.x + std::sin(b.wobble) * 2.5f;
+      scene::glow(dl, ImVec2(o.x + bx, o.y + b.y - 6), 16, rgbaf(255, 107, 139, 0.35f));
       ctx.beginPath();
       ctx.moveTo(bx, b.y);
       ctx.lineTo(bx + std::cos(b.wobble) * 3, b.y - 6);
@@ -361,6 +381,7 @@ struct SpaceInvaders {
     const float cx = cannonX(), cy = cannonY();
     const bool invulnerable = hitAt > 0 && now - hitAt < HIT_GRACE_MS;
     ctx.globalAlpha = invulnerable && static_cast<long long>(now / 110) % 2 == 0 ? 0.35f : 1.0f;
+    scene::glowEllipse(dl, ImVec2(o.x + cx, o.y + cy + 2), 46, 22, rgbaf(94, 234, 212, 0.25f * ctx.globalAlpha));
     ctx.beginPath();
     ctx.moveTo(cx, cy - 14);
     ctx.lineTo(cx - 16, cy + 8);

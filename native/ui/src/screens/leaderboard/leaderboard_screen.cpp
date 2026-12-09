@@ -437,13 +437,22 @@ void myRankCard(const CategoryMeta&) {
   const Tokens& t = tokens();
   beginCard("lb-myrank");
   const float innerW = ImGui::GetContentRegionAvail().x;
-  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const ImVec2 p(std::round(ImGui::GetCursorScreenPos().x), std::round(ImGui::GetCursorScreenPos().y));
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  const TextStyle label{14.0f, 700, t.textPrimary, 1.5f};
-  const TextStyle scope{12.5f, 400, t.textTertiary, 1.5f};
-  const TextStyle rankSt{28.0f, 800, t.accent, 1.5f};
-  const TextStyle timeSt{14.0f, 400, t.textSecondary, 1.5f};
-  const TextStyle noneSt{14.0f, 400, t.textTertiary, 1.5f};
+  TextStyle label = t.type.heading;
+  label.lineHeight = 1.5f;
+  TextStyle scope = t.type.caption;
+  scope.lineHeight = 1.5f;
+  TextStyle rankSt = t.type.title;
+  rankSt.color = t.accentText;
+  rankSt.tabular = true;
+  rankSt.lineHeight = 1.5f;
+  TextStyle timeSt = t.type.statSmall;
+  timeSt.color = t.textSecondary;
+  timeSt.weight = 500;
+  timeSt.lineHeight = 1.5f;
+  TextStyle noneSt = t.type.body;
+  noneSt.color = t.textTertiary;
   const float leftH = lineBox(label) + 3 + lineBox(scope);
   const float valueH = g_lb.myRank ? lineBox(rankSt) : lineBox(noneSt);
   const float h = std::max({leftH, valueH, g_lb.item.empty() ? 0.0f : 40.0f});
@@ -454,26 +463,29 @@ void myRankCard(const CategoryMeta&) {
   if (g_lb.myRank) {
     rankText = "#" + std::to_string(g_lb.myRank->rank);
     timeText = formatDuration(static_cast<double>(g_lb.myRank->ms));
-    valueW = textSize(rankText, 28.0f, 800).x + 12 + textSize(timeText, 14.0f, 400).x;
+    valueW = textSize(rankText, rankSt).x + 12 + textSize(timeText, timeSt).x;
   } else {
-    valueW = textSize("Not ranked yet", 14.0f, 400).x;
+    valueW = textSize("Not ranked yet", noneSt).x;
   }
-  const float vx = p.x + innerW - valueW;
+  const float vx = std::round(p.x + innerW - valueW);
   if (g_lb.myRank) {
-    const float ry = p.y + (h - lineBox(rankSt)) * 0.5f;
+    const float ry = std::round(p.y + (h - lineBox(rankSt)) * 0.5f);
     drawText(dl, ImVec2(vx, ry), rankText, rankSt);
     // align-items: baseline (both 1.5 line boxes: baselines differ by the size gap).
-    const float baseRank = ry + lineBox(rankSt) * 0.5f + 28.0f * 0.35f;
-    const float ty = baseRank - (lineBox(timeSt) * 0.5f + 14.0f * 0.35f);
-    drawText(dl, ImVec2(vx + textSize(rankText, 28.0f, 800).x + 12, ty), timeText, timeSt);
+    const float baseRank = ry + lineBox(rankSt) * 0.5f + rankSt.size * 0.35f;
+    const float ty = std::round(baseRank - (lineBox(timeSt) * 0.5f + timeSt.size * 0.35f));
+    drawText(dl, ImVec2(std::round(vx + textSize(rankText, rankSt).x + 12), ty), timeText, timeSt);
   } else {
-    drawText(dl, ImVec2(vx, p.y + (h - lineBox(noneSt)) * 0.5f), "Not ranked yet", noneSt);
+    drawText(dl, ImVec2(vx, std::round(p.y + (h - lineBox(noneSt)) * 0.5f)), "Not ranked yet", noneSt);
   }
 
   float x = p.x;
   if (!g_lb.item.empty()) {
     if (auto icon = itemIcon(g_lb.item)) {
-      drawImage(dl, *icon, ImVec2(x, p.y + (h - 40) * 0.5f), ImVec2(x + 40, p.y + (h - 40) * 0.5f + 40), ImageFit::Contain);
+      // The item's icon on a soft accent tile.
+      const float iy = std::round(p.y + (h - 40) * 0.5f);
+      dl->AddRectFilled(ImVec2(x, iy), ImVec2(x + 40, iy + 40), t.accentSoft, t.radiusMd);
+      drawImage(dl, *icon, ImVec2(x + 6, iy + 6), ImVec2(x + 34, iy + 34), ImageFit::Contain);
       x += 40 + 14 + 16;  // margin-right 14 + the flex gap
     }
   }
@@ -484,19 +496,19 @@ void myRankCard(const CategoryMeta&) {
   std::string periodLabel;
   for (const auto& pd : kPeriods)
     if (pd.key == g_lb.period) periodLabel = pd.label;
-  const float ly = p.y + (h - leftH) * 0.5f;
-  drawText(dl, ImVec2(x, ly), ellipsize("Your " + countryLabel + " rank", leftW, 14.0f, 700), label);
-  drawText(dl, ImVec2(x, ly + lineBox(label) + 3), ellipsize(scopeLabel + " · " + periodLabel, leftW, 12.5f, 400), scope);
+  const float ly = std::round(p.y + (h - leftH) * 0.5f);
+  drawText(dl, ImVec2(x, ly), ellipsize("Your " + countryLabel + " rank", leftW, label), label);
+  drawText(dl, ImVec2(x, ly + lineBox(label) + 3), ellipsize(scopeLabel + " · " + periodLabel, leftW, scope), scope);
   ImGui::Dummy(ImVec2(innerW, h));
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 void filtersCard(const CategoryMeta& meta) {
   const Tokens& t = tokens();
   beginCard("lb-filters");
   const float innerW = ImGui::GetContentRegionAvail().x;
-  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const ImVec2 p(std::round(ImGui::GetCursorScreenPos().x), std::round(ImGui::GetCursorScreenPos().y));
   ImDrawList* dl = ImGui::GetWindowDrawList();
 
   const std::vector<std::string> sorted = sortedItems();
@@ -507,34 +519,41 @@ void filtersCard(const CategoryMeta& meta) {
   for (const auto& c : g_lb.countries) countryOptions.push_back({c, core::countryName(c), nullptr, ""});
 
   // .lb-filter: min-width 160, the trigger's intrinsic width otherwise.
-  auto triggerWidth = [](const std::string& label, bool hasIcon) {
-    return 1 + 12 + (hasIcon ? 20 + 8 : 0) + textSize(label, 14.0f, 400).x + 8 + 14 + 12 + 1;
+  auto triggerWidth = [&](const std::string& label, bool hasIcon) {
+    return 1 + 12 + (hasIcon ? 20 + 8 : 0) + textSize(label, t.type.body).x + 8 + 14 + 12 + 1;
   };
   const char* itemPlaceholder = g_lb.items.empty() ? "No data yet" : "Select…";
   const std::string itemLabel = g_lb.item.empty() ? itemPlaceholder : g_lb.item;
-  const float itemW = std::max(160.0f, triggerWidth(itemLabel, !g_lb.item.empty() && itemIcon(g_lb.item) != nullptr));
+  const float itemW = std::round(std::max(160.0f, triggerWidth(itemLabel, !g_lb.item.empty() && itemIcon(g_lb.item) != nullptr)));
   const std::string countryLabel = g_lb.country.empty() ? "All countries" : core::countryName(g_lb.country);
-  const float countryW = std::max(160.0f, triggerWidth(countryLabel, false));
+  const float countryW = std::round(std::max(160.0f, triggerWidth(countryLabel, false)));
 
-  const TextStyle lab{12.0f, 600, t.textSecondary, 1.5f};
-  const float triggerH = 14.0f * 1.5f + 18 + 2;
+  // formLabel()'s look, drawn in place.
+  const TextStyle lab{12.5f, 550, t.textSecondary, 1.45f};
+  const float triggerH = t.controlH;
   const float filterH = lineBox(lab) + 6 + triggerH;
-  const float periodBtnH = 13.0f * 1.5f + 16;
-  const float periodsH = periodBtnH + 8;
-  float periodsW = 8 + 4 * 2;
-  for (const auto& pd : kPeriods) periodsW += textSize(pd.label, 13.0f, 600).x + 28;
-  const float rightW = periodsW + 14 + 38;
+  // The periods: the kit's segmented control (width measured as it lays out).
+  std::vector<std::string> periodLabels;
+  float periodsW = 2 * 3.0f;
+  for (size_t i = 0; i < std::size(kPeriods); ++i) {
+    periodLabels.emplace_back(kPeriods[i].label);
+    periodsW += textSize(kPeriods[i].label, 12.5f, 600).x + 24.0f + (i ? 2.0f : 0.0f);
+  }
+  periodsW = std::ceil(periodsW);
+  const float periodsH = t.controlHSm + 6.0f;
+  const float refreshS = t.controlH;
+  const float rightW = periodsW + 14 + refreshS;
 
   // Row 1: the two filters; the periods + refresh go right (margin-left: auto),
   // wrapping to their own row when they no longer fit.
   const bool wrap = itemW + 14 + countryW + 14 + rightW > innerW;
-  const float rowH = wrap ? filterH : std::max(filterH, periodsH);
+  const float rowH = wrap ? filterH : std::max(filterH, triggerH);
 
   auto filter = [&](float x, float w, const char* id, const char* label, std::string* value,
                     const std::vector<IconOption>& opts, bool disabled, const char* placeholder) {
     const float y = p.y + rowH - filterH;
     drawText(dl, ImVec2(x, y), label, lab);
-    ImGui::SetCursorScreenPos(ImVec2(x, y + lineBox(lab) + 6));
+    ImGui::SetCursorScreenPos(ImVec2(x, std::round(y + lineBox(lab) + 6)));
     ImGui::PushItemWidth(w);
     // iconSelect takes all available width: bound it with a group-sized region.
     ImGuiWindow* win = ImGui::GetCurrentWindow();
@@ -550,51 +569,42 @@ void filtersCard(const CategoryMeta& meta) {
   filter(p.x, itemW, "##lb-item", meta.itemLabel, &g_lb.item, itemOptions, g_lb.items.empty(), itemPlaceholder);
   filter(p.x + itemW + 14, countryW, "##lb-country", "Country", &g_lb.country, countryOptions, false, nullptr);
 
-  // .lb-periods
-  const float py = wrap ? p.y + rowH + 14 : p.y + rowH - periodsH;
-  const float px = p.x + innerW - rightW;
-  const ImVec2 pmin(px, py), pmax(px + periodsW, py + periodsH);
-  dl->AddRectFilled(pmin, pmax, t.surfaceSunken, 10.0f);
-  float bx = px + 4;
-  for (const auto& pd : kPeriods) {
-    const float bw = textSize(pd.label, 13.0f, 600).x + 28;
-    ImGui::SetCursorScreenPos(ImVec2(bx, py + 4));
-    ImGui::PushID(static_cast<int>(pd.key));
-    const accounts::BoxState s = accounts::boxButton("##period", ImVec2(bw, periodBtnH));
-    ImGui::PopID();
-    if (s.hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    const bool active = g_lb.period == pd.key;
-    const ImVec2 bmin(bx, py + 4), bmax(bx + bw, py + 4 + periodBtnH);
-    if (active) {
-      drawShadow(dl, bmin, bmax, 7.0f, t.shadowSm);
-      dl->AddRectFilled(bmin, bmax, t.surface, 7.0f);
-    }
-    drawText(dl, ImVec2(bx + 14, py + 4 + 8), pd.label,
-             TextStyle{13.0f, 600, active ? t.textPrimary : t.textSecondary, 1.5f});
-    if (s.clicked) g_lb.period = pd.key;
-    bx += bw + 4;
+  // .lb-periods: centred on the controls' row (bottom-aligned with the selects).
+  const float ctrlY = wrap ? p.y + rowH + 14 : p.y + rowH - triggerH;
+  const float px = std::round(p.x + innerW - rightW);
+  {
+    int current = 0;
+    for (size_t i = 0; i < std::size(kPeriods); ++i)
+      if (kPeriods[i].key == g_lb.period) current = static_cast<int>(i);
+    ImGui::SetCursorScreenPos(ImVec2(px, std::round(ctrlY + (triggerH - periodsH) * 0.5f)));
+    if (segmented("##lb-periods", &current, periodLabels)) g_lb.period = kPeriods[current].key;
   }
 
-  // .lb-refresh (the "↻" glyph is drawn with the Restart icon).
+  // .lb-refresh (the "↻" glyph is drawn with the Restart icon): a secondary
+  // icon button, 34px.
   {
-    const ImVec2 rmin(px + periodsW + 14, (wrap ? py + periodsH : p.y + rowH) - 38);
+    const ImVec2 rmin(px + periodsW + 14, ctrlY);
     ImGui::SetCursorScreenPos(rmin);
-    const accounts::BoxState s = accounts::boxButton("##lb-refresh", ImVec2(38, 38));
-    if (s.hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    const float hv = tween(ImGui::GetID("##lb-refresh-hover"), s.hovered ? 1.0f : 0.0f, 150, Ease::Ease);
-    const ImVec2 rmax(rmin.x + 38, rmin.y + 38);
-    dl->AddRectFilled(rmin, rmax, detail::lerpColor(t.surfaceSunken, t.surfaceHover, hv), 10.0f);
-    dl->AddRect(rmin, rmax, t.border, 10.0f, 1.0f);
-    drawIcon(dl, IconId::Restart, ImVec2(rmin.x + 10, rmin.y + 10), 18.0f,
-             detail::lerpColor(t.textSecondary, t.textPrimary, hv));
+    const accounts::BoxState s = accounts::boxButton("##lb-refresh", ImVec2(refreshS, refreshS));
+    const ImGuiID rid = ImGui::GetID("##lb-refresh-hover");
+    const detail::Interaction in = detail::interaction(rid, s.hovered, s.held);
+    const ImVec2 rmax(rmin.x + refreshS, rmin.y + refreshS);
+    drawShadow(dl, rmin, rmax, t.radiusMd, t.glassShadowNear);
+    dl->AddRectFilled(rmin, rmax, detail::lerpColor(t.controlBg, t.controlBgHover, in.hover), t.radiusMd);
+    if (in.press > 0) dl->AddRectFilled(rmin, rmax, withAlpha(t.fillPressed, in.press), t.radiusMd);
+    drawInnerHighlight(dl, rmin, rmax, t.radiusMd, t.glassHighlight);
+    dl->AddRect(rmin, rmax, detail::lerpColor(t.inputBorder, t.inputBorderHover, in.hover), t.radiusMd, 1.0f);
+    const float is = 16.0f;
+    drawIcon(dl, IconId::Restart, ImVec2(rmin.x + (refreshS - is) * 0.5f, rmin.y + (refreshS - is) * 0.5f), is,
+             detail::lerpColor(t.textSecondary, t.textPrimary, in.hover));
     if (s.hovered) tooltip("Refresh");
     if (s.clicked) ++g_lb.refreshTick;
   }
 
   ImGui::SetCursorScreenPos(p);
-  ImGui::Dummy(ImVec2(innerW, wrap ? rowH + 14 + periodsH : rowH));
+  ImGui::Dummy(ImVec2(innerW, wrap ? rowH + 14 + triggerH : rowH));
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 void medal(ImDrawList* dl, ImVec2 c, int rank) {
@@ -619,26 +629,32 @@ void entryRow(const LeaderboardEntry& e, const std::string& myId) {
   const Tokens& t = tokens();
   const float w = ImGui::GetContentRegionAvail().x;
   const float h = 34 + 20 + 2;
-  const ImVec2 p = ImGui::GetCursorScreenPos();
+  const ImVec2 p(std::round(ImGui::GetCursorScreenPos().x), std::round(ImGui::GetCursorScreenPos().y));
   ImGui::Dummy(ImVec2(w, h));
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 min = p, max(p.x + w, p.y + h);
   const bool isMe = !myId.empty() && e.userId == myId;
   const std::string name = e.username && !e.username->empty() ? *e.username : "Anonymous";
+  const float r = t.radiusMd;
 
-  // Background + border (.lb-row, podium accents, --me).
-  ImU32 border = 0;
+  // Background + outline (.lb-row, podium accents, --me): fills, not glass (the
+  // rows sit inside the list card's glass).
+  ImU32 border = t.hairline;
   if (e.rank >= 1 && e.rank <= 3) {
-    static const ImU32 a[] = {rgba(255, 215, 0, 0.22f), rgba(176, 176, 186, 0.24f), rgba(205, 127, 50, 0.22f)};
-    static const ImU32 b[] = {rgba(255, 215, 0, 0.05f), rgba(176, 176, 186, 0.05f), rgba(205, 127, 50, 0.05f)};
-    static const ImU32 bd[] = {rgba(212, 175, 55, 0.55f), rgba(160, 160, 170, 0.55f), rgba(180, 110, 45, 0.5f)};
-    accounts::fillGradient(dl, min, max, 12.0f, 100.0f, a[e.rank - 1], b[e.rank - 1]);
+    // Podium: a soft metal wash from the left (gold, silver, bronze).
+    static const ImU32 a[] = {rgba(255, 196, 0, 0.20f), rgba(150, 160, 178, 0.22f), rgba(205, 127, 50, 0.20f)};
+    static const ImU32 bd[] = {rgba(212, 160, 23, 0.45f), rgba(140, 148, 162, 0.45f), rgba(180, 110, 45, 0.42f)};
+    dl->AddRectFilled(min, max, t.fillSubtle, r);
+    accounts::fillGradient(dl, min, max, r, 100.0f, a[e.rank - 1], setAlpha(a[e.rank - 1], 0.0f));
     border = bd[e.rank - 1];
   } else {
-    dl->AddRectFilled(min, max, t.surfaceSunken, 12.0f);
+    dl->AddRectFilled(min, max, t.fillSubtle, r);
   }
-  if (isMe) border = t.accent;
-  if (border) dl->AddRect(min, max, border, 12.0f, 1.0f);
+  if (isMe) {
+    dl->AddRectFilled(min, max, t.accentSoft, r);
+    border = setAlpha(t.accentText, 0.55f);
+  }
+  dl->AddRect(min, max, border, r, 1.0f);
 
   const float cy = p.y + h * 0.5f;
   float x = p.x + 1 + 14;
@@ -646,68 +662,81 @@ void entryRow(const LeaderboardEntry& e, const std::string& myId) {
   if (e.rank >= 1 && e.rank <= 3) {
     medal(dl, ImVec2(x + 22, cy), e.rank);
   } else {
-    const std::string r = "#" + std::to_string(e.rank);
-    const TextStyle st{14.0f, 700, t.textTertiary, 1.5f};
-    drawText(dl, ImVec2(x + 22 - textSize(r, 14.0f, 700).x * 0.5f, cy - lineBox(st) * 0.5f), r, st);
+    const std::string rs = "#" + std::to_string(e.rank);
+    TextStyle st = t.type.statSmall;
+    st.size = t.type.body.size;
+    st.color = t.textTertiary;
+    st.lineHeight = 1.5f;
+    drawText(dl, ImVec2(std::round(x + 22 - textSize(rs, st).x * 0.5f), std::round(cy - lineBox(st) * 0.5f)), rs, st);
   }
   x += 44 + 12;
   // Avatar (36px column, 34px circle).
   {
     const ImVec2 c(x + 17, cy);
-    dl->AddCircleFilled(c, 17, t.surfaceActive, 40);
+    dl->AddCircleFilled(c, 17, t.accentSoft, 40);
     if (auto tex = accounts::avatarTexture(e.avatarUrl)) {
       drawImage(dl, *tex, ImVec2(c.x - 17, c.y - 17), ImVec2(c.x + 17, c.y + 17), ImageFit::Cover, 17.0f);
     } else {
       const std::string ini = accounts::initials(name);
-      const TextStyle st{12.0f, 700, t.accent, 1.5f};
-      drawText(dl, ImVec2(c.x - textSize(ini, 12.0f, 700).x * 0.5f, c.y - lineBox(st) * 0.5f), ini, st);
+      TextStyle st = t.type.caption;
+      st.weight = 700;
+      st.color = detail::lerpColor(t.accentText, t.textPrimary, t.dark ? 0.7f : 0.0f);  // ink on accentSoft
+      st.lineHeight = 1.5f;
+      drawText(dl, ImVec2(std::round(c.x - textSize(ini, st).x * 0.5f), std::round(c.y - lineBox(st) * 0.5f)), ini, st);
     }
+    dl->AddCircle(c, 17, t.hairline, 40, 1.0f);
   }
   x += 36 + 12;
 
   // Right side: time, then the country (auto columns).
   const bool podium = e.rank >= 1 && e.rank <= 3;
-  const float timePx = podium ? 15.0f : 14.0f;
   const std::string time = formatDuration(static_cast<double>(e.ms));
-  const float timeW = textSize(time, timePx, 700).x;
+  TextStyle timeSt = t.type.statSmall;
+  if (!podium) {
+    timeSt.size = t.type.body.size + 0.5f;
+    timeSt.weight = 600;
+  }
+  timeSt.lineHeight = 1.5f;
+  const float timeW = textSize(time, timeSt).x;
   const float right = p.x + w - 1 - 14;
-  const TextStyle timeSt{timePx, 700, t.textPrimary, 1.5f};
-  drawText(dl, ImVec2(right - timeW, cy - lineBox(timeSt) * 0.5f), time, timeSt);
+  drawText(dl, ImVec2(std::round(right - timeW), std::round(cy - lineBox(timeSt) * 0.5f)), time, timeSt);
   float countryW = 0;
   if (e.country && e.country->size() == 2) {
     // Flag stand-in: the ISO code on a small tag; hover shows the country name.
     std::string cc = *e.country;
     for (char& ch : cc) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-    const TextStyle st{10.5f, 700, t.textSecondary, 1.2f};
-    countryW = textSize(cc, 10.5f, 700).x + 10;
-    const ImVec2 tmin(right - timeW - 12 - countryW, cy - 9), tmax(tmin.x + countryW, cy + 9);
-    dl->AddRectFilled(tmin, tmax, t.surface, 4.0f);
-    dl->AddRect(tmin, tmax, t.border, 4.0f, 1.0f);
-    drawText(dl, ImVec2(tmin.x + 5, cy - lineBox(st) * 0.5f), cc, st);
-    if (ImGui::IsMouseHoveringRect(tmin, tmax) && ImGui::IsWindowHovered())
-      ImGui::SetTooltip("%s", core::countryName(e.country).c_str());
+    TextStyle st = t.type.label;
+    st.size = 10.5f;
+    st.letterSpacing = 0.4f;
+    st.color = t.textSecondary;
+    st.lineHeight = 1.2f;
+    countryW = std::round(textSize(cc, st).x + 12);
+    const ImVec2 tmin(std::round(right - timeW - 12 - countryW), std::round(cy - 9)), tmax(tmin.x + countryW, tmin.y + 18);
+    dl->AddRectFilled(tmin, tmax, t.fillSubtle, t.radiusXs);
+    dl->AddRect(tmin, tmax, t.hairline, t.radiusXs, 1.0f);
+    drawText(dl, ImVec2(tmin.x + 6, std::round(cy - lineBox(st) * 0.5f)), cc, st);
+    if (ImGui::IsMouseHoveringRect(tmin, tmax) && ImGui::IsWindowHovered()) tooltip(core::countryName(e.country).c_str());
   }
   const float nameRight = right - timeW - 12 - (countryW > 0 ? countryW : 0) - 12;
 
   // Name + "You" badge (1fr, ellipsis).
-  const TextStyle nameSt{14.0f, 600, t.textPrimary, 1.5f};
+  TextStyle nameSt = t.type.subheading;
+  nameSt.lineHeight = 1.5f;
+  TextStyle yst = t.type.label;
+  yst.size = 10.0f;
+  yst.color = t.accentContrast;
+  yst.lineHeight = 1.5f;
+  const float youTextW = textSize("YOU", yst).x;
   float youW = 0;
-  if (isMe) youW = 8 + textSize("YOU", 10.0f, 700).x + 0.4f * 3 + 12;
-  const std::string shown = ellipsize(name, std::max(0.0f, nameRight - x - youW), 14.0f, 600);
-  drawText(dl, ImVec2(x, cy - lineBox(nameSt) * 0.5f), shown, nameSt);
+  if (isMe) youW = 8 + youTextW + 12;
+  const std::string shown = ellipsize(name, std::max(0.0f, nameRight - x - youW), nameSt);
+  drawText(dl, ImVec2(x, std::round(cy - lineBox(nameSt) * 0.5f)), shown, nameSt);
   if (isMe) {
-    const float bxp = x + textSize(shown, 14.0f, 600).x + 8;
-    const TextStyle yst{10.0f, 700, t.accentContrast, 1.5f};
-    const float bw = textSize("YOU", 10.0f, 700).x + 1.2f + 12;
-    const ImVec2 bmin(bxp, cy - (lineBox(yst) + 4) * 0.5f), bmax(bxp + bw, bmin.y + lineBox(yst) + 4);
-    dl->AddRectFilled(bmin, bmax, t.accent, 6.0f);
-    // letter-spacing .04em
-    float lx = bmin.x + 6;
-    for (const char ch : std::string("YOU")) {
-      const std::string s(1, ch);
-      drawText(dl, ImVec2(lx, bmin.y + 2), s, yst);
-      lx += textSize(s, 10.0f, 700).x + 0.4f;
-    }
+    const float bxp = std::round(x + textSize(shown, nameSt).x + 8);
+    const float bw = std::round(youTextW + 12);
+    const ImVec2 bmin(bxp, std::round(cy - (lineBox(yst) + 4) * 0.5f)), bmax(bxp + bw, bmin.y + std::round(lineBox(yst) + 4));
+    fillAccentSheen(dl, bmin, bmax, t.radiusXs);
+    drawText(dl, ImVec2(bmin.x + 6, bmin.y + 2), "YOU", yst);
   }
 }
 
@@ -715,15 +744,17 @@ void listCard(const CategoryMeta& meta) {
   const Tokens& t = tokens();
   beginCard("lb-list");
   auto centred = [&](const std::string& s, ImU32 color) {
-    gap(8);
-    TextStyle st{13.0f, 400, color, 1.5f, true};
+    gap(space::x2);
+    TextStyle st = t.type.secondary;
+    st.color = color;
+    st.wrap = true;
     st.wrapWidth = ImGui::GetContentRegionAvail().x;
     st.align = 0.5f;
     text(s, st);
     gap(8);
   };
   if (g_lb.error) {
-    centred(*g_lb.error, hex("#c0392b"));
+    centred(*g_lb.error, t.danger);
   } else if (g_lb.loading) {
     centred("Loading…", t.textSecondary);
   } else if (g_lb.entries.empty()) {
@@ -733,7 +764,7 @@ void listCard(const CategoryMeta& meta) {
     const std::string myId = accounts::profile().profile ? accounts::profile().profile->id : "";
     bool first = true;
     for (const auto& e : g_lb.entries) {
-      if (!first) gap(6);
+      if (!first) gap(space::x1_5);
       first = false;
       ImGui::PushID(e.userId.c_str());
       entryRow(e, myId);
@@ -741,7 +772,7 @@ void listCard(const CategoryMeta& meta) {
     }
   }
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 void drawLeaderboard(const Route& route) {
@@ -774,7 +805,7 @@ void drawLeaderboard(const Route& route) {
                "Leaderboards rank your tracked time against everyone else. Sign in to appear on the board and see your "
                "world rank.");
     endCard();
-    gap(16);
+    gap(space::x4);
     return;
   }
 

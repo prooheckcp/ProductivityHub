@@ -490,6 +490,7 @@ bool update(Database& db, const T& v) {
   auto st = db.prepare(updateSql<T>());
   Table<T>::bind(st, v);
   st.run();
+  db.bumpTableEpoch(Table<T>::kName);
   return db.changes() > 0;
 }
 
@@ -498,11 +499,13 @@ void deleteById(Database& db, const std::string& id) {
   auto st = db.prepare(std::string("DELETE FROM ") + Table<T>::kName + " WHERE id = ?1");
   st.bind(1, id);
   st.run();
+  db.bumpTableEpoch(Table<T>::kName);
 }
 
 template <class T>
 void deleteAll(Database& db) {
   db.exec(std::string("DELETE FROM ") + Table<T>::kName);
+  db.bumpTableEpoch(Table<T>::kName);
 }
 
 // The whole table becomes `items`, in this order (writeJsonFile of an array).

@@ -8,6 +8,7 @@
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/fonts.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
 #include "shiba/ui/theme.hpp"
@@ -17,7 +18,7 @@
 namespace shiba::ui {
 
 void formLabel(const std::string& label) {
-  text(label, TextStyle{12.5f, 550, tokens().textSecondary, 1.5f});
+  text(label, TextStyle{12.5f, 550, tokens().textSecondary, 1.45f});
   gap(6);
 }
 
@@ -25,15 +26,17 @@ bool textInput(const char* idStr, std::string* value, const TextInputOptions& o)
   const Tokens& t = tokens();
   const ImGuiID id = ImGui::GetID(idStr);
   const bool focused = ImGui::GetActiveID() == id;
+  const bool hoveredBefore = GImGui->HoveredIdPreviousFrame == id;
   pushFont(o.fontSize, o.fontWeight);
-  // CSS line box (line-height 1.5) inside padding 8px 10px.
+  // Single line: a 34px control (1px border, text centred); multiline: 8px padding.
   const float glyph = glyphBoxHeight(o.fontSize, o.fontWeight);
-  const float padY = 8.0f + (o.fontSize * 1.5f - glyph) * 0.5f;
-  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f, padY));
-  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, t.radiusSm);
+  const float padY = o.multiline ? 8.0f + (o.fontSize * 1.5f - glyph) * 0.5f : std::max(4.0f, (t.controlH - 2.0f - glyph) * 0.5f);
+  ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(11.0f, padY));
+  ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, t.radiusMd);
   ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-  ImGui::PushStyleColor(ImGuiCol_Border, focused ? t.accent : t.border);
-  ImGui::PushStyleColor(ImGuiCol_FrameBg, t.surface);
+  const float hoverT = tween(detail::subId(id, "hover"), hoveredBefore || focused ? 1.0f : 0.0f, 140, Ease::Ease);
+  ImGui::PushStyleColor(ImGuiCol_Border, focused ? setAlpha(t.accentText, 0.7f) : detail::lerpColor(t.inputBorder, t.inputBorderHover, hoverT));
+  ImGui::PushStyleColor(ImGuiCol_FrameBg, t.inputBg);
   ImGui::PushStyleColor(ImGuiCol_TextDisabled, t.textTertiary);  // placeholder
   const float w = o.width > 0 ? o.width : ImGui::GetContentRegionAvail().x;
   ImGuiInputTextFlags flags = o.flags | (o.password ? ImGuiInputTextFlags_Password : 0);
@@ -48,12 +51,13 @@ bool textInput(const char* idStr, std::string* value, const TextInputOptions& o)
   ImGui::PopStyleColor(3);
   ImGui::PopStyleVar(3);
   popFont();
-  if (ImGui::IsItemActive() != focused) requestRedraw();  // border colour follows focus
-  if (ImGui::IsItemActive()) {
-    // outline: 2px solid accent 40%, outline-offset 1px
+  if (ImGui::IsItemActive() != focused || ImGui::IsItemHovered() != hoveredBefore) requestRedraw();  // border follows hover/focus
+  // Focus ring: 3px accent at 30%, outside the border (eased in).
+  const float ringT = tween(detail::subId(id, "ring"), ImGui::IsItemActive() ? 1.0f : 0.0f, 140, Ease::Ease);
+  if (ringT > 0) {
     const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
-    ImGui::GetWindowDrawList()->AddRect(ImVec2(min.x - 2, min.y - 2), ImVec2(max.x + 2, max.y + 2), setAlpha(t.accent, 0.4f),
-                                        t.radiusSm + 2, 2.0f);
+    ImGui::GetWindowDrawList()->AddRect(ImVec2(min.x - 1.5f, min.y - 1.5f), ImVec2(max.x + 1.5f, max.y + 1.5f), withAlpha(t.focusRing, ringT),
+                                        t.radiusMd + 1.5f, 3.0f);
   }
   if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
   return changed;
@@ -88,16 +92,28 @@ bool toggle(const char* idStr, bool* on) {
   if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   const Tokens& t = tokens();
   ImDrawList* dl = window->DrawList;
-  const float onT = tween(id, *on ? 1.0f : 0.0f, 140, Ease::Ease);
-  const float knobT = tween(id + 1, *on ? 1.0f : 0.0f, 160, Ease::Spring);
-  dl->AddRectFilled(bb.Min, bb.Max, t.surfaceSunken, 12.0f);
-  dl->AddRect(bb.Min, bb.Max, withAlpha(t.border, 1.0f - onT), 12.0f, 1.0f);
-  if (onT > 0) fillRoundedGradient(dl, bb.Min, bb.Max, 12.0f, 135.0f, withAlpha(t.accent, onT), withAlpha(t.accent2, onT));
-  const ImVec2 kmin(bb.Min.x + 1 + 2 + 16.0f * knobT, bb.Min.y + 1 + 2);
-  const ImVec2 kmax(kmin.x + 18, kmin.y + 18);
-  drawShadow(dl, kmin, kmax, 9.0f, t.shadowSm);
-  dl->AddRectFilled(kmin, kmax, detail::lerpColor(t.surface, IM_COL32_WHITE, onT), 9.0f);
+  const float onT = tween(id, *on ? 1.0f : 0.0f, 160, Ease::Ease);
+  const float knobT = tween(id + 1, *on ? 1.0f : 0.0f, 180, Ease::Spring);
+  const detail::Interaction in = detail::interaction(id, hovered, held);
+  const float r = (bb.Max.y - bb.Min.y) * 0.5f;
+  // Off: sunken track; on: the accent fill with its sheen.
+  dl->AddRectFilled(bb.Min, bb.Max, t.dark ? setAlpha(IM_COL32_WHITE, 0.14f + 0.04f * in.hover) : rgba(10, 14, 24, 0.12f + 0.04f * in.hover), r);
+  if (onT > 0) fillAccentSheen(dl, bb.Min, bb.Max, r, onT);
+  dl->AddRect(bb.Min, bb.Max, setAlpha(t.dark ? IM_COL32_WHITE : IM_COL32_BLACK, 0.06f), r, 1.0f);
+  // Knob: white, soft shadow; stretches a little while pressed.
+  const float knob = 20.0f, inset = 2.0f, stretch = 3.0f * in.press;
+  const float travel = (bb.Max.x - bb.Min.x) - knob - 2 * inset - stretch;
+  const ImVec2 kmin(bb.Min.x + inset + travel * knobT, bb.Min.y + inset);
+  const ImVec2 kmax(kmin.x + knob + stretch, kmin.y + knob);
+  drawShadow(dl, kmin, kmax, knob * 0.5f, Shadow{1.0f, 3.0f, rgba(0, 0, 0, 0.22f)});
+  dl->AddRectFilled(kmin, kmax, IM_COL32_WHITE, knob * 0.5f);
   return pressed;
+}
+
+float segmentedWidth(const std::vector<std::string>& items) {
+  float total = 2 * 3.0f;  // track padding
+  for (const auto& s : items) total += textSize(s, 12.5f, 600).x + 24.0f;
+  return total + 2.0f * static_cast<float>(std::max<size_t>(1, items.size()) - 1);
 }
 
 bool segmented(const char* idStr, int* current, const std::vector<std::string>& items) {
@@ -105,47 +121,54 @@ bool segmented(const char* idStr, int* current, const std::vector<std::string>& 
   if (window->SkipItems) return false;
   const Tokens& t = tokens();
   const TextStyle ts{12.5f, 600, 0, 1.5f};
-  const float itemH = 5 * 2 + lineBox(ts);
-  float total = 2 + 2 * 2;  // border + padding
-  std::vector<float> widths;
+  const float itemH = 26.0f;
+  float total = 2 * 3.0f;  // track padding
+  std::vector<float> widths, xs;
   for (const auto& s : items) {
-    widths.push_back(textSize(s, ts.size, ts.weight).x + 24.0f);  // padding 5px 12px
+    xs.push_back(total - 3.0f);
+    widths.push_back(textSize(s, ts.size, ts.weight).x + 24.0f);  // padding 0 12px
     total += widths.back();
   }
   total += 2.0f * static_cast<float>(std::max<size_t>(1, items.size()) - 1);  // gap 2px
+  for (size_t i = 0; i < xs.size(); ++i) xs[i] += 2.0f * static_cast<float>(i);
   const ImVec2 start = window->DC.CursorPos;
   const ImRect bb(start, ImVec2(start.x + total, start.y + itemH + 6));
+  const ImGuiID id = window->GetID(idStr);
   ImGui::PushID(idStr);
   ImDrawList* dl = window->DrawList;
-  dl->AddRectFilled(bb.Min, bb.Max, t.surface, t.radiusSm);
-  dl->AddRect(bb.Min, bb.Max, t.border, t.radiusSm, 1.0f);
+  // Sunken track.
+  dl->AddRectFilled(bb.Min, bb.Max, t.inputBg, t.radiusMd);
+  dl->AddRect(bb.Min, bb.Max, t.inputBorder, t.radiusMd, 1.0f);
+  // Raised pill slides to the selection (180ms).
+  if (*current >= 0 && *current < static_cast<int>(items.size())) {
+    const float px = tween(detail::subId(id, "x"), xs[*current], 180, Ease::Spring);
+    const float pw = tween(detail::subId(id, "w"), widths[*current], 180, Ease::Spring);
+    const ImVec2 pmin(start.x + 3 + px, start.y + 3), pmax(pmin.x + pw, pmin.y + itemH);
+    drawShadow(dl, pmin, pmax, t.radiusMd - 3, Shadow{1.0f, 3.0f, setAlpha(IM_COL32_BLACK, t.dark ? 0.3f : 0.1f)});
+    dl->AddRectFilled(pmin, pmax, t.dark ? setAlpha(IM_COL32_WHITE, 0.16f) : IM_COL32_WHITE, t.radiusMd - 3);
+    drawInnerHighlight(dl, pmin, pmax, t.radiusMd - 3, t.glassHighlight);
+  }
   bool changed = false;
-  float x = start.x + 3;
   for (size_t i = 0; i < items.size(); ++i) {
+    const float x = start.x + 3 + xs[i];
     ImGui::SetCursorScreenPos(ImVec2(x, start.y + 3));
     ImGui::PushID(static_cast<int>(i));
     const bool clicked = ImGui::InvisibleButton("##seg", ImVec2(widths[i], itemH));
     const bool hovered = ImGui::IsItemHovered();
+    const ImGuiID segId = ImGui::GetItemID();
     ImGui::PopID();
     if (clicked && *current != static_cast<int>(i)) {
       *current = static_cast<int>(i);
       changed = true;
     }
-    const ImVec2 min(x, start.y + 3), max(x + widths[i], start.y + 3 + itemH);
     const bool active = *current == static_cast<int>(i);
-    ImU32 col = t.textSecondary;
-    if (active) {
-      fillAccentGradient(dl, min, max, 6.0f);
-      col = t.accentContrast;
-    } else if (hovered) {
-      dl->AddRectFilled(min, max, t.surfaceHover, 6.0f);
-      col = t.textPrimary;
-    }
+    const float ht = tween(segId, hovered && !active ? 1.0f : 0.0f, 140, Ease::Ease);
+    const ImVec2 min(x, start.y + 3), max(x + widths[i], start.y + 3 + itemH);
+    if (ht > 0) dl->AddRectFilled(min, max, withAlpha(t.fillHover, ht), t.radiusMd - 3);
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     TextStyle s = ts;
-    s.color = col;
-    drawText(dl, ImVec2(x + 12.0f, start.y + 3 + 5), items[i], s);
-    x += widths[i] + 2;
+    s.color = active ? t.textPrimary : detail::lerpColor(t.textSecondary, t.textPrimary, ht);
+    drawText(dl, ImVec2(x + 12.0f, start.y + 3 + (itemH - lineBox(ts)) * 0.5f), items[i], s);
   }
   ImGui::PopID();
   ImGui::SetCursorScreenPos(start);
@@ -160,18 +183,20 @@ bool tabs(const char* idStr, int* current, const std::vector<std::string>& items
   const Tokens& t = tokens();
   const ImGuiID id = window->GetID(idStr);
   const float w = width > 0 ? width : ImGui::GetContentRegionAvail().x;
-  const TextStyle ts{14.0f, 600, 0, 1.5f};
-  const float tabH = 16.0f + lineBox(ts);  // padding 8px 10px
+  const TextStyle ts{13.5f, 600, 0, 1.5f};
+  const float tabH = 32.0f;
   const ImVec2 start = window->DC.CursorPos;
   const ImRect bb(start, ImVec2(start.x + w, start.y + tabH + 8));
   ImDrawList* dl = window->DrawList;
-  dl->AddRectFilled(bb.Min, bb.Max, t.surfaceSunken, 11.0f);
+  dl->AddRectFilled(bb.Min, bb.Max, t.inputBg, 12.0f);
+  dl->AddRect(bb.Min, bb.Max, t.inputBorder, 12.0f, 1.0f);
   const float tabW = (w - 8) / static_cast<float>(items.size());
-  // transition: transform 260ms cubic-bezier(.4, 0, .2, 1)
-  const float pos = tween(id, static_cast<float>(*current), 260, Ease::EaseInOut);
+  // The pill slides between tabs (220ms).
+  const float pos = tween(id, static_cast<float>(*current), 220, Ease::Spring);
   const ImVec2 imin(start.x + 4 + tabW * pos, start.y + 4), imax(imin.x + tabW, start.y + 4 + tabH);
-  drawShadow(dl, imin, imax, 8.0f, Shadow{1.0f, 3.0f, rgba(0, 0, 0, 0.1f)});
-  dl->AddRectFilled(imin, imax, IM_COL32_WHITE, 8.0f);
+  drawShadow(dl, imin, imax, 8.0f, Shadow{1.0f, 3.0f, setAlpha(IM_COL32_BLACK, t.dark ? 0.3f : 0.1f)});
+  dl->AddRectFilled(imin, imax, t.dark ? setAlpha(IM_COL32_WHITE, 0.16f) : IM_COL32_WHITE, 8.0f);
+  drawInnerHighlight(dl, imin, imax, 8.0f, t.glassHighlight);
   bool changed = false;
   ImGui::PushID(idStr);
   for (size_t i = 0; i < items.size(); ++i) {
@@ -182,12 +207,14 @@ bool tabs(const char* idStr, int* current, const std::vector<std::string>& items
       *current = static_cast<int>(i);
       changed = true;
     }
-    if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    const bool hovered = ImGui::IsItemHovered();
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    const float ht = tween(ImGui::GetItemID(), hovered ? 1.0f : 0.0f, 140, Ease::Ease);
     ImGui::PopID();
     TextStyle s = ts;
-    s.color = *current == static_cast<int>(i) ? t.textPrimary : t.textSecondary;
+    s.color = *current == static_cast<int>(i) ? t.textPrimary : detail::lerpColor(t.textSecondary, t.textPrimary, ht);
     const float tw = textSize(items[i], s.size, s.weight).x;
-    drawText(dl, ImVec2(p.x + (tabW - tw) * 0.5f, p.y + 8.0f), items[i], s);
+    drawText(dl, ImVec2(std::round(p.x + (tabW - tw) * 0.5f), p.y + (tabH - lineBox(ts)) * 0.5f), items[i], s);
   }
   ImGui::PopID();
   ImGui::SetCursorScreenPos(start);
@@ -207,16 +234,21 @@ void tooltip(const char* txt) {
     return;
   }
   const Tokens& t = tokens();
-  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 5));
-  ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 6.0f);
-  ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 1.0f);
-  ImGui::PushStyleColor(ImGuiCol_PopupBg, t.surface);
-  ImGui::PushStyleColor(ImGuiCol_Border, t.border);
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9, 6));
+  ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 8.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+  ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(0, 0, 0, 0));
   if (ImGui::BeginTooltip()) {
-    text(txt, TextStyle{12.0f, 400, t.textPrimary, 1.4f, true, 280.0f});
+    // Raised glass behind the content (the window's size is known from last frame).
+    const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+    GlassStyle gs;
+    gs.level = GlassLevel::Raised;
+    gs.rounding = 8.0f;
+    if (ws.x > 1 && ws.y > 1) glassPanel(ImGui::GetWindowDrawList(), wp, ImVec2(wp.x + ws.x, wp.y + ws.y), gs);
+    text(txt, TextStyle{12.0f, 450, t.textPrimary, 1.4f, true, 280.0f});
     ImGui::EndTooltip();
   }
-  ImGui::PopStyleColor(2);
+  ImGui::PopStyleColor(1);
   ImGui::PopStyleVar(3);
 }
 

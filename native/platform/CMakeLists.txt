@@ -2,7 +2,7 @@ shiba_module(shiba_platform PUBLIC_DEPS shiba_core)
 if(APPLE)
   target_link_libraries(shiba_platform PRIVATE "-framework AppKit" "-framework Foundation" "-framework UserNotifications"
     "-framework Security" "-framework ServiceManagement" "-framework CoreServices" "-framework UniformTypeIdentifiers"
-    "-framework CoreGraphics")
+    "-framework CoreGraphics" "-framework CoreText")
 elseif(WIN32)
   # windowscodecs: WIC PNG encoding of app icons; gdi32: DeleteObject on the icon bitmap.
   target_link_libraries(shiba_platform PRIVATE shell32 ole32 user32 advapi32 crypt32 shlwapi windowsapp windowscodecs gdi32)

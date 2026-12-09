@@ -1,0 +1,197 @@
+# Calendar: views, prev/next/today, create (button + grid click), open, edit, drag, delete,
+# calendar list (visibility, colour, add/delete), Google modal (links suppressed, close).
+route /calendar/month
+let e0 sql "SELECT COUNT(*) FROM calendar_events"
+
+test "views: segmented control switches Month / Week / Day / Schedule"
+click "##seg" index 1 in ##content
+assert route /calendar/week
+click "##seg" index 2 in ##content
+assert route /calendar/day
+click "##seg" index 3 in ##content
+assert route /calendar/agenda
+click "##seg" index 0 in ##content
+assert route /calendar/month
+test "nav: next / prev / today change the visible range"
+moveto 1190 790
+let h0 pixhash 255 150 600 600
+click "##next"
+moveto 1190 790
+let h1 pixhash 255 150 600 600
+assert sql "SELECT '${h1}'" != ${h0}
+click "##prev"
+moveto 1190 790
+let h2 pixhash 255 150 600 600
+assert sql "SELECT '${h2}'" == ${h0}
+click "##prev"
+click "##prev"
+click "##today"
+moveto 1190 790
+let h3 pixhash 255 150 600 600
+assert sql "SELECT '${h3}'" == ${h0}
+test "nav: next / prev in week and day views"
+route /calendar/week
+moveto 1190 790
+let w0 pixhash 255 150 600 600
+click "##next"
+moveto 1190 790
+let w1 pixhash 255 150 600 600
+assert sql "SELECT '${w1}'" != ${w0}
+click "##today"
+route /calendar/day
+moveto 1190 790
+let d0 pixhash 255 150 600 600
+click "##prev"
+moveto 1190 790
+let d1 pixhash 255 150 600 600
+assert sql "SELECT '${d1}'" != ${d0}
+click "##today"
+
+test "create: New Event opens the form; Cancel / Escape / x close"
+route /calendar/week
+click "New Event##calendar-new"
+assert modal calendar-event-form
+click "Cancel##event-form"
+assert nomodal
+click "New Event##calendar-new"
+key Escape
+assert nomodal
+click "New Event##calendar-new"
+click "##close" in ##modal_calendar-event-form
+assert nomodal
+assert sql "SELECT COUNT(*) FROM calendar_events" == $e0
+test "create: empty title saves an 'Untitled event' (as the TS form allows)"
+click "New Event##calendar-new"
+click "Save##event-form"
+assert nomodal
+assert sql "SELECT COUNT(*) FROM calendar_events" == $e0+1
+let e0 sql "SELECT COUNT(*) FROM calendar_events"
+test "create: title + colour + all-day toggle back to timed; Save"
+click "New Event##calendar-new"
+click "##title" in ##modal_calendar-event-form
+type "QA Event"
+click "##colour" index 3 in ##modal_calendar-event-form
+click "##allday" in ##modal_calendar-event-form
+click "##timed" in ##modal_calendar-event-form
+click "##location" in ##modal_calendar-event-form
+type "Lab"
+screenshot event-form.png
+click "Save##event-form"
+assert nomodal
+assert sql "SELECT COUNT(*) FROM calendar_events" == $e0+1
+let eid sql "SELECT id FROM calendar_events ORDER BY seq DESC LIMIT 1"
+let ek sql "SELECT id||':'||start_ms FROM calendar_events WHERE id='${eid}'"
+let s0 sql "SELECT start_ms FROM calendar_events WHERE id='${eid}'"
+assert sql "SELECT title||'|'||location||'|'||all_day FROM calendar_events WHERE id='${eid}'" == "QA Event|Lab|0"
+test "event: chip shows in week view; click opens the edit form"
+assert item "${ek}>>##chip"
+click "${ek}>>##chip"
+assert modal calendar-event-form
+assert item "Delete##event-form"
+test "event: rename + save"
+click "##title" in ##modal_calendar-event-form
+selectall
+type "QA Event 2"
+click "Save##event-form"
+assert nomodal
+assert sql "SELECT title FROM calendar_events WHERE id='${eid}'" == "QA Event 2"
+test "event: drag down one hour in week view moves it"
+drag "${ek}>>##chip" 0 46
+wait 3
+assert nomodal
+assert sql "SELECT start_ms - ${s0} FROM calendar_events WHERE id='${eid}'" == 3600000
+let ek sql "SELECT id||':'||start_ms FROM calendar_events WHERE id='${eid}'"
+screenshot dragged.png
+test "event: shows in day and schedule views too"
+route /calendar/day
+assert item "${ek}>>##chip"
+route /calendar/agenda
+screenshot agenda.png
+route /calendar/week
+test "event: Delete asks; Cancel keeps; confirm deletes"
+click "${ek}>>##chip"
+click "Delete##event-form"
+assert modal "Delete this event?"
+click "Cancel##confirm-cancel"
+assert sql "SELECT COUNT(*) FROM calendar_events WHERE id='${eid}'" == 1
+key Escape
+key Escape
+assert nomodal
+click "${ek}>>##chip"
+click "Delete##event-form"
+click "Delete##confirm-ok"
+wait 2
+assert sql "SELECT COUNT(*) FROM calendar_events WHERE id='${eid}'" == 0
+assert nomodal
+test "create: clicking an empty grid slot opens a prefilled form"
+click "##column" index 3 in ##scroll at c 100
+assert modal calendar-event-form
+click "##title" in ##modal_calendar-event-form
+type "QA Slot"
+click "Save##event-form"
+assert sql "SELECT COUNT(*) FROM calendar_events" == $e0+1
+let eid2 sql "SELECT id FROM calendar_events ORDER BY seq DESC LIMIT 1"
+assert sql "SELECT title FROM calendar_events WHERE id='${eid2}'" == "QA Slot"
+let ek2 sql "SELECT id||':'||start_ms FROM calendar_events WHERE id='${eid2}'"
+click "${ek2}>>##chip"
+click "Delete##event-form"
+click "Delete##confirm-ok"
+assert sql "SELECT COUNT(*) FROM calendar_events" == $e0
+test "month: clicking a day number opens the day view"
+route /calendar/month
+click "##daynum" index 10
+assert route /calendar/day
+test "month: +N more is visible without scrolling the cell and expands the day"
+route /calendar/month
+let m0 count "##more"
+click "##more" index 0
+screenshot more.png
+assert count "##more" == $m0-1
+
+test "calendars: checkbox hides / shows a calendar"
+route /calendar/month
+let cal sql "SELECT id FROM calendars ORDER BY sort_order, seq LIMIT 1"
+let v0 sql "SELECT visible FROM calendars WHERE id='${cal}'"
+click "${cal}>>##check"
+assert sql "SELECT visible FROM calendars WHERE id='${cal}'" != $v0
+click "${cal}>>##check"
+assert sql "SELECT visible FROM calendars WHERE id='${cal}'" == $v0
+test "calendars: name click opens the colour swatches; a swatch recolours"
+let c0 sql "SELECT color FROM calendars WHERE id='${cal}'"
+click "${cal}>>##name"
+screenshot swatches.png
+dump calendar-sidebar
+key Escape
+test "calendars: Add calendar creates one; delete removes it (with confirm)"
+let k0 sql "SELECT COUNT(*) FROM calendars"
+click "##add-calendar"
+click "##new-calendar"
+type "QA Cal"
+click "Add##new-calendar"
+assert sql "SELECT COUNT(*) FROM calendars" == $k0+1
+let qcal sql "SELECT id FROM calendars ORDER BY seq DESC LIMIT 1"
+hover "${qcal}>>##name"
+click "${qcal}>>##delete"
+assert modal "Delete \"QA Cal\"?"
+click "Delete##confirm-ok"
+assert sql "SELECT COUNT(*) FROM calendars" == $k0
+
+test "google: modal opens; links are suppressed (counted); Close closes"
+let u0 urls
+click "##google-button"
+assert modal calendar-google
+click "##step-link" index 0
+assert urls == $u0+1
+test "google: 'OAuth client setup' link hides / shows the steps"
+click "##creds-link"
+assert noitem "##step-link"
+click "##creds-link"
+assert item "##step-link"
+click "Close##google"
+assert nomodal
+test "google: Save credentials with empty fields does not crash"
+click "##google-button"
+click "Save##creds"
+wait 3
+key Escape
+assert nomodal

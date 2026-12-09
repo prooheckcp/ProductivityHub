@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "canvas.hpp"
+#include "themes/common/scene_kit.hpp"
 #include "scene_util.hpp"
 #include "shiba/ui/draw.hpp"
 
@@ -247,8 +248,8 @@ void paintTower(Canvas& c, const Tower& tw) {
 void flare(Canvas& c, float x, float y, float r, ImU32 color, float alpha) {
   c.save();
   c.globalAlpha = alpha;
-  const ImU32 rgb = color & ~IM_COL32_A_MASK;
-  c.fillRadial(x, y, 0, x, y, r, {{0, color}, {0.35f, rgb | (89u << IM_COL32_A_SHIFT)}, {1, rgb}});
+  // Reskin: the soft core is one glow-sprite quad instead of a radial ring mesh.
+  c.glow(x, y, r * 1.1f, color);
   c.globalAlpha = alpha * 0.6f;
   const float w = std::max(0.6f, r * 0.05f);
   for (int i = 0; i < 4; ++i) {
@@ -477,10 +478,9 @@ struct Tokyo {
 
     // Stars sit behind the city, so they go down before the static layer.
     for (const StarPt& s : stars) {
-      ctx.globalAlpha = 0.16f + (std::sin(tm / 900 + s.phase) + 1) * 0.14f;
-      ctx.fillCircle(s.x, s.y, s.r, hex("#dfe8ff"));
+      const float a = 0.16f + (std::sin(tm / 900 + s.phase) + 1) * 0.14f;
+      scene::dot(f.dl, ImVec2(f.min.x + s.x, f.min.y + s.y), s.r, mulAlpha(hex("#dfe8ff"), a));
     }
-    ctx.globalAlpha = 1;
 
     staticLayer.blit(f.dl, Mat2D{1, 0, 0, 1, f.min.x, f.min.y}, 1.0f);
 
@@ -540,8 +540,13 @@ struct Tokyo {
         ctx.globalAlpha = 1;
         continue;
       }
-      flare(ctx, lamp.x, lamp.y, std::max(6.0f, proj.height * 0.05f * lamp.scale), color,
-            std::min(1.0f, shimmer * std::max(0.35f, lamp.scale * 1.6f)));
+      const float lampA = std::min(1.0f, shimmer * std::max(0.35f, lamp.scale * 1.6f));
+      // its reflection smeared down the wet road
+      const float rr = std::max(6.0f, proj.height * 0.05f * lamp.scale);
+      const float roadY = groundY(proj, lamp.scale);
+      if (roadY > lamp.y)
+        scene::glowEllipse(f.dl, ImVec2(f.min.x + lamp.x, f.min.y + roadY + rr * 1.5f), rr * 0.9f, rr * 3.2f, mulAlpha(color, 0.22f * lampA));
+      flare(ctx, lamp.x, lamp.y, rr, color, lampA);
     }
 
     // --- Traffic signals ---

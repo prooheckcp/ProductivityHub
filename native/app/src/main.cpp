@@ -27,7 +27,14 @@
 //
 // Other environment: SHIBA_HEARTBEAT_PORT (default 51820, 0 = any free port),
 // SHIBA_ALERTS_LOG_ONLY=1 (log notifications and alarm rings instead),
-// SHIBA_LOOP_DEBUG=1 (log why each frame rendered), --hidden (start in the tray).
+// SHIBA_LOOP_DEBUG=1 (log why each frame rendered), SHIBA_RENDER_STATS=1 (draw
+// counts per second), SHIBA_STOCK_RENDER=1 (stock ImGui SDL_Renderer backend),
+// SHIBA_GLASS=0 (no backdrop blur: glass falls back to dense tints), --hidden
+// (start in the tray).
+// SHIBA_BENCH_OFFSCREEN=1 (dev builds): the normal live loop and pacing, but the
+// window stays hidden and every frame renders into an off-screen target of the
+// window's pixel size (flushed instead of presented); no tray, no overlay. For
+// CPU measurements without putting a window on screen.
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -37,6 +44,14 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
+#if defined(_WIN32)
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
+#include <cstdio>
+#include <ctime>
+#include <chrono>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -46,6 +61,7 @@
 #include "engine.hpp"
 #include "overlay_window.hpp"
 #include "quit_signals.hpp"
+#include "render_draw_data.hpp"
 #include "shiba/core/events.hpp"
 #include "shiba/core/importer.hpp"
 #include "shiba/core/main_queue.hpp"
@@ -58,6 +74,7 @@
 #include "shiba/platform/app.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/app_layout.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/overlay.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/router.hpp"
@@ -69,6 +86,9 @@
 #include "shiba/ui/accounts.hpp"
 #include "tray.hpp"
 #include "window_chrome.hpp"
+#if !defined(SHIBA_RELEASE_IDENTITY)
+#include "qa/qa_harness.hpp"  // dev builds: SHIBA_QA_SCRIPT scripted-input mode
+#endif
 
 
 namespace core = shiba::core;
@@ -165,6 +185,7 @@ struct UpgradeNote {
 };
 UpgradeNote g_upgrade;
 bool g_upgradeNoteAllowed = true;
+bool g_benchOffscreen = false;  // SHIBA_BENCH_OFFSCREEN
 
 void checkUpgradeNote(core::StoreContext* stores) {
   g_upgrade.open = false;
@@ -208,6 +229,164 @@ void drawUpgradeNote() {
   }
 }
 
+// ImGui draw data -> SDL_Renderer (render_draw_data.hpp: linear-cost replacement for
+// the stock backend; SHIBA_STOCK_RENDER=1 uses the stock one, for comparisons).
+void drawImGui(ImDrawData* dd, SDL_Renderer* r) {
+  static const bool stock = env("SHIBA_STOCK_RENDER") == "1";
+  if (stock) ImGui_ImplSDLRenderer3_RenderDrawData(dd, r);
+  else renderImGuiDrawData(dd, r);
+}
+
+// ---- Glass backdrop (ui/glass.hpp) ------------------------------------------------------
+// The window background is rendered into `sharp` at window pixel size only when
+// it changes (theme, resize, animated-scene frame), then reduced to 1/8 of the
+// window in points with box-filter passes (a 4x step is four bilinear taps: the
+// same 4x4 average two 2x halvings give, in one render pass instead of two), then
+// three Kawase passes (5 taps each, offsets 0.5 / 1.5 / 2.5 texels). Glass panels
+// sample `blurA`; the main pass draws `sharp` as the background quad. (Drawing the
+// background straight into the main pass and blurring a half-size copy was tried:
+// it submits a busy scene twice, which costs more than the passes it saves.)
+
+struct GlassPipeline {
+  SDL_Texture* sharp = nullptr;
+  std::vector<SDL_Texture*> chain;
+  std::vector<int> chainStep;  // 1: 2x halving, 2: 4x reduction
+  SDL_Texture* blurA = nullptr;
+  SDL_Texture* blurB = nullptr;
+  int w = 0, h = 0, shift = 0;
+  bool failed = false;
+
+  static SDL_Texture* make(SDL_Renderer* r, int tw, int th) {
+    SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, std::max(1, tw), std::max(1, th));
+    if (t != nullptr) {
+      SDL_SetTextureScaleMode(t, SDL_SCALEMODE_LINEAR);
+      SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND);
+    }
+    return t;
+  }
+
+  void destroy() {
+    for (SDL_Texture* t : chain) SDL_DestroyTexture(t);
+    chain.clear();
+    chainStep.clear();
+    if (sharp) SDL_DestroyTexture(sharp);
+    if (blurA) SDL_DestroyTexture(blurA);
+    if (blurB) SDL_DestroyTexture(blurB);
+    sharp = blurA = blurB = nullptr;
+    w = h = shift = 0;
+  }
+
+  // (Re)creates the targets for a window of pw x ph pixels at `density` pixels per point.
+  bool ensure(SDL_Renderer* r, int pw, int ph, float density) {
+    if (pw <= 0 || ph <= 0 || failed) return false;
+    const int s = 3 + (density >= 2.5f ? 2 : density >= 1.5f ? 1 : 0);  // 1/8 of the window in points
+    if (sharp != nullptr && pw == w && ph == h && s == shift) return true;
+    destroy();
+    w = pw;
+    h = ph;
+    shift = s;
+    auto at = [&](int k, int& tw, int& th) {
+      tw = (pw + (1 << k) - 1) >> k;
+      th = (ph + (1 << k) - 1) >> k;
+    };
+    int tw = 0, th = 0;
+    sharp = make(r, pw, ph);
+    bool ok = sharp != nullptr;
+    for (int cur = 0; cur < s && ok;) {
+      const int step = s - cur >= 2 ? 2 : 1;
+      cur += step;
+      at(cur, tw, th);
+      SDL_Texture* t = make(r, tw, th);
+      ok = t != nullptr;
+      if (t) chain.push_back(t), chainStep.push_back(step);
+    }
+    if (ok) {
+      at(s, tw, th);
+      blurA = make(r, tw, th);
+      blurB = make(r, tw, th);
+      ok = blurA != nullptr && blurB != nullptr;
+    }
+    if (!ok) {
+      SDL_Log("Glass targets failed (%s): glass falls back to plain tints", SDL_GetError());
+      destroy();
+      failed = true;
+    }
+    return ok;
+  }
+
+  static void copy(SDL_Renderer* r, SDL_Texture* src, const SDL_FRect* dst, SDL_BlendMode mode, float alpha) {
+    SDL_SetTextureBlendMode(src, mode);
+    SDL_SetTextureAlphaModFloat(src, alpha);
+    SDL_RenderTexture(r, src, nullptr, dst);
+  }
+
+  // Four taps at +-o target pixels from the centre, averaged by progressive
+  // blending (weights 1, 1/2, 1/3, 1/4). Kawase: plus the centre tap first.
+  static void taps(SDL_Renderer* r, SDL_Texture* src, SDL_Texture* dst, float o, bool centre) {
+    float dw = 0, dh = 0;
+    SDL_GetTextureSize(dst, &dw, &dh);
+    SDL_SetRenderTarget(r, dst);
+    SDL_SetRenderScale(r, 1.0f, 1.0f);
+    if (centre) copy(r, src, nullptr, SDL_BLENDMODE_NONE, 1.0f);
+    for (int k = 0; k < 4; ++k) {
+      const SDL_FRect d{(k & 1) ? o : -o, (k & 2) ? o : -o, dw, dh};
+      const int n = k + (centre ? 2 : 1);
+      copy(r, src, &d, n == 1 ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND, 1.0f / static_cast<float>(n));
+    }
+  }
+
+  // 2x: one bilinear tap per target pixel averages 2x2 source texels.
+  // 4x: taps one source texel either side of the 4x4 block centre (+-1/4 target
+  // pixel) each average a 2x2 quarter of the block.
+  static void reduce(SDL_Renderer* r, SDL_Texture* src, SDL_Texture* dst, int step) {
+    if (step == 2) {
+      taps(r, src, dst, 0.25f, false);
+      return;
+    }
+    SDL_SetRenderTarget(r, dst);
+    SDL_SetRenderScale(r, 1.0f, 1.0f);
+    copy(r, src, nullptr, SDL_BLENDMODE_NONE, 1.0f);
+  }
+
+  void render(SDL_Renderer* r, ImDrawData* dd) {
+    SDL_Texture* prev = SDL_GetRenderTarget(r);
+    SDL_SetRenderTarget(r, sharp);
+    SDL_SetRenderScale(r, dd->FramebufferScale.x, dd->FramebufferScale.y);
+    SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
+    SDL_RenderClear(r);
+    drawImGui(dd, r);
+    SDL_Texture* src = sharp;
+    for (size_t i = 0; i < chain.size(); ++i) {
+      reduce(r, src, chain[i], chainStep[i]);
+      src = chain[i];
+    }
+    taps(r, src, blurA, 0.5f, true);
+    taps(r, blurA, blurB, 1.5f, true);
+    taps(r, blurB, blurA, 2.5f, true);
+    // Sampled by the main pass with ordinary alpha blending.
+    for (SDL_Texture* t : chain) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND), SDL_SetTextureAlphaModFloat(t, 1.0f);
+    for (SDL_Texture* t : {sharp, blurA, blurB}) SDL_SetTextureBlendMode(t, SDL_BLENDMODE_BLEND), SDL_SetTextureAlphaModFloat(t, 1.0f);
+    SDL_SetRenderTarget(r, prev);
+  }
+};
+GlassPipeline g_glass;
+
+// Before ImGui::NewFrame(): targets sized to the window, handed to the UI.
+void prepareGlass(SDL_Renderer* renderer) {
+  SDL_Window* window = SDL_GetRenderWindow(renderer);
+  int lw = 0, lh = 0, pw = 0, ph = 0;
+  SDL_GetWindowSize(window, &lw, &lh);
+  SDL_GetWindowSizeInPixels(window, &pw, &ph);
+  static const bool disabled = env("SHIBA_GLASS") == "0";  // plain tints, for comparisons
+  ui::glass_backend::Targets t;
+  if (!disabled && lw > 0 && g_glass.ensure(renderer, pw, ph, static_cast<float>(pw) / static_cast<float>(lw))) {
+    t.sharp = static_cast<ImTextureID>(reinterpret_cast<intptr_t>(g_glass.sharp));
+    t.blurred = static_cast<ImTextureID>(reinterpret_cast<intptr_t>(g_glass.blurA));
+    t.pixelSize = ImVec2(static_cast<float>(pw), static_cast<float>(ph));
+  }
+  ui::glass_backend::setTargets(t);
+}
+
 // ---- Rendering ---------------------------------------------------------------------------
 
 void renderFrame(SDL_Renderer* renderer, bool fixedStep) {
@@ -215,10 +394,23 @@ void renderFrame(SDL_Renderer* renderer, bool fixedStep) {
   ui::beginFrame();
   ImGui_ImplSDLRenderer3_NewFrame();
   ImGui_ImplSDL3_NewFrame();
+  if (static const bool scaleDebug = env("SHIBA_SCALE_DEBUG") == "1"; scaleDebug) {
+    SDL_Window* w = SDL_GetRenderWindow(renderer);
+    int lw = 0, lh = 0, pw = 0, ph = 0, ow = 0, oh = 0;
+    SDL_GetWindowSize(w, &lw, &lh);
+    SDL_GetWindowSizeInPixels(w, &pw, &ph);
+    SDL_GetCurrentRenderOutputSize(renderer, &ow, &oh);
+    char buf[256];
+    std::snprintf(buf, sizeof buf, "win %dx%d px %dx%d out %dx%d displayScale %.2f density %.2f io.fb %.2f", lw, lh, pw, ph, ow, oh,
+                  SDL_GetWindowDisplayScale(w), SDL_GetWindowPixelDensity(w), ImGui::GetIO().DisplayFramebufferScale.x);
+    static std::string last;
+    if (last != buf) SDL_Log("[scale] %s", buf), last = buf;
+  }
+  prepareGlass(renderer);
   // Screenshot frames advance 100ms each so entrance animations finish.
-  if (fixedStep) {
+  if (fixedStep || g_benchOffscreen) {
     ImGuiIO& io = ImGui::GetIO();
-    io.DeltaTime = 0.1f;
+    if (fixedStep) io.DeltaTime = 0.1f;
     // A hidden window reports display scale 1 on macOS while its backing store
     // is still high density; use the real pixel ratio for the off-screen target.
     int lw = 0, lh = 0, pw = 0, ph = 0;
@@ -231,13 +423,18 @@ void renderFrame(SDL_Renderer* renderer, bool fixedStep) {
   ui::drawFrame();
   drawUpgradeNote();
   ImGui::Render();
+  // The background changed: refresh the glass backdrop before the main pass samples it.
+  if (ImDrawData* backdrop = ui::glass_backend::pendingBackdrop()) {
+    g_glass.render(renderer, backdrop);
+    ui::glass_backend::backdropRendered();
+  }
   // ImGui works in window points; the renderer draws in pixels (also sets the
   // off-screen target's own view scale in screenshot mode).
   const ImVec2 fbScale = ImGui::GetIO().DisplayFramebufferScale;
   SDL_SetRenderScale(renderer, fbScale.x, fbScale.y);
   SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
   SDL_RenderClear(renderer);
-  ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer);
+  drawImGui(ImGui::GetDrawData(), renderer);
 }
 
 bool writeScreenshot(SDL_Renderer* renderer, const std::string& path) {
@@ -268,14 +465,50 @@ int minTimeout(int a, int b) {
 
 }  // namespace
 
+// The packaged app has no console: its log goes to <userData>/logs/shiba.log
+// (stderr too, so core/net messages land there). Kept under ~2 MB by rotating
+// to shiba.log.1 at startup. Runs from a terminal keep logging to the terminal.
+void startFileLog(const std::filesystem::path& dir) {
+#if defined(_WIN32)
+  if (_isatty(_fileno(stderr))) return;
+#else
+  if (isatty(STDERR_FILENO)) return;
+#endif
+  std::error_code ec;
+  std::filesystem::create_directories(dir, ec);
+  const auto file = dir / "shiba.log";
+  if (std::filesystem::exists(file, ec) && std::filesystem::file_size(file, ec) > 2u * 1024 * 1024)
+    std::filesystem::rename(file, dir / "shiba.log.1", ec);
+  if (std::freopen(file.string().c_str(), "a", stderr) == nullptr) return;
+  std::setvbuf(stderr, nullptr, _IOLBF, 0);
+  SDL_SetLogOutputFunction(
+      [](void*, int, SDL_LogPriority, const char* message) {
+        const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        char stamp[32];
+        std::strftime(stamp, sizeof stamp, "%Y-%m-%d %H:%M:%S", std::localtime(&now));
+        std::fprintf(stderr, "%s %s\n", stamp, message);
+      },
+      nullptr);
+  SDL_Log("---- Shiba Track started ----");
+}
+
 int main(int argc, char** argv) {
   watchQuitSignals();
-  const std::string screenshotPath = env("SHIBA_SCREENSHOT");
-  const std::string overlayShotPath = env("SHIBA_OVERLAY_SCREENSHOT");
+#if !defined(SHIBA_RELEASE_IDENTITY)
+  const std::string qaScript = qa::prepare();  // "" unless SHIBA_QA_SCRIPT is set
+#else
+  const std::string qaScript;
+#endif
+  const bool qaMode = !qaScript.empty();
+  const std::string screenshotPath = qaMode ? std::string() : env("SHIBA_SCREENSHOT");
+  const std::string overlayShotPath = qaMode ? std::string() : env("SHIBA_OVERLAY_SCREENSHOT");
   const bool screenshot = !screenshotPath.empty();
   const bool overlayShot = !overlayShotPath.empty();
-  const bool offscreen = screenshot || overlayShot;
+  const bool offscreen = screenshot || overlayShot || qaMode;
   g_upgradeNoteAllowed = !offscreen || env("SHIBA_DEBUG_STATE") == "upgrade-note";
+#if !defined(SHIBA_RELEASE_IDENTITY)
+  g_benchOffscreen = !offscreen && env("SHIBA_BENCH_OFFSCREEN") == "1";
+#endif
 
   const std::vector<std::string> args(argv, argv + argc);
   if (!offscreen) {
@@ -292,6 +525,8 @@ int main(int argc, char** argv) {
   // The hidden-to-tray app has no visible window, and the overlay is a window
   // too: closing the main window must never quit.
   SDL_SetHint(SDL_HINT_QUIT_ON_LAST_WINDOW_CLOSE, "0");
+  // Bench runs never take focus or show a Dock icon.
+  if (g_benchOffscreen) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
   if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS)) {
     SDL_Log("SDL_Init failed: %s", SDL_GetError());
     return 1;
@@ -301,7 +536,7 @@ int main(int argc, char** argv) {
   if (!offscreen) platform::registerUrlScheme();  // registerAuthProtocol(); no-op on macOS (Info.plist)
 
   SDL_WindowFlags flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-  if (offscreen || launchedHidden) flags |= SDL_WINDOW_HIDDEN;
+  if (offscreen || launchedHidden || g_benchOffscreen) flags |= SDL_WINDOW_HIDDEN;
   SDL_Window* window = SDL_CreateWindow("Shiba Track", 1200, 800, flags);
   if (window == nullptr) {
     SDL_Log("SDL_CreateWindow failed: %s", SDL_GetError());
@@ -346,6 +581,7 @@ int main(int argc, char** argv) {
       realData = true;
     }
     if (!dataDir.empty()) {
+      if (!offscreen) startFileLog(dataDir / "logs");
       stores = std::make_unique<core::StoreContext>(dataDir);
       std::string err;
       if (!stores->open(&err)) SDL_Log("Opening data in %s failed: %s", dataDir.string().c_str(), err.c_str());
@@ -375,7 +611,11 @@ int main(int argc, char** argv) {
   g_overlay = &overlayWindow;
 
   int exitCode = 0;
-  if (overlayShot) {
+  if (qaMode) {
+#if !defined(SHIBA_RELEASE_IDENTITY)
+    exitCode = qa::run(qaScript, window, renderer, qa::Callbacks{&renderFrame, &writeScreenshot});
+#endif
+  } else if (overlayShot) {
     ui::overlay::setForceHover(env("SHIBA_OVERLAY_HOVER") == "1");
     if (!env("SHIBA_OVERLAY_ACH").empty()) ui::overlay::showAchievementPopup(env("SHIBA_OVERLAY_ACH"));
     core::MainQueue::instance().drain();
@@ -444,7 +684,8 @@ int main(int argc, char** argv) {
     }));
 
     AppTray tray;
-    tray.create(opts.assetsDir + "/tray-icon.png", [] { showMainWindow(); },
+    if (!g_benchOffscreen)
+      tray.create(opts.assetsDir + "/tray-icon.png", [] { showMainWindow(); },
                 [] {
                   SDL_Event quit{};
                   quit.type = SDL_EVENT_QUIT;
@@ -453,9 +694,16 @@ int main(int argc, char** argv) {
     // app.on('activate') (Dock icon click). Clicking the overlay can activate
     // the app too; that must not reopen the main window.
     installReopenHandler([] {
-      if (g_overlay->interacting()) return;
+      if (g_benchOffscreen || g_overlay->interacting()) return;
       showMainWindow();
     });
+    // Dev check of the hidden start: show the window after a delay, as a tray click would.
+    if (const std::string ms = env("SHIBA_SHOW_AFTER_MS"); !ms.empty()) {
+      SDL_AddTimer(static_cast<Uint32>(std::atoi(ms.c_str())), [](void*, SDL_TimerID, Uint32) -> Uint32 {
+        core::MainQueue::instance().post([] { showMainWindow(); });
+        return 0;
+      }, nullptr);
+    }
 
     // Cold start with a deep link on the command line (Windows/Linux).
     if (auto url = platform::findDeepLink(args)) {
@@ -463,9 +711,17 @@ int main(int argc, char** argv) {
       core::MainQueue::instance().post([link] { handleDeepLink(link); });
     }
 
-    overlayWindow.setEnabled(ui::app().settings().showTimerOverlay);
+    overlayWindow.setEnabled(!g_benchOffscreen && ui::app().settings().showTimerOverlay);
     overlayWindow.setMainFocused(!launchedHidden);
-    if (!launchedHidden) {
+    SDL_Texture* benchTarget = nullptr;
+    if (g_benchOffscreen) {
+      int bw = 0, bh = 0;
+      SDL_GetWindowSizeInPixels(window, &bw, &bh);
+      benchTarget = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, bw, bh);
+      g_visible = true;  // renders as if shown
+      g_pendingFrames = 3;
+      SDL_Log("bench: off-screen %dx%d", bw, bh);
+    } else if (!launchedHidden) {
       SDL_ShowWindow(window);
       g_visible = true;
       g_pendingFrames = 3;
@@ -536,6 +792,10 @@ int main(int argc, char** argv) {
             case SDL_EVENT_WINDOW_FOCUS_LOST:
               if (isMain) overlayWindow.setMainFocused(false);
               break;
+            case SDL_EVENT_RENDER_TARGETS_RESET:
+            case SDL_EVENT_RENDER_DEVICE_RESET:
+              ui::invalidateBackdrop();  // target contents are gone
+              break;
             case SDL_EVENT_DROP_FILE:
               // macOS: SDL turns the kAEGetURL Apple Event (open-url) into a drop.
               if (ev.drop.data != nullptr && platform::isDeepLink(ev.drop.data)) handleDeepLink(ev.drop.data);
@@ -576,8 +836,15 @@ int main(int argc, char** argv) {
       }
       --g_pendingFrames;
       ImGui::SetCurrentContext(mainContext);
-      renderFrame(renderer, false);
-      SDL_RenderPresent(renderer);
+      if (benchTarget != nullptr) {
+        SDL_SetRenderTarget(renderer, benchTarget);
+        renderFrame(renderer, false);
+        SDL_FlushRenderer(renderer);
+        SDL_SetRenderTarget(renderer, nullptr);
+      } else {
+        renderFrame(renderer, false);
+        SDL_RenderPresent(renderer);
+      }
       ui::endFrame();
     }
 
@@ -592,6 +859,7 @@ int main(int argc, char** argv) {
     ui::services().codeTrackerStatus = nullptr;
     ui::services().resetCodeTracker = nullptr;
     tray.destroy();
+    if (benchTarget != nullptr) SDL_DestroyTexture(benchTarget);
     platform::shutdownNotifications();
   }
 
@@ -602,7 +870,9 @@ int main(int argc, char** argv) {
   // first frame (screenshots included), and a static std::thread still joinable
   // at exit ends the process in std::terminate.
   ui::shutdownAccounts();
+  ui::glass_backend::shutdown();
   ui::shutdown();
+  g_glass.destroy();
   ImGui_ImplSDLRenderer3_Shutdown();
   ImGui_ImplSDL3_Shutdown();
   ImGui::DestroyContext(mainContext);

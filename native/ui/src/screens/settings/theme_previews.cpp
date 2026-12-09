@@ -81,7 +81,7 @@ void textAt(P& p, const char* s, float x, float y, float size, int weight, ImU32
   ImFont* f = font(weight);
   const float isz = imguiSize(f, size);
   const float tx = centered ? x - sz.x * 0.5f : x;
-  p.dl->AddText(f, isz, p.at(tx, y - isz * 0.5f), col, s);
+  addTextCrisp(p.dl, f, isz, p.at(tx, y - isz * 0.5f), col, s);
 }
 
 // ---- painters ----
@@ -203,15 +203,16 @@ void sakura(P& p) {
 
 void snow(P& p) {
   const float w = p.w, h = p.h;
-  p.band(0, h, hex("#cfe4ff"), hex("#eef6ff"));
-  p.rect(0, h * 0.82f, w, h * 0.18f, IM_COL32_WHITE);
-  p.dots(30, w, h * 0.85f, 2, rgba(255, 255, 255, 0.95f));
-  iconAt(p, IconId::Snowflake, w * 0.5f, h * 0.4f, h * 0.3f, hex("#7fb6ec"));
+  // The scene's night sky (#1b2846 -> #41608f) with a pale snowfield.
+  p.band(0, h, hex("#142039"), hex("#2f4a78"));
+  p.rect(0, h * 0.82f, w, h * 0.18f, hex("#c9d8ef"));
+  p.dots(30, w, h * 0.85f, 2, rgba(255, 255, 255, 0.9f));
+  iconAt(p, IconId::Snowflake, w * 0.5f, h * 0.4f, h * 0.3f, hex("#a9cdf5"));
 }
 
 void blizzard(P& p) {
   const float w = p.w, h = p.h;
-  p.fill(hex("#8aa3bf"), hex("#4a5f7a"));
+  p.fill(hex("#2a4168"), hex("#0d1a33"));  // the scene's storm sky (#0a1730 / #33517f)
   for (int i = 0; i < 30; ++i) {
     const float x = p.rnd() * w, y = p.rnd() * h;
     p.line(x, y, x - 6, y + 10, rgba(255, 255, 255, 0.75f), 1.4f);

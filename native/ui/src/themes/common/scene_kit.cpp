@@ -335,11 +335,13 @@ void Painter::fillPoly(const std::vector<ImVec2>& in, ImU32 col, bool concave) {
 }
 
 void Painter::fill(ImU32 col, bool concave) {
+  if (afterEmit) afterEmit(afterEmitUser);
   col = alphaMul(col, globalAlpha);
   for (const Sub& s : subs_) fillPoly(s.pts, col, concave);
 }
 
 void Painter::fillLinear(float x0, float y0, float x1, float y1, std::span<const GradientStop2> stops, bool concave) {
+  if (afterEmit) afterEmit(afterEmitUser);
   const int start = dl->VtxBuffer.Size;
   const ImU32 white = alphaMul(IM_COL32_WHITE, globalAlpha);
   for (const Sub& s : subs_) fillPoly(s.pts, white, concave);
@@ -347,6 +349,7 @@ void Painter::fillLinear(float x0, float y0, float x1, float y1, std::span<const
 }
 
 void Painter::stroke(ImU32 col, float width, LineCap cap) {
+  if (afterEmit) afterEmit(afterEmitUser);
   col = alphaMul(col, globalAlpha);
   float w = width * xf_.scale();
   if (w < 1.0f) {
@@ -391,6 +394,7 @@ void Painter::stroke(ImU32 col, float width, LineCap cap) {
 }
 
 void Painter::fillRect(float x, float y, float w, float h, ImU32 col) {
+  if (afterEmit) afterEmit(afterEmitUser);
   if (w <= 0 || h <= 0) return;
   beginPath();
   rect(x, y, w, h);
@@ -398,12 +402,14 @@ void Painter::fillRect(float x, float y, float w, float h, ImU32 col) {
 }
 
 void Painter::strokeRect(float x, float y, float w, float h, ImU32 col, float width) {
+  if (afterEmit) afterEmit(afterEmitUser);
   beginPath();
   rect(x, y, w, h);
   stroke(col, width);
 }
 
 void Painter::fillCircle(float cx, float cy, float r, ImU32 col) {
+  if (afterEmit) afterEmit(afterEmitUser);
   if (r <= 0) return;
   beginPath();
   arc(cx, cy, r, 0, 2 * kPi);
@@ -411,6 +417,7 @@ void Painter::fillCircle(float cx, float cy, float r, ImU32 col) {
 }
 
 void Painter::fillEllipse(float cx, float cy, float rx, float ry, float rot, ImU32 col) {
+  if (afterEmit) afterEmit(afterEmitUser);
   if (rx <= 0 || ry <= 0) return;
   beginPath();
   ellipse(cx, cy, rx, ry, rot, 0, 2 * kPi);
@@ -418,6 +425,7 @@ void Painter::fillEllipse(float cx, float cy, float rx, float ry, float rot, ImU
 }
 
 void Painter::strokeLine(float x0, float y0, float x1, float y1, ImU32 col, float width, LineCap cap) {
+  if (afterEmit) afterEmit(afterEmitUser);
   beginPath();
   moveTo(x0, y0);
   lineTo(x1, y1);
@@ -471,6 +479,264 @@ void transformVertices(ImDrawList* dl, int vtxStart, const Xform& xf) {
   for (int i = vtxStart; i < dl->VtxBuffer.Size; ++i) dl->VtxBuffer[i].pos = xf.apply(dl->VtxBuffer[i].pos);
 }
 
+// ---- Sprites in the font atlas ----------------------------------------------------------
+
+namespace {
+
+// Sprite slots. Index 0 is the glow; 1.. are discs with texel radius 3, 6, 12, 24
+// (a disc is drawn from the smallest sprite that is not minified by more than
+// ~1.5x, so its 1-texel anti-aliased edge stays about one device pixel wide).
+constexpr int kGlowTexels = 64;
+constexpr int kDiscRadii[] = {3, 6, 12, 24};
+constexpr int kDiscCount = 4;
+constexpr int kSoftDiscRadius = 16;  // soft disc: wide Gaussian-ish rim
+constexpr int kSlotCount = 1 + kDiscCount + 1;
+
+struct Sprites {
+  ImFontAtlas* atlas = nullptr;
+  ImFontAtlasRectId ids[kSlotCount];
+  ImVec2 uv0[kSlotCount], uv1[kSlotCount];
+  int frame = -1;
+  int generation = 0;
+  bool ok = false;
+  Sprites() {
+    for (auto& id : ids) id = ImFontAtlasRectId_Invalid;
+  }
+};
+Sprites g_sprites;
+
+int slotSize(int slot) {
+  if (slot == 0) return kGlowTexels;
+  if (slot <= kDiscCount) return kDiscRadii[slot - 1] * 2 + 2;
+  return kSoftDiscRadius * 2 + 2;
+}
+
+float slotAlpha(int slot, float x, float y) {
+  const int n = slotSize(slot);
+  const float c = n * 0.5f;
+  const float d = std::sqrt((x - c) * (x - c) + (y - c) * (y - c));
+  if (slot == 0) {
+    // Gaussian falloff reaching exactly 0 at the rim; the outermost texel ring
+    // stays empty so bilinear filtering never pulls in a neighbour glyph.
+    const float r = std::min(1.0f, d / (c - 1.0f));
+    const float e = std::exp(-4.0f);
+    return std::max(0.0f, (std::exp(-4.0f * r * r) - e) / (1.0f - e));
+  }
+  if (slot <= kDiscCount) {
+    const float R = static_cast<float>(kDiscRadii[slot - 1]);
+    return std::clamp(R - d + 0.5f, 0.0f, 1.0f);
+  }
+  const float R = static_cast<float>(kSoftDiscRadius);
+  const float t = std::clamp((R - d) / (R * 0.55f), 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+void writeSprite(ImFontAtlas* atlas, int slot, const ImFontAtlasRect& r) {
+  ImTextureData* tex = atlas->TexData;
+  if (tex == nullptr || tex->Pixels == nullptr) return;
+  for (int y = 0; y < r.h; ++y)
+    for (int x = 0; x < r.w; ++x) {
+      // Sample the profile at texel centres, 4x supersampled.
+      float a = 0.0f;
+      for (int sy = 0; sy < 2; ++sy)
+        for (int sx = 0; sx < 2; ++sx) a += slotAlpha(slot, x + 0.25f + 0.5f * sx, y + 0.25f + 0.5f * sy);
+      const auto a8 = static_cast<unsigned char>(std::clamp(a * 0.25f, 0.0f, 1.0f) * 255.0f + 0.5f);
+      unsigned char* p = static_cast<unsigned char*>(tex->GetPixelsAt(r.x + x, r.y + y));
+      if (tex->Format == ImTextureFormat_Alpha8) {
+        p[0] = a8;
+      } else {
+        p[0] = p[1] = p[2] = 255;
+        p[3] = a8;
+      }
+    }
+  ImFontAtlasTextureBlockQueueUpload(atlas, tex, r.x, r.y, r.w, r.h);
+}
+
+// Resolves the sprite UVs once per frame, (re)packing them when the atlas is
+// new or lost them.
+const Sprites& sprites() {
+  Sprites& s = g_sprites;
+  if (ImGui::GetCurrentContext() == nullptr) return s;
+  const int frame = ImGui::GetFrameCount();
+  ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+  if (s.frame == frame && s.atlas == atlas) return s;
+  s.frame = frame;
+  if (s.atlas != atlas) {
+    for (auto& id : s.ids) id = ImFontAtlasRectId_Invalid;
+    s.atlas = atlas;
+  }
+  bool ok = atlas != nullptr && atlas->TexData != nullptr;
+  bool moved = false;
+  for (int i = 0; ok && i < kSlotCount; ++i) {
+    ImFontAtlasRect r;
+    if (s.ids[i] == ImFontAtlasRectId_Invalid || !atlas->GetCustomRect(s.ids[i], &r)) {
+      const int n = slotSize(i);
+      s.ids[i] = atlas->AddCustomRect(n, n, &r);
+      if (s.ids[i] == ImFontAtlasRectId_Invalid) {
+        ok = false;
+        break;
+      }
+      writeSprite(atlas, i, r);
+    }
+    const ImVec2 tex(1.0f / atlas->TexData->Width, 1.0f / atlas->TexData->Height);
+    const ImVec2 uv0(r.x * tex.x, r.y * tex.y), uv1((r.x + r.w) * tex.x, (r.y + r.h) * tex.y);
+    if (uv0.x != s.uv0[i].x || uv0.y != s.uv0[i].y || uv1.x != s.uv1[i].x || uv1.y != s.uv1[i].y) moved = true;
+    s.uv0[i] = uv0;
+    s.uv1[i] = uv1;
+  }
+  if (moved) ++s.generation;
+  s.ok = ok;
+  return s;
+}
+
+void spriteQuad(ImDrawList* dl, int slot, ImVec2 c, float rx, float ry, float rot, ImU32 col) {
+  if ((col & IM_COL32_A_MASK) == 0 || rx <= 0.0f || ry <= 0.0f) return;
+  const Sprites& s = sprites();
+  if (!s.ok) {
+    dl->AddEllipseFilled(c, ImVec2(rx, ry), alphaMul(col, slot == 0 ? 0.35f : 1.0f), rot);
+    return;
+  }
+  // The quad covers the whole sprite cell including its transparent margin.
+  const float n = static_cast<float>(slotSize(slot));
+  float inner = n * 0.5f;
+  if (slot == 0) inner -= 1.0f;
+  else if (slot <= kDiscCount) inner = static_cast<float>(kDiscRadii[slot - 1]);
+  else inner = static_cast<float>(kSoftDiscRadius);
+  const float k = (n * 0.5f) / inner;
+  const float ex = rx * k, ey = ry * k;
+  const ImVec2 uv0 = s.uv0[slot], uv1 = s.uv1[slot];
+  dl->PrimReserve(6, 4);
+  if (rot == 0.0f) {
+    dl->PrimRectUV(ImVec2(c.x - ex, c.y - ey), ImVec2(c.x + ex, c.y + ey), uv0, uv1, col);
+    return;
+  }
+  const float cs = std::cos(rot), sn = std::sin(rot);
+  auto P = [&](float x, float y) { return ImVec2(c.x + x * cs - y * sn, c.y + x * sn + y * cs); };
+  dl->PrimQuadUV(P(-ex, -ey), P(ex, -ey), P(ex, ey), P(-ex, ey), uv0, ImVec2(uv1.x, uv0.y), uv1, ImVec2(uv0.x, uv1.y),
+                 col);
+}
+
+}  // namespace
+
+void glow(ImDrawList* dl, ImVec2 c, float radius, ImU32 col) { spriteQuad(dl, 0, c, radius, radius, 0.0f, col); }
+
+void glowEllipse(ImDrawList* dl, ImVec2 c, float rx, float ry, ImU32 col, float rot) {
+  spriteQuad(dl, 0, c, rx, ry, rot, col);
+}
+
+void dot(ImDrawList* dl, ImVec2 c, float radius, ImU32 col, float soft) {
+  if (soft > 0.0f) {
+    // Blend a hard disc with the soft-rim sprite by widening the radius.
+    spriteQuad(dl, kDiscCount + 1, c, radius * (1.0f + 0.6f * soft), radius * (1.0f + 0.6f * soft), 0.0f, col);
+    return;
+  }
+  const float density = dl->_InvFringeScale > 0.0f ? dl->_InvFringeScale : 1.0f;
+  const float px = radius * density;  // radius in device pixels
+  int slot = kDiscCount;
+  for (int i = 0; i < kDiscCount; ++i)
+    if (static_cast<float>(kDiscRadii[i]) >= px) {  // only minify: magnified discs look square
+      slot = 1 + i;
+      break;
+    }
+  if (px > static_cast<float>(kDiscRadii[kDiscCount - 1])) {
+    dl->AddCircleFilled(c, radius, col);  // big discs: real geometry stays crisp
+    return;
+  }
+  spriteQuad(dl, slot, c, radius, radius, 0.0f, col);
+}
+
+void vband(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 top, ImU32 bottom) {
+  if (((top | bottom) & IM_COL32_A_MASK) == 0 || y1 <= y0 || x1 <= x0) return;
+  dl->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x1, y1), top, top, bottom, bottom);
+}
+
+void lightShaft(ImDrawList* dl, ImVec2 top, float topHalf, ImVec2 bottom, float bottomHalf, ImU32 col, float endFade) {
+  if ((col & IM_COL32_A_MASK) == 0) return;
+  const ImVec2 uv = dl->_Data->TexUvWhitePixel;
+  const ImU32 c0 = col, cb = alphaMul(col, endFade), z = col & ~IM_COL32_A_MASK;
+  dl->PrimReserve(12, 6);
+  const unsigned i = dl->_VtxCurrentIdx;
+  dl->PrimWriteVtx(ImVec2(top.x - topHalf, top.y), uv, z);
+  dl->PrimWriteVtx(top, uv, c0);
+  dl->PrimWriteVtx(ImVec2(top.x + topHalf, top.y), uv, z);
+  dl->PrimWriteVtx(ImVec2(bottom.x - bottomHalf, bottom.y), uv, z);
+  dl->PrimWriteVtx(bottom, uv, cb);
+  dl->PrimWriteVtx(ImVec2(bottom.x + bottomHalf, bottom.y), uv, z);
+  static constexpr ImDrawIdx kIdx[12] = {0, 1, 4, 0, 4, 3, 1, 2, 5, 1, 5, 4};
+  for (ImDrawIdx k : kIdx) dl->PrimWriteIdx(static_cast<ImDrawIdx>(i + k));
+}
+
+int spriteGeneration() { return sprites().generation; }
+
+// ---- Owned textures ---------------------------------------------------------------------
+
+namespace {
+std::vector<ImTextureData*>& dyingTextures() {
+  static std::vector<ImTextureData*> v;
+  return v;
+}
+std::vector<ImTextureData*>& uploadingTextures() {
+  static std::vector<ImTextureData*> v;
+  return v;
+}
+}  // namespace
+
+void pumpTextures() {
+  auto& up = uploadingTextures();
+  for (size_t i = 0; i < up.size();) {
+    if (up[i]->Status == ImTextureStatus_OK) {
+      up[i]->DestroyPixels();
+      up.erase(up.begin() + static_cast<long>(i));
+    } else {
+      ++i;
+    }
+  }
+  auto& dying = dyingTextures();
+  for (size_t i = 0; i < dying.size();) {
+    if (dying[i]->Status == ImTextureStatus_Destroyed) {
+      ImGui::UnregisterUserTexture(dying[i]);
+      delete dying[i];
+      dying.erase(dying.begin() + static_cast<long>(i));
+    } else {
+      ++i;
+    }
+  }
+}
+
+unsigned char* OwnedTexture::begin(int w, int h) {
+  release();
+  tex_ = new ImTextureData();
+  tex_->Create(ImTextureFormat_RGBA32, w, h);
+  w_ = w;
+  h_ = h;
+  return tex_->Pixels;
+}
+
+void OwnedTexture::commit() {
+  if (tex_ == nullptr) return;
+  tex_->UseColors = true;
+  tex_->UsedRect = ImTextureRect{0, 0, static_cast<unsigned short>(w_), static_cast<unsigned short>(h_)};
+  ImGui::RegisterUserTexture(tex_);
+  uploadingTextures().push_back(tex_);
+}
+
+void OwnedTexture::release() {
+  if (tex_ == nullptr) return;
+  std::erase(uploadingTextures(), tex_);
+  if (ImGui::GetCurrentContext() == nullptr) {
+    delete tex_;  // exit: the backend already released every texture with the context
+  } else {
+    tex_->WantDestroyNextFrame = true;
+    dyingTextures().push_back(tex_);
+  }
+  tex_ = nullptr;
+  w_ = h_ = 0;
+}
+
+bool OwnedTexture::valid() const { return tex_ != nullptr && tex_->Status != ImTextureStatus_Destroyed; }
+
+ImTextureRef OwnedTexture::ref() const { return tex_ ? tex_->GetTexRef() : ImTextureRef(); }
+
 // ---- StaticLayer ----------------------------------------------------------------------
 
 bool StaticLayer::replay(ImDrawList* dl, ImVec2 origin, float width, float height) {
@@ -483,6 +749,7 @@ bool StaticLayer::replay(ImDrawList* dl, ImVec2 origin, float width, float heigh
     if (l.x != uvLine_.x || l.y != uvLine_.y || l.z != uvLine_.z || l.w != uvLine_.w) return false;
   }
   if (dl->_CmdHeader.TexRef._TexData != texData_ || dl->_CmdHeader.TexRef._TexID != texId_) return false;
+  if (spriteGen_ != spriteGeneration()) return false;
   if (vtx_.empty()) return true;
 
   const ImVec2 d(origin.x - origin_.x, origin.y - origin_.y);
@@ -525,6 +792,7 @@ void StaticLayer::end(ImDrawList* dl, int vtx0, ImVec2 origin, float width, floa
   uvLine_ = dl->_Data->TexUvLines ? dl->_Data->TexUvLines[1] : ImVec4(0, 0, 0, 0);
   texData_ = dl->_CmdHeader.TexRef._TexData;
   texId_ = dl->_CmdHeader.TexRef._TexID;
+  spriteGen_ = spriteGeneration();
   valid_ = true;
 }
 

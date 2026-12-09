@@ -79,6 +79,12 @@ bool fileViewer(const NoteFile& file, float width) {
   const ImVec2 ba(o.x, y);
   const float innerW = width - 2;
   float bodyH = 0;
+  // The PDF view is its own child window (drawn after this list): its glass goes down first.
+  if (file.kind == NoteFileKind::Pdf) {
+    GlassStyle gs;
+    gs.rounding = t.radiusSm;  // the viewer's own corners
+    glassPanel(dl, ba, ImVec2(o.x + width, y + vh72 + 2), gs);
+  }
   // Background first; the contents are drawn over it.
   dl->ChannelsSplit(2);
   dl->ChannelsSetCurrent(1);
@@ -90,7 +96,8 @@ bool fileViewer(const NoteFile& file, float width) {
         const float s = std::min({1.0f, innerW / std::max(1.0f, n.x), vh72 / std::max(1.0f, n.y)});
         const ImVec2 sz(std::floor(n.x * s), std::floor(n.y * s));
         const ImVec2 ia(ba.x + 1 + (innerW - sz.x) * 0.5f, ba.y + 1);
-        drawImage(dl, *tex, ia, ImVec2(ia.x + sz.x, ia.y + sz.y), ImageFit::Fill);
+        drawImage(dl, *tex, ia, ImVec2(ia.x + sz.x, ia.y + sz.y), ImageFit::Fill,
+                  sz.x >= innerW - 1 ? t.radiusLg - 1 : t.radiusSm);
         bodyH = sz.y;
       } else if (rich::imageMissing(file.path)) {
         drawIcon(dl, IconId::Image, ImVec2(ba.x + width * 0.5f - 12, ba.y + 40), 24.0f, t.textTertiary);
@@ -117,7 +124,7 @@ bool fileViewer(const NoteFile& file, float width) {
     case NoteFileKind::Other: {
       const char* msg = "Preview isn\xE2\x80\x99t available for this file type.";
       const float mw = textSize(msg, 13.0f, 400).x;
-      drawText(dl, ImVec2(ba.x + 1 + (innerW - mw) * 0.5f, ba.y + 1 + 40), msg, TextStyle{13.0f, 400, t.textSecondary, 1.5f});
+      drawText(dl, ImVec2(ba.x + 1 + (innerW - mw) * 0.5f, ba.y + 1 + 40), msg, t.type.secondary);
       const ButtonOptions po{ButtonVariant::Primary};
       const ImVec2 bs = buttonSize("Open externally##fv-other", po);
       ImGui::SetCursorScreenPos(ImVec2(ba.x + 1 + (innerW - bs.x) * 0.5f, ba.y + 1 + 40 + 19.5f + 12));
@@ -129,10 +136,9 @@ bool fileViewer(const NoteFile& file, float width) {
   const ImVec2 bb(o.x + width, y + bodyH + 2);
   if (file.kind != NoteFileKind::Pdf) {
     dl->ChannelsSetCurrent(0);
-    dl->AddRectFilled(ba, bb, t.surface, t.radiusSm);
+    glassPanel(dl, ba, bb);  // glass card
     dl->ChannelsMerge();
   }
-  dl->AddRect(ba, bb, t.border, t.radiusSm, 1.0f);
   ImGui::SetCursorScreenPos(o);
   ImGui::Dummy(ImVec2(width, bb.y - o.y));
   ImGui::PopID();

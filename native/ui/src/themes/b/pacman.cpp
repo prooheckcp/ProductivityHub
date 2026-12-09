@@ -15,11 +15,17 @@
 #include <vector>
 
 #include "canvas.hpp"
+#include "themes/common/baked_layer.hpp"
 #include "scene_util.hpp"
 #include "shiba/ui/draw.hpp"
 
 namespace shiba::ui::themes_b {
 namespace {
+
+// Reskin: the maze grid is static per size, so it is baked once (a soft neon
+// line: a wide faint stroke under a thin one) and blitted as one quad. Outside
+// the Pacman struct, which is reset by assignment on remount.
+scene::BakedLayer g_grid;
 
 constexpr float PELLET_GAP = 46;
 constexpr float PAC_R = 14;
@@ -406,29 +412,42 @@ struct Pacman {
 
   void draw(double now) {
     const float tm = static_cast<float>(now);
-    // faint maze grid for flavour
-    const ImU32 grid = rgbaf(80, 110, 255, 0.10f);
-    for (float x = PELLET_GAP; x < width; x += PELLET_GAP) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
-      ctx.stroke(grid, 1);
-    }
-    for (float y = PELLET_GAP; y < height; y += PELLET_GAP) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-      ctx.stroke(grid, 1);
-    }
-    // pellets; a pellet that just came back pops in rather than blinking on
+    ImDrawList* dl = ctx.drawList();
+    const ImVec2 o = ctx.matrix().apply(0, 0);
+    // faint maze grid for flavour (baked neon lines)
+    g_grid.draw(dl, o, width, height, 1.0f, [&](scene::Painter& p) {
+      const float w = width, h = height;
+      for (int pass = 0; pass < 2; ++pass) {
+        const ImU32 col = pass == 0 ? rgbaf(80, 110, 255, 0.05f) : rgbaf(110, 140, 255, 0.10f);
+        const float lw = pass == 0 ? 5.0f : 1.0f;
+        for (float x = PELLET_GAP; x < w; x += PELLET_GAP) p.strokeLine(x, 0, x, h, col, lw);
+        for (float y = PELLET_GAP; y < h; y += PELLET_GAP) p.strokeLine(0, y, w, y, col, lw);
+      }
+    });
+    // pellets; a pellet that just came back pops in rather than blinking on.
+    // Sprite dots (one quad each); power pellets glow.
     for (const Pellet& p : pellets) {
       if (p.eaten) continue;
       const float age = p.bornAt > 0 ? static_cast<float>(std::min(1.0, (now - p.bornAt) / 250)) : 1.0f;
-      ctx.fillCircle(p.x, p.y, (p.big ? 5 + std::sin(tm / 200) : 2.0f) * age, p.big ? hex("#ffe4a3") : hex("#ffd98a"));
+      const ImVec2 c(o.x + p.x, o.y + p.y);
+      if (p.big) {
+        const float r = (5 + std::sin(tm / 200)) * age;
+        scene::glow(dl, c, r * 4.5f, rgbaf(255, 214, 140, 0.30f * age));
+        scene::dot(dl, c, r, hex("#ffe4a3"));
+      } else {
+        scene::dot(dl, c, 2.0f * age, hex("#ffd98a"));
+      }
     }
 
     const bool frightened = now < frightUntil;
     const bool flashing = frightened && frightUntil - now < FRIGHT_FLASH_MS;
+    // Soft coloured light under each ghost and around Pac-Man.
+    for (const Ghost& g : ghosts) {
+      if (g.state == GhostState::Eaten) continue;
+      const ImU32 c = g.state == GhostState::Fright ? hex("#5a6bff") : g.color;
+      scene::glow(dl, ImVec2(o.x + g.x, o.y + g.y), GHOST_R * 3.2f, mulAlpha(c, 0.22f));
+    }
+    if (deadAt == 0) scene::glow(dl, ImVec2(o.x + pac.x, o.y + pac.y), PAC_R * 3.6f, rgbaf(255, 225, 26, 0.24f));
     for (const Ghost& g : ghosts) drawGhost(g, now, flashing);
 
     // pac-man — animated mouth while alive, the classic closing wedge on death
@@ -473,6 +492,7 @@ struct Pacman {
       if (!sizeOnly) {
         // Fresh mount (React remount): all state starts over.
         *this = Pacman{};
+        g_grid.invalidate();
         life.needsBuild(f);
         simNow = f.time * 1000.0;
         best = readBest(BEST_KEY);

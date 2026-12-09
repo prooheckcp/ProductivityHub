@@ -45,6 +45,13 @@ void EventDrag::addZone(const ImRect& rect, const ImRect& visible, TimeMs daySta
 const EventDrag::Zone* EventDrag::zoneAt(ImVec2 p) const {
   for (auto it = zones_.rbegin(); it != zones_.rend(); ++it)
     if (it->visible.Contains(p)) return &*it;
+  // Just above or below a column (the pointer overshot the scroll area while
+  // dragging): still that column, so the drop isn't silently lost.
+  constexpr float kOvershootPx = 80.0f;
+  for (auto it = zones_.rbegin(); it != zones_.rend(); ++it)
+    if (p.x >= it->visible.Min.x && p.x < it->visible.Max.x && p.y >= it->visible.Min.y - kOvershootPx &&
+        p.y < it->visible.Max.y + kOvershootPx)
+      return &*it;
   return nullptr;
 }
 

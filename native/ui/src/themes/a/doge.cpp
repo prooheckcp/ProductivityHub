@@ -183,6 +183,19 @@ void drawDoge(const SceneFrame& f) {
     multiplyAlpha(dl, start, opacity);
   }
 
+  // ---- warm bokeh (reskin): soft sparkles drifting up at two depths, far ones
+  // slower and dimmer (parallax). Glow sprites, one quad each. ----
+  for (int i = 0; i < 12; ++i) {
+    const float depth = (i % 3 == 0) ? 1.0f : 0.45f;
+    const float speed = 6.0f + 10.0f * depth;
+    const float seedX = std::fmod(i * 0.618034f, 1.0f), seedP = std::fmod(i * 0.414214f, 1.0f);
+    const float y = std::fmod(seedP * (H + 80) - static_cast<float>(now) * speed, H + 80);
+    const float yy = y < 0 ? y + H + 80 : y;
+    const float x = W * seedX + std::sin(static_cast<float>(now) * 0.3f + i) * 18 * depth;
+    const float tw = 0.6f + 0.4f * std::sin(static_cast<float>(now) * 0.8f + i * 1.7f);
+    glow(dl, ImVec2(f.min.x + x, f.min.y + yy - 40), (10 + 14 * depth), rgbaf(255, 246, 214, (0.10f + 0.14f * depth) * tw));
+  }
+
   // ---- phrases ----
   if (f.dt > 0 || f.restarted) {
     while (now >= g.nextSpawn) spawn(g.nextSpawn);
@@ -202,14 +215,11 @@ void drawDoge(const SceneFrame& f) {
     const ImVec2 textPos(box.x, box.y + (lineH - comic.imguiSize(p.size)) * 0.5f);
     const ImVec2 origin(box.x + textW * 0.5f, box.y + lineH * 0.5f);
     const int start = dl->VtxBuffer.Size;
-    // text-shadow: 0 1px 2px rgba(255,255,255,.7) (the 1px dark halo is too faint to matter)
-    struct Tap {
-      float dx, dy, w;
-    };
-    static constexpr Tap kTaps[] = {{0, 1, 0.4f}, {-0.7f, 1, 0.15f}, {0.7f, 1, 0.15f}, {0, 0.3f, 0.15f}, {0, 1.7f, 0.15f}};
-    for (const Tap& tap : kTaps)
-      drawText(dl, comic, p.size, ImVec2(textPos.x + tap.dx, textPos.y + tap.dy), rgbaf(255, 255, 255, 0.7f * tap.w * opacity),
-               p.text, kLetter);
+    // text-shadow: 0 1px 2px rgba(255,255,255,.7). Reskin: a soft white halo
+    // sprite behind the phrase plus one offset copy, instead of five blurred
+    // text passes: softer, and two text draws instead of six.
+    glowEllipse(dl, origin, textW * 0.62f + p.size * 0.6f, lineH * 0.85f, rgbaf(255, 255, 255, 0.34f * opacity));
+    drawText(dl, comic, p.size, ImVec2(textPos.x, textPos.y + 1), rgbaf(255, 255, 255, 0.55f * opacity), p.text, kLetter);
     drawText(dl, comic, p.size, textPos, alphaMul(p.color, opacity), p.text, kLetter);
     // transform: translateY(ty) scale(sc) rotate(r) about the box centre
     Xform xf;
@@ -238,6 +248,10 @@ void drawDoge(const SceneFrame& f) {
     xf.rotate(rot);
     xf.translate(-pivot.x, -pivot.y);
     constexpr float kOpacity = 0.9f;
+    // Warm sunlit halo behind the doge and a soft contact shadow on the ground
+    // (outside the bob transform: the light and the floor stay put).
+    glowEllipse(dl, ImVec2(mn.x + w * 0.5f, mn.y + h * 0.45f), w * 0.95f, h * 0.85f, rgbaf(255, 236, 170, 0.45f));
+    glowEllipse(dl, ImVec2(mn.x + w * 0.5f, mx.y - h * 0.03f), w * (0.46f + by * 0.006f), h * 0.07f, rgbaf(74, 46, 0, 0.22f));
     const int start = dl->VtxBuffer.Size;
     if (!g.shadowTried) buildShadow(w);
     if (g.shadow) {

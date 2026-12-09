@@ -23,6 +23,7 @@
 #include "calendar_format.hpp"
 #include "calendar_views.hpp"
 #include "calendar_widgets.hpp"
+#include "../../widgets/util.hpp"
 #include "event_drag.hpp"
 #include "event_form_modal.hpp"
 #include "google_calendar_modal.hpp"
@@ -201,13 +202,17 @@ void googleButton() {
   bool hovered = false, held = false;
   const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
   ImDrawList* dl = w->DrawList;
-  dl->AddRectFilled(bb.Min, bb.Max, hovered ? t.surfaceHover : t.surface, t.radiusSm);
-  dl->AddRect(bb.Min, bb.Max, hovered ? mix(t.accent, t.border, 0.45f) : t.border, t.radiusSm, 1.0f);
+  // Secondary button look (it sits on the wallpaper next to New Event).
+  const detail::Interaction ia = detail::interaction(id, hovered, held);
+  dl->AddRectFilled(bb.Min, bb.Max, detail::lerpColor(t.controlBg, t.controlBgHover, ia.hover), t.radiusMd);
+  if (ia.press > 0.01f) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillPressed, ia.press), t.radiusMd);
+  drawInnerHighlight(dl, bb.Min, bb.Max, t.radiusMd, t.glassHighlight);
+  dl->AddRect(bb.Min, bb.Max, detail::lerpColor(t.inputBorder, t.inputBorderHover, ia.hover), t.radiusMd, 1.0f);
   const float cy = bb.GetCenter().y;
   float x = bb.Min.x + 13.0f;
   drawIcon(dl, IconId::Google, ImVec2(x, std::round(cy - 7.5f)), 15.0f, t.textSecondary);
   x += 15.0f + 7.0f;
-  drawText(dl, ImVec2(x, cy - 12.5f * 0.75f), label,
+  drawText(dl, ImVec2(x, std::round(cy - 12.5f * 0.75f)), label,
            TextStyle{12.5f, 600, hovered || connected ? t.textPrimary : t.textSecondary, 1.5f});
   x += tw + 7.0f;
   const ImVec2 dot(x + 3.5f, cy);
@@ -232,10 +237,11 @@ void googleButton() {
 BoxStyle navStyle() {
   const Tokens& t = tokens();
   BoxStyle s;
-  s.radius = t.radiusSm;
-  s.border = t.border;
-  s.bg = t.surface;
-  s.bgHover = t.surfaceHover;
+  s.radius = t.radiusMd;
+  s.border = t.inputBorder;
+  s.borderHover = t.inputBorderHover;
+  s.bg = t.controlBg;
+  s.bgHover = t.controlBgHover;
   s.text = t.textSecondary;
   s.textHover = t.textPrimary;
   return s;
@@ -403,8 +409,9 @@ void drawCalendar(const Route& route) {
     const float titleMax = std::max(0.0f, availW - viewsW - 12.0f - (titleX - p.x));
     TextStyle ts{17.0f, 650, t.onBgText, 1.5f};
     ts.shadow = true;
+    ts.letterSpacing = -0.2f;
     drawText(win->DrawList, ImVec2(titleX, cy - 17.0f * 0.75f),
-             ellipsize(formatViewTitle(view, s.anchorMs), titleMax, 17.0f, 650), ts);
+             ellipsize(formatViewTitle(view, s.anchorMs), titleMax, ts), ts);
 
     ImGui::SetCursorScreenPos(ImVec2(p.x + availW - viewsW, p.y));
     int current = 0;
@@ -422,14 +429,17 @@ void drawCalendar(const Route& route) {
     const ImVec2 p = win->DC.CursorPos;
     const float h = 12.5f * 1.5f + 16.0f + 2.0f;
     const ImRect r(p, ImVec2(p.x + availW, p.y + h));
-    win->DrawList->AddRectFilled(r.Min, r.Max, mix(t.danger, t.surface, 0.10f), t.radiusSm);
-    win->DrawList->AddRect(r.Min, r.Max, setAlpha(t.danger, 0.40f), t.radiusSm, 1.0f);
+    GlassStyle gs;
+    gs.rounding = t.radiusMd;
+    glassPanel(win->DrawList, r.Min, r.Max, gs);
+    win->DrawList->AddRectFilled(r.Min, r.Max, t.dangerSoft, t.radiusMd);
+    win->DrawList->AddRect(r.Min, r.Max, setAlpha(t.danger, 0.40f), t.radiusMd, 1.0f);
     drawText(win->DrawList, ImVec2(p.x + 13.0f, p.y + 9.0f), ellipsize(*m.error(), availW - 26.0f - 34.0f, 12.5f, 550),
              TextStyle{12.5f, 550, t.textPrimary, 1.5f});
     const ImRect x(ImVec2(r.Max.x - 13.0f - 22.0f, r.GetCenter().y - 11.0f), ImVec2(r.Max.x - 13.0f, r.GetCenter().y + 11.0f));
     const Hit h2 = hitRect("##dismiss-error", x);
     if (h2.hovered) {
-      win->DrawList->AddCircleFilled(x.GetCenter(), 11.0f, t.surfaceActive, 20);
+      win->DrawList->AddCircleFilled(x.GetCenter(), 11.0f, t.fillPressed, 20);
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
     const float xw = textWidth("×", 16.0f, 400);

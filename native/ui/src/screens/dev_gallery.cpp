@@ -15,6 +15,66 @@ void drawGallery(const Route& route) {
     button("New timer##hdr", ButtonOptions{ButtonVariant::Primary, IconId::Plus});
   });
 
+  // Reskin: the type scale and the DESIGN.md recipes.
+  {
+    const float colW = (ImGui::GetContentRegionAvail().x - 16.0f) * 0.5f;
+    ImGui::BeginGroup();
+    CardOptions co;
+    co.width = colW;
+    co.lift = false;
+    beginCard("type", co);
+    sectionLabel("Type scale");
+    text("01:24:07", t.type.display);
+    text("Page title", t.type.title);
+    text("Section heading", t.type.heading);
+    text("Subheading for list rows", t.type.subheading);
+    text("Body text reads at 13.5px with a 1.5 line height.", t.type.body);
+    text("Secondary text for descriptions and meta.", t.type.secondary);
+    text("Caption · 12px tertiary", t.type.caption);
+    endCard();
+    ImGui::EndGroup();
+    ImGui::SameLine(0, 16);
+    ImGui::BeginGroup();
+    co.width = colW;
+    beginCard("recipes", co);
+    sectionHeader("Today", "3 sessions", [] { button("View all##rec", ButtonOptions{ButtonVariant::Ghost}); });
+    ListRowOptions row;
+    row.icon = IconId::Timer;
+    row.title = "Deep work";
+    row.subtitle = "Started 9:30";
+    row.trailing = "1:12:40";
+    listRow("##row1", row);
+    row.icon = IconId::Code;
+    row.title = "Code review";
+    row.subtitle = "Started 11:05";
+    row.trailing = "0:41:08";
+    row.selected = true;
+    listRow("##row2", row);
+    divider(10);
+    static int chipSel = 0;
+    if (chip("##c1", "All", chipSel == 0)) chipSel = 0;
+    ImGui::SameLine(0, 6);
+    if (chip("##c2", "Work", chipSel == 1, IconId::Tag)) chipSel = 1;
+    ImGui::SameLine(0, 6);
+    if (chip("##c3", "Personal", chipSel == 2)) chipSel = 2;
+    ImGui::SameLine(0, 14);
+    badge("Done", Tone::Success);
+    ImGui::SameLine(0, 6);
+    badge("Due today", Tone::Warning);
+    ImGui::SameLine(0, 6);
+    badge("3 new", Tone::Accent);
+    endCard();
+    ImGui::EndGroup();
+    gap(16);
+    const float tileW = (ImGui::GetContentRegionAvail().x - 32.0f) / 3.0f;
+    statTile("##s1", "4h 12m", "Tracked today", IconId::Timer, tileW);
+    ImGui::SameLine(0, 16);
+    statTile("##s2", "18", "Tasks completed", IconId::Check, tileW);
+    ImGui::SameLine(0, 16);
+    statTile("##s3", "7 days", "Current streak", IconId::Trophy, tileW);
+    gap(16);
+  }
+
   beginCard("buttons");
   text("Buttons", TextStyle{15.0f, 650});
   gap(12);

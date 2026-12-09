@@ -38,7 +38,10 @@ bool drawClockWidgets() {
   if (soon.empty()) return false;
 
   const Tokens& t = tokens();
-  // Pill: padding 8px 14px, info column (name 13px / 650 max 180px, value 12px), max-width 300.
+  // Pill: padding 8px 14px, info column (name subheading max 180px, value caption tabular), max-width 300.
+  const TextStyle& ns = t.type.subheading;
+  TextStyle vs = t.type.caption;
+  vs.tabular = true;
   struct Pill {
     std::string name, value;
     float w;
@@ -47,15 +50,15 @@ bool drawClockWidgets() {
   float maxW = 0;
   for (const Soon& s : soon) {
     Pill p;
-    p.name = ellipsize(s.alarm->name, 180.0f, 13.0f, 650);
+    p.name = ellipsize(s.alarm->name, 180.0f, ns);
     p.value = formatAlarmTime(s.alarm->hour, s.alarm->minute) + " · " + formatCountdown(s.ms);
-    const float inner = std::max(textSize(p.name, 13.0f, 650).x, timers::tabularWidth(p.value, 12.0f, 400));
+    const float inner = std::max(textSize(p.name, ns).x, textSize(p.value, vs).x);
     p.w = std::min(300.0f, inner + 28.0f + 2.0f);
     maxW = std::max(maxW, p.w);
     pills.push_back(p);
   }
-  const float pillH = 2.0f + 16.0f + 13.0f * 1.5f + 2.0f + 12.0f * 1.5f;
-  const float gap = 12.0f;
+  const float pillH = std::round(2.0f + 16.0f + lineBox(ns) + 2.0f + lineBox(vs));
+  const float gap = space::x3;
   const float totalH = pillH * static_cast<float>(pills.size()) + gap * static_cast<float>(pills.size() - 1);
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImGui::Dummy(ImVec2(maxW, totalH));
@@ -70,20 +73,18 @@ bool drawClockWidgets() {
     const timers::Press press = timers::pressable("##clock-widget", bb);
     const ImGuiID id = ImGui::GetID("##lift");
     ImGui::PopID();
-    // :hover translateY(-4px) (200ms spring) and a deeper shadow (220ms).
-    const float lift = tween(id, press.hovered ? -4.0f : 0.0f, 200, Ease::Spring);
-    const float hoverT = tween(id + 1, press.hovered ? 1.0f : 0.0f, 220);
+    // Floating raised glass pill; hover lifts 2px with a deeper shadow (180ms).
+    const float lift = std::round(tween(id, press.hovered ? -2.0f : 0.0f, 180, Ease::Ease));
+    const float hoverT = tween(id + 1, press.hovered ? 1.0f : 0.0f, 160);
     const ImVec2 min(bb.Min.x, bb.Min.y + lift), max(bb.Max.x, bb.Max.y + lift);
     const float r = pillH * 0.5f;
-    Shadow md = t.shadowMd;
-    md.color = withAlpha(md.color, 1.0f - hoverT);
-    drawShadow(dl, min, max, r, md);
-    if (hoverT > 0) drawShadow(dl, min, max, r, Shadow{16.0f, 32.0f, rgba(0, 0, 0, 0.35f * hoverT)});
-    dl->AddRectFilled(min, max, t.surface, r);
-    dl->AddRect(min, max, t.cardBorder, r, 1.0f);
-    drawText(dl, ImVec2(min.x + 15.0f, min.y + 9.0f), p.name, TextStyle{13.0f, 650, t.textPrimary, 1.5f});
-    timers::drawTabular(dl, ImVec2(min.x + 15.0f, min.y + 9.0f + 13.0f * 1.5f + 2.0f), p.value,
-                        TextStyle{12.0f, 400, t.textTertiary, 1.5f});
+    GlassStyle gs;
+    gs.level = GlassLevel::Raised;
+    gs.rounding = r;
+    gs.elevation = 0.5f + 0.5f * hoverT;
+    glassPanel(dl, min, max, gs);
+    drawText(dl, ImVec2(min.x + 15.0f, min.y + 9.0f), p.name, ns);
+    drawText(dl, ImVec2(min.x + 15.0f, min.y + 9.0f + lineBox(ns) + 2.0f), p.value, vs);
     if (press.pressed) navigate("/clock");
   }
   dl->PopClipRect();

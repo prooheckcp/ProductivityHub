@@ -3,6 +3,7 @@
 #include <sqlite3.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <set>
 
@@ -96,7 +97,9 @@ std::shared_ptr<Database> Database::open(const std::filesystem::path& file, std:
 
 std::shared_ptr<Database> Database::open(const std::filesystem::path& file, const Options& options,
                                          std::string* error) {
+  static std::atomic<uint64_t> nextInstance{1};
   std::shared_ptr<Database> db(new Database());
+  db->instanceId_ = nextInstance.fetch_add(1);
   db->path_ = file;
   db->bus_ = options.bus;
   db->publish_ = options.publishEvents;
@@ -339,6 +342,17 @@ bool Database::backupTo(const std::filesystem::path& target, std::string* error)
         st.run();
       },
       error);
+}
+
+uint64_t Database::tableEpoch(std::string_view table) {
+  std::lock_guard<std::recursive_mutex> lk(mutex_);
+  const auto it = epochs_.find(std::string(table));
+  return it == epochs_.end() ? 0 : it->second;
+}
+
+void Database::bumpTableEpoch(std::string_view table) {
+  std::lock_guard<std::recursive_mutex> lk(mutex_);
+  ++epochs_[std::string(table)];
 }
 
 std::string Database::lastError() {

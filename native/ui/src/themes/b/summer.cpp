@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "canvas.hpp"
+#include "themes/common/scene_kit.hpp"
 #include "scene_util.hpp"
 #include "shiba/ui/draw.hpp"
 
@@ -73,12 +74,20 @@ struct Summer {
   }
 
   void drawSun(float elapsed) {
-    // soft glow
+    // soft glow (reskin: glow sprites, a wide warm halo and a bright corona)
     const float pulse = 1 + std::sin(elapsed * 0.8f) * 0.03f;
-    ctx.fillRadial(sunX, sunY, 6, sunX, sunY, 120 * pulse,
-                   {{0, rgbaf(255, 244, 190, 0.95f)}, {0.35f, rgbaf(255, 232, 154, 0.5f)}, {1, rgbaf(255, 232, 154, 0)}});
+    ImDrawList* dl = ctx.drawList();
+    const ImVec2 c = ctx.matrix().apply(sunX, sunY);
+    scene::glow(dl, c, 280 * pulse, rgbaf(255, 236, 170, 0.32f));
+    scene::glow(dl, c, 105 * pulse, rgbaf(255, 244, 190, 0.85f));
     // disk
-    ctx.fillCircle(sunX, sunY, 30, hex("#fff4c2"));
+    scene::dot(dl, c, 30, hex("#fff6cc"));
+    // distant islands resting on the horizon (the sea, drawn next, hides their
+    // lower halves); pale with distance
+    const float hz = horizonY;
+    ctx.fillCircle(width * 0.18f, hz + 26, 70, rgbaf(120, 178, 170, 0.5f));
+    ctx.fillCircle(width * 0.26f, hz + 34, 60, rgbaf(110, 168, 160, 0.55f));
+    ctx.fillCircle(width * 0.64f, hz + 18, 40, rgbaf(140, 190, 184, 0.4f));
   }
 
   void drawSea() {
@@ -160,12 +169,9 @@ struct Summer {
     const float r = b.size;
     ctx.save();
     ctx.translate(b.x, b.y);
-    // reflection blob on the water below
-    ctx.globalAlpha = 0.18f;
-    ctx.beginPath();
-    ctx.ellipse(0, r * 0.95f, r * 0.9f, r * 0.28f, 0, 0, kTau);
-    ctx.fill(IM_COL32_WHITE);
-    ctx.globalAlpha = 1;
+    // reflection on the water below (soft) and a hint of shadow
+    scene::glowEllipse(ctx.drawList(), ctx.matrix().apply(0, r * 0.95f), r * 1.2f, r * 0.4f, rgbaf(255, 255, 255, 0.28f));
+    scene::glowEllipse(ctx.drawList(), ctx.matrix().apply(0, r * 1.05f), r * 0.9f, r * 0.22f, rgbaf(10, 60, 100, 0.18f));
 
     ctx.rotate(b.angle);
     const int wedges = 6;
@@ -220,7 +226,8 @@ struct Summer {
     for (float x = 0; x < width; x += 42) {
       const float jitter = std::sin(x * 0.7f + elapsed * 2) * 4;
       const float by = edgeY(x + 20) + 10 + jitter;
-      ctx.fillCircle(x + (std::sin(x) + 1) * 10, by, 2 + std::fabs(std::sin(x + elapsed)) * 2, rgbaf(255, 255, 255, 0.5f));
+      scene::dot(ctx.drawList(), ctx.matrix().apply(x + (std::sin(x) + 1) * 10, by), 2 + std::fabs(std::sin(x + elapsed)) * 2,
+                 rgbaf(255, 255, 255, 0.55f));
     }
   }
 
@@ -358,6 +365,15 @@ struct Summer {
     drawSky();
     drawSun(elapsed);
     drawSea();
+    // haze over the far water, and a soft bloom where the sun hits the sea
+    {
+      ImDrawList* dl = f.dl;
+      const ImVec2 o = f.min;
+      scene::vband(dl, o.x, o.y + horizonY, o.x + width, o.y + horizonY + (shoreY - horizonY) * 0.35f, rgbaf(236, 250, 255, 0.45f),
+                   rgbaf(236, 250, 255, 0));
+      scene::glowEllipse(dl, ImVec2(o.x + sunX, o.y + horizonY + (shoreY - horizonY) * 0.4f), 60, (shoreY - horizonY) * 0.5f,
+                         rgbaf(255, 244, 205, 0.22f));
+    }
     drawSeaWaves(elapsed);
     drawGlitter(elapsed);
     for (const Ball& b : balls) drawBall(b);

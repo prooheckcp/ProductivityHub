@@ -162,6 +162,9 @@ class SupabaseClient {
                     bool maybeSingle = false);
   // .upsert(values, {onConflict}): Prefer: resolution=merge-duplicates.
   RestResult upsert(const std::string& table, const nlohmann::json& values, const std::string& onConflict = "");
+  // Same, with a per-request timeout and an optional abort flag (large snapshot uploads).
+  RestResult upsert(const std::string& table, const nlohmann::json& values, const std::string& onConflict, long timeoutMs,
+                    const std::atomic<bool>* cancel);
   RestResult rpc(const std::string& fn, const nlohmann::json& args = nlohmann::json::object());
 
   // ---- Storage ----

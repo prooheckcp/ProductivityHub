@@ -8,16 +8,20 @@
 #include FT_MULTIPLE_MASTERS_H
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <memory>
 #include <unordered_map>
 #include <vector>
 
+#include "font_loader_native.hpp"
 #include "shiba/platform/fonts.hpp"
+#include "shiba/ui/theme.hpp"
 
 namespace shiba::ui {
 namespace {
@@ -33,6 +37,9 @@ bool fontDebug() {
 }
 
 // ---- Face selection (FreeType probing) ------------------------------------------
+// Glyphs are rasterised by the OS where the platform offers it (CoreText on
+// macOS: see font_loader_native.hpp), else by FreeType. FreeType still probes
+// every face here: face index in a collection and whether it has a weight axis.
 
 struct ResolvedFace {
   unsigned faceNo = 0;       // face index | (named instance << 16)
@@ -142,6 +149,8 @@ struct State {
   std::map<int, LoadedFont> byWeight;                 // css weight -> font
   std::unordered_map<const ImFont*, float> boxScale;  // ImFont -> ImGui size per CSS px
   std::map<std::string, std::unique_ptr<platform::MappedFile>> files;
+  bool native = false;  // some source uses the native rasteriser
+  std::set<const ImFont*> snapped;  // primary on the native loader: whole ImGui sizes (fontload::snapSize)
 };
 
 State g;
@@ -171,6 +180,7 @@ struct Source {
   const platform::MappedFile* file = nullptr;
   ResolvedFace face;
   std::string name;
+  std::string postScriptName;
 };
 
 std::optional<Source> sourceFor(FontRole role, int weight) {
@@ -185,10 +195,13 @@ std::optional<Source> sourceFor(FontRole role, int weight) {
   s.file = file;
   s.face = resolveFace(*file, ff->postScriptName);
   s.name = ff->postScriptName.empty() ? ff->path : ff->postScriptName;
+  s.postScriptName = ff->postScriptName;
   return s;
 }
 
-void addSource(ImFontAtlas* atlas, const Source& s, int weight, bool merge, float sizePixels, ImFont* dst) {
+// Adds one source and returns its box scale (ImGui size of one em). Each
+// source's SizePixels is kBaseSize ems, so merged faces match the primary's em.
+float addSource(ImFontAtlas* atlas, const Source& s, int weight, bool merge, ImFont* dst, bool* native = nullptr) {
   ImFontConfig cfg;
   cfg.FontData = const_cast<unsigned char*>(s.file->data());
   cfg.FontDataSize = static_cast<int>(s.file->size());
@@ -196,26 +209,43 @@ void addSource(ImFontAtlas* atlas, const Source& s, int weight, bool merge, floa
   cfg.FontNo = s.face.faceNo;
   cfg.MergeMode = merge;
   cfg.DstFont = merge ? dst : nullptr;
-  cfg.SizePixels = sizePixels;
-  // macOS does not hint; light hinting keeps 1x Windows/Linux text crisp without
-  // changing advance widths.
-  cfg.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
-  std::string name = s.name.substr(0, 28);
-  if (s.face.hasWeightAxis) {
-    name += "@" + std::to_string(weight);
-    cfg.FontLoader = &g_varLoader;
+  float box = s.face.boxScale;
+  if (auto nativeBox = fontload::useNativeLoader(cfg, s.postScriptName, weight)) {
+    box = *nativeBox;
+    g.native = true;
+    if (native) *native = true;
+  } else {
+    // macOS does not hint; light hinting keeps 1x Windows/Linux text crisp without
+    // changing advance widths.
+    cfg.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
+    std::string name = s.name.substr(0, 28);
+    if (s.face.hasWeightAxis) {
+      name += "@" + std::to_string(weight);
+      cfg.FontLoader = &g_varLoader;
+    }
+    std::snprintf(cfg.Name, sizeof cfg.Name, "%s", name.c_str());
   }
-  std::snprintf(cfg.Name, sizeof cfg.Name, "%s", name.c_str());
+  cfg.SizePixels = kBaseSize * box;
+  if (fontDebug())
+    std::fprintf(stderr, "[fonts]   + %s loader=%s box=%.3f (freetype %.3f)\n", cfg.Name,
+                 cfg.FontLoader ? cfg.FontLoader->Name : "atlas", box, s.face.boxScale);
   atlas->AddFont(&cfg);
+  return box;
 }
 
 void buildFonts() {
   ImGuiIO& io = ImGui::GetIO();
   ImFontAtlas* atlas = io.Fonts;
-  for (auto& [w, lf] : g.byWeight)
-    if (lf.font != nullptr) atlas->RemoveFont(lf.font);
+  for (auto& [w, lf] : g.byWeight) {
+    if (lf.font == nullptr || g.boxScale.count(lf.font) == 0) continue;  // one font can serve several weights
+    fontload::forgetFont(lf.font);
+    g.boxScale.erase(lf.font);
+    atlas->RemoveFont(lf.font);
+  }
   g.byWeight.clear();
   g.boxScale.clear();
+  g.snapped.clear();
+  g.native = false;
   // Mappings are kept for the process lifetime: they cost address space, and
   // only the pages FreeType actually touched are resident.
 
@@ -228,17 +258,17 @@ void buildFonts() {
   for (int weight : kWeights) {
     auto primary = sourceFor(primaryRole, weight);
     if (!primary) continue;
-    const float primarySize = kBaseSize * primary->face.boxScale;
-    addSource(atlas, *primary, weight, false, primarySize, nullptr);
+    bool native = false;
+    const float box = addSource(atlas, *primary, weight, false, nullptr, &native);
     ImFont* f = atlas->Fonts.back();
+    if (native) g.snapped.insert(f);
     for (FontRole role : cjk) {
       auto src = sourceFor(role, weight >= 600 ? 600 : 400);
       if (!src) continue;
-      // Scale the merged face so its em matches the primary face's em.
-      addSource(atlas, *src, weight, true, kBaseSize * src->face.boxScale, f);
+      addSource(atlas, *src, weight, true, f);
     }
-    g.byWeight[weight] = LoadedFont{f, primary->face.boxScale};
-    g.boxScale[f] = primary->face.boxScale;
+    g.byWeight[weight] = LoadedFont{f, box};
+    g.boxScale[f] = box;
   }
   if (g.byWeight.empty()) {
     // No system font at all: ImGui's built-in font keeps the app usable.
@@ -247,7 +277,15 @@ void buildFonts() {
     g.boxScale[f] = 1.0f;
   }
   io.FontDefault = g.byWeight.begin()->second.font;
-  ImGui::GetStyle().FontSizeBase = 14.0f * g.byWeight.begin()->second.boxScale;  // body { font-size: 14px }
+  // Claim whole ImGui sizes for the type scale first, so the common sizes get
+  // their nearest one whatever screen draws first.
+  if (!g.snapped.empty()) {
+    const TypeScale& ts = tokens().type;
+    for (const TextStyle* st : {&ts.body, &ts.secondary, &ts.caption, &ts.label, &ts.heading, &ts.subheading, &ts.bodyStrong,
+                                &ts.button, &ts.statSmall, &ts.stat, &ts.title, &ts.display})
+      imguiSize(font(st->weight), st->size);
+  }
+  ImGui::GetStyle().FontSizeBase = imguiSize(io.FontDefault, 14.0f);  // body { font-size: 14px }
   g.dirty = false;
 }
 
@@ -263,7 +301,12 @@ bool initFonts(FontChoice choice, const std::string& language) {
   g_varLoader.LoaderShutdown = nullptr;
   g.choice = choice;
   g.language = language;
+  fontload::setLightText(ImGui::GetIO().Fonts, tokens().dark);
+  const auto t0 = std::chrono::steady_clock::now();
   buildFonts();
+  if (fontDebug())
+    std::fprintf(stderr, "[fonts] initFonts %.1f ms\n",
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
   g.initialized = true;
   return !g.byWeight.empty();
 }
@@ -282,7 +325,22 @@ void setFontLanguage(const std::string& language) {
 }
 
 void updateFonts() {
-  if (g.initialized && g.dirty) buildFonts();
+  if (!g.initialized) return;
+  if (g.dirty) {
+    fontload::setLightText(ImGui::GetIO().Fonts, tokens().dark);
+    buildFonts();
+    return;
+  }
+  // Dark themes draw light text, which native smoothing renders heavier: re-bake
+  // the glyphs in the other tone when the theme crosses over.
+  ImFontAtlas* atlas = ImGui::GetIO().Fonts;
+  const float density = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
+  for (ImFont* f : atlas->Fonts) f->CurrentRasterizerDensity = density;  // see font()
+  if (g.native && tokens().dark != fontload::lightText(atlas)) {
+    fontload::setLightText(atlas, tokens().dark);
+    for (auto& [w, lf] : g.byWeight)
+      if (lf.font != nullptr) ImFontAtlasFontDiscardBakes(atlas, lf.font, 0);
+  }
 }
 
 void shutdownFonts() {
@@ -297,12 +355,24 @@ ImFont* font(int cssWeight) {
   auto best = g.byWeight.begin();
   for (auto it = g.byWeight.begin(); it != g.byWeight.end(); ++it)
     if (std::abs(it->first - cssWeight) < std::abs(best->first - cssWeight)) best = it;
-  return best->second.font;
+  ImFont* f = best->second.font;
+  // ImGui keeps a font's bake density in the font, and updates it only for the
+  // font PushFont makes current. Fonts drawn straight with AddText would bake
+  // at density 1 and be stretched over a Retina framebuffer.
+  f->CurrentRasterizerDensity = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
+  return f;
 }
 
-float imguiSize(ImFont* f, float cssPx) {
+namespace {
+float boxScaleOf(const ImFont* f) {
   auto it = g.boxScale.find(f);
-  return cssPx * (it != g.boxScale.end() ? it->second : 1.0f);
+  return it != g.boxScale.end() ? it->second : 1.0f;
+}
+}  // namespace
+
+float imguiSize(ImFont* f, float cssPx) {
+  const float box = boxScaleOf(f);
+  return g.snapped.count(f) != 0 ? fontload::snapSize(f, cssPx, box) : cssPx * box;
 }
 
 void pushFont(float cssPx, int cssWeight) {
@@ -312,12 +382,45 @@ void pushFont(float cssPx, int cssWeight) {
 
 void popFont() { ImGui::PopFont(); }
 
-float glyphBoxHeight(float cssPx, int cssWeight) { return imguiSize(font(cssWeight), cssPx); }
+float glyphBoxHeight(float cssPx, int cssWeight) { return cssPx * boxScaleOf(font(cssWeight)); }
 
 ImVec2 textSize(std::string_view text, float cssPx, int cssWeight, float wrapWidth) {
   ImFont* f = font(cssWeight);
   const float size = imguiSize(f, cssPx);
-  return f->CalcTextSizeA(size, FLT_MAX, wrapWidth > 0 ? wrapWidth : 0.0f, text.data(), text.data() + text.size());
+  ImVec2 r = f->CalcTextSizeA(size, FLT_MAX, wrapWidth > 0 ? wrapWidth : 0.0f, text.data(), text.data() + text.size());
+  r.y *= cssPx * boxScaleOf(f) / size;  // line count x the glyph box, not the (whole) ImGui size
+  return r;
+}
+
+float addTextCrisp(ImDrawList* dl, ImFont* f, float size, ImVec2 pos, ImU32 col, std::string_view text) {
+  if (f == nullptr || dl == nullptr) return 0.0f;
+  ImFontBaked* baked = f->GetFontBaked(size);
+  if (baked == nullptr) return 0.0f;
+  const float scale = baked->Size > 0 ? size / baked->Size : 1.0f;
+  const float density = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
+  const ImDrawFlags savedFlags = dl->Flags;
+  dl->Flags |= ImDrawFlags_TextNoPixelSnap;
+  const char* b = text.data();
+  const char* e = text.data() + text.size();
+  float y = std::floor(pos.y * density) / density;
+  float x = 0.0f, widest = 0.0f;
+  while (b < e) {
+    unsigned int c = 0;
+    const int n = ImTextCharFromUtf8(&c, b, e);
+    b += n > 0 ? n : 1;
+    if (c == 0) break;
+    if (c == '\n') {
+      widest = std::max(widest, x);
+      x = 0.0f;
+      y += std::floor(size * density + 0.5f) / density;
+      continue;
+    }
+    if (c == '\r') continue;
+    f->RenderChar(dl, baked->Size, ImVec2(std::floor((pos.x + x) * density + 0.5f) / density, y), col, static_cast<ImWchar>(c));
+    x += baked->GetCharAdvance(static_cast<ImWchar>(c)) * scale;
+  }
+  dl->Flags = savedFlags;
+  return std::max(widest, x);
 }
 
 }  // namespace shiba::ui

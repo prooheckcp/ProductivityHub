@@ -9,6 +9,8 @@
 #include <vector>
 
 #include "canvas.hpp"
+#include "themes/common/baked_layer.hpp"
+#include "themes/common/scene_kit.hpp"
 #include "scene_util.hpp"
 #include "shiba/ui/draw.hpp"
 
@@ -69,6 +71,7 @@ struct Underwater {
   std::vector<Bubble> bubbles;
   std::vector<Coral> corals;
   MorphLayer coralMorph;
+  scene::BakedLayer farReef;  // reskin: distant reef silhouettes, baked per size
   Shark shark{};
   ImVec2 mouse{-9999, -9999};
   double simTime = 0;
@@ -109,18 +112,39 @@ struct Underwater {
   // Sunlight beams fanning down from the surface ('lighter' compositing in the
   // canvas; plain alpha blending here).
   void drawRays(float elapsed) {
+    // Reskin: soft-edged shafts (bright core, transparent edges) instead of
+    // hard trapezoids; each breathes slowly.
     const int rays = 5;
+    ImDrawList* dl = ctx.drawList();
+    const ImVec2 o = ctx.matrix().apply(0, 0);
     for (int i = 0; i < rays; ++i) {
       const float sway = std::sin(elapsed * 0.22f + i * 1.3f) * 50;
       const float topX = (i + 0.5f) / rays * width + sway;
-      ctx.beginPath();
-      ctx.moveTo(topX - 34, 0);
-      ctx.lineTo(topX + 34, 0);
-      ctx.lineTo(topX + 150, height);
-      ctx.lineTo(topX + 10, height);
-      ctx.closePath();
-      ctx.fillLinear(ImVec2(topX, 0), ImVec2(topX + 80, height),
-                     {{0, rgbaf(200, 240, 255, 0.16f)}, {0.6f, rgbaf(200, 240, 255, 0.05f)}, {1, rgbaf(200, 240, 255, 0)}});
+      const float pulse = 0.75f + 0.25f * std::sin(elapsed * 0.35f + i * 2.3f);
+      scene::lightShaft(dl, ImVec2(o.x + topX, o.y), 40.0f + 14 * (i % 2), ImVec2(o.x + topX + 80, o.y + height * 0.95f),
+                        120.0f + 30 * (i % 3), rgbaf(200, 240, 255, 0.2f * pulse), 0.05f);
+    }
+  }
+
+  // Distant reef: two rows of rounded rock and coral silhouettes, bluer with
+  // distance (aerial perspective under water).
+  void drawFarReef(scene::Painter& p) {
+    scene::SeededRng rng(0x5EAu);
+    for (int layer = 0; layer < 2; ++layer) {
+      const ImU32 col = layer == 0 ? rgbaf(30, 96, 130, 0.28f) : rgbaf(18, 70, 102, 0.4f);
+      const float base = floorY + 6 - (layer == 0 ? 24 : 0);
+      float x = -40;
+      while (x < width + 40) {
+        const float w = 70 + rng.f() * 140, h = (layer == 0 ? 60 : 30) + rng.f() * (layer == 0 ? 80 : 40);
+        p.fillEllipse(x + w * 0.5f, base, w * 0.6f, h, 0, col);
+        // a fan coral or two on the far ridge
+        if (layer == 0 && rng.f() < 0.5f) {
+          const float fx = x + w * 0.5f, fy = base - h * 0.8f;
+          for (int k = -2; k <= 2; ++k)
+            p.strokeLine(fx, fy + 30, fx + k * 14, fy - 20 - std::abs(k) * -4.0f, rgbaf(40, 110, 140, 0.25f), 3, scene::LineCap::Round);
+        }
+        x += w * 0.7f;
+      }
     }
   }
 
@@ -173,7 +197,13 @@ struct Underwater {
     ctx.fill(col);
   }
 
-  void drawFish(const Fish& f) {
+  void drawFish(const Fish& fIn) {
+    // Depth: smaller fish are further away, so more water tints them.
+    Fish f = fIn;
+    const float haze = (1.0f - std::clamp((f.size - 9.0f) / 9.0f, 0.0f, 1.0f)) * 0.4f;
+    const ImU32 water = IM_COL32(16, 92, 130, 255);
+    f.body = ui::mix(water, f.body, haze);
+    f.fin = ui::mix(water, f.fin, haze);
     const float s = f.size;
     const float angle = std::atan2(f.vy, f.vx);
     ctx.save();
@@ -185,10 +215,13 @@ struct Underwater {
     tri(-s * 0.75f, 0, -s * 1.5f, -s * 0.55f + wag * s, -s * 1.5f, s * 0.55f + wag * s, f.fin);
     // dorsal fin
     tri(-s * 0.1f, -s * 0.45f, -s * 0.5f, -s * 0.95f, s * 0.25f, -s * 0.4f, f.fin);
-    // body
+    // body, with a soft light from above
     ctx.beginPath();
     ctx.ellipse(0, 0, s, s * 0.58f, 0, 0, kTau);
     ctx.fill(f.body);
+    ctx.beginPath();
+    ctx.ellipse(s * 0.08f, -s * 0.2f, s * 0.66f, s * 0.22f, 0, 0, kTau);
+    ctx.fill(rgbaf(255, 255, 255, 0.15f));
     // eye
     ctx.fillCircle(s * 0.55f, -s * 0.12f, s * 0.16f, IM_COL32_WHITE);
     ctx.fillCircle(s * 0.6f, -s * 0.12f, s * 0.08f, hex("#20303a"));
@@ -242,11 +275,12 @@ struct Underwater {
   }
 
   void drawBubble(const Bubble& b) {
-    ctx.beginPath();
-    ctx.arc(b.x, b.y, b.r, 0, kTau);
-    ctx.fill(rgbaf(255, 255, 255, 0.12f));
-    ctx.stroke(rgbaf(255, 255, 255, 0.4f), 1);
-    ctx.fillCircle(b.x - b.r * 0.3f, b.y - b.r * 0.3f, b.r * 0.28f, rgbaf(255, 255, 255, 0.55f));
+    // Sprite fill + one AA ring + sprite glint.
+    ImDrawList* dl = ctx.drawList();
+    const ImVec2 p = ctx.matrix().apply(b.x, b.y);
+    scene::dot(dl, p, b.r, rgbaf(255, 255, 255, 0.10f));
+    dl->AddCircle(p, b.r, rgbaf(255, 255, 255, 0.42f), b.r < 3 ? 10 : 14, 1.0f);
+    scene::dot(dl, ImVec2(p.x - b.r * 0.3f, p.y - b.r * 0.3f), b.r * 0.3f, rgbaf(255, 255, 255, 0.6f));
   }
 
   // --- simulation ----------------------------------------------------------
@@ -348,6 +382,14 @@ struct Underwater {
     const float elapsed = static_cast<float>(f.time);
     ctx.begin(f.dl, f.min);
     drawRays(elapsed);
+    // marine snow: tiny motes drifting down slowly, far behind everything
+    for (int i = 0; i < 28; ++i) {
+      const float k = std::fmod(i * 0.618034f, 1.0f), j = std::fmod(i * 0.754877f, 1.0f);
+      float y = std::fmod(j * (height + 40) + elapsed * (5 + 6 * k), height + 40) - 20;
+      const float x = k * width + std::sin(elapsed * 0.3f + i) * 12;
+      scene::dot(f.dl, ImVec2(f.min.x + x, f.min.y + y), 0.8f + 1.2f * j, rgbaf(210, 240, 255, 0.18f + 0.14f * k), 0.6f);
+    }
+    farReef.draw(f.dl, f.min, f.max.x - f.min.x, f.max.y - f.min.y, 1.0f, [&](scene::Painter& p) { drawFarReef(p); });
     drawDepth();
     drawFloor();
     // Every coral joint moves linearly with its sway, so the corals are

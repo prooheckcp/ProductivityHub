@@ -17,31 +17,33 @@ namespace {
 using timers::Press;
 using timers::pressable;
 
-// .clock-form__toggle / .clock-form__day: bordered buttons, the active one accent-styled.
-enum class PillStyle { Toggle, Day };
-bool pillButton(const char* id, const char* label, ImVec2 min, ImVec2 size, bool active, PillStyle style) {
+// .clock-form__day: a 40px day chip. Off: sunken glass with the input border
+// (hover strengthens it); on: the primary accent fill.
+bool dayButton(const char* id, const char* label, ImVec2 min, ImVec2 size, bool active) {
   const Tokens& t = tokens();
   const ImRect bb(min, ImVec2(min.x + size.x, min.y + size.y));
   const Press p = pressable(id, bb);
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  const float fontSize = style == PillStyle::Toggle ? 12.5f : 11.5f;
-  ImU32 textCol = t.textSecondary;
-  if (active && style == PillStyle::Day) {
-    fillAccentGradient(dl, bb.Min, bb.Max, t.radiusSm);
-    dl->AddRect(bb.Min, bb.Max, detail::styleAlpha(t.accent), t.radiusSm, 1.0f);
-    textCol = t.accentContrast;
-  } else if (active) {
-    dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(t.surface), t.radiusSm);
-    dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(withAlpha(t.accent, 0.10f)), t.radiusSm);
-    dl->AddRect(bb.Min, bb.Max, detail::styleAlpha(t.accent), t.radiusSm, 1.0f);
-    textCol = t.accent;
-  } else {
-    dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(p.hovered ? t.surfaceHover : t.surface), t.radiusSm);
-    dl->AddRect(bb.Min, bb.Max, detail::styleAlpha(t.border), t.radiusSm, 1.0f);
+  const ImGuiID gid = ImGui::GetID(id);
+  const detail::Interaction in = detail::interaction(gid, p.hovered, p.held);
+  const float onT = tween(ImHashStr("on", 0, gid), active ? 1.0f : 0.0f, 160, Ease::Ease);
+  const float alpha = ImGui::GetStyle().Alpha;
+  const float r = t.radiusSm;
+  if (onT < 1.0f) {
+    dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.inputBg, alpha * (1.0f - onT)), r);
+    if (in.hover > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillHover, alpha * in.hover * (1.0f - onT)), r);
+    dl->AddRect(bb.Min, bb.Max, withAlpha(mix(t.inputBorderHover, t.inputBorder, in.hover), alpha * (1.0f - onT)), r, 1.0f);
   }
-  const float tw = textSize(label, fontSize, 600).x;
-  drawText(dl, ImVec2(std::round(bb.GetCenter().x - tw * 0.5f), bb.Min.y + (size.y - fontSize * 1.5f) * 0.5f), label,
-           TextStyle{fontSize, 600, detail::styleAlpha(textCol), 1.5f});
+  if (onT > 0) {
+    fillAccentSheen(dl, bb.Min, bb.Max, r, alpha * onT);
+    if (in.hover > 0) dl->AddRectFilled(bb.Min, bb.Max, setAlpha(IM_COL32_WHITE, 0.10f * in.hover * alpha * onT), r);
+  }
+  if (in.press > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillPressed, alpha * in.press), r);
+  TextStyle ts = t.type.button;
+  ts.weight = 600;
+  ts.color = withAlpha(mix(t.accentContrast, mix(t.textPrimary, t.textSecondary, in.hover), onT), alpha);
+  const float tw = textSize(label, ts).x;
+  drawText(dl, ImVec2(std::round(bb.GetCenter().x - tw * 0.5f), std::round(bb.Min.y + (size.y - lineBox(ts)) * 0.5f)), label, ts);
   return p.pressed;
 }
 
@@ -52,7 +54,7 @@ void timeField(AlarmForm& form) {
   const Tokens& t = tokens();
   ImGuiWindow* window = ImGui::GetCurrentWindow();
   const float w = ImGui::GetContentRegionAvail().x;
-  const float h = 12.5f * 1.5f + 16.0f + 2.0f;
+  const float h = t.controlH;  // same 34px sunken glass control as textInput()
   const ImVec2 min = window->DC.CursorPos;
   const ImRect bb(min, ImVec2(min.x + w, min.y + h));
   ImGui::ItemSize(bb);
@@ -60,11 +62,16 @@ void timeField(AlarmForm& form) {
   ImGui::ItemAdd(bb, fid);
   ImDrawList* dl = window->DrawList;
   const bool focused = form.timeSegment >= 0;
-  dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(t.surface), t.radiusSm);
-  dl->AddRect(bb.Min, bb.Max, detail::styleAlpha(focused ? t.accent : t.border), t.radiusSm, 1.0f);
-  if (focused)
-    dl->AddRect(ImVec2(bb.Min.x - 2, bb.Min.y - 2), ImVec2(bb.Max.x + 2, bb.Max.y + 2),
-                detail::styleAlpha(setAlpha(t.accent, 0.4f)), t.radiusSm + 2, 2.0f);
+  const bool hovered = ImGui::IsWindowHovered() && bb.Contains(ImGui::GetIO().MousePos);
+  const float hoverT = tween(ImHashStr("hover", 0, fid), hovered || focused ? 1.0f : 0.0f, 140, Ease::Ease);
+  const float ringT = tween(ImHashStr("ring", 0, fid), focused ? 1.0f : 0.0f, 140, Ease::Ease);
+  dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(t.inputBg), t.radiusMd);
+  dl->AddRect(bb.Min, bb.Max,
+              detail::styleAlpha(focused ? setAlpha(t.accentText, 0.7f) : mix(t.inputBorderHover, t.inputBorder, hoverT)), t.radiusMd,
+              1.0f);
+  if (ringT > 0)
+    dl->AddRect(ImVec2(bb.Min.x - 1.5f, bb.Min.y - 1.5f), ImVec2(bb.Max.x + 1.5f, bb.Max.y + 1.5f),
+                detail::styleAlpha(withAlpha(t.focusRing, ringT)), t.radiusMd + 1.5f, 3.0f);
 
   const int displayHour = form.hour % 12 == 0 ? 12 : form.hour % 12;
   char hh[4], mm[4];
@@ -72,22 +79,26 @@ void timeField(AlarmForm& form) {
   std::snprintf(mm, sizeof mm, "%02d", form.minute);
   const char* period = form.hour >= 12 ? "PM" : "AM";
   const char* segs[3] = {hh, mm, period};
-  const TextStyle ts{12.5f, 550, detail::styleAlpha(t.textPrimary), 1.5f};
+  // textInput()'s 13/400 text, tabular so the digits do not shift while typing.
+  TextStyle ts = t.type.secondary;
+  ts.color = detail::styleAlpha(t.textPrimary);
+  ts.tabular = true;
+  const float lh = lineBox(ts);
   float x = bb.Min.x + 11.0f;
-  const float ty = bb.Min.y + 9.0f;
+  const float ty = std::round(bb.Min.y + (h - lh) * 0.5f);
   int clicked = -1;
   for (int i = 0; i < 3; ++i) {
-    const float sw = timers::tabularWidth(segs[i], ts.size, ts.weight);
-    const ImRect sb(ImVec2(x - 1, ty), ImVec2(x + sw + 1, ty + 12.5f * 1.5f));
+    const float sw = textSize(segs[i], ts).x;
+    const ImRect sb(ImVec2(x - 2, ty), ImVec2(x + sw + 2, ty + lh));
     ImGui::PushID(i);
     const Press p = pressable("##seg", sb);
     ImGui::PopID();
     if (p.pressed) clicked = i;
-    if (form.timeSegment == i) dl->AddRectFilled(sb.Min, sb.Max, detail::styleAlpha(setAlpha(t.accent, 0.28f)), 2.0f);
-    timers::drawTabular(dl, ImVec2(x, ty), segs[i], ts);
+    if (form.timeSegment == i) dl->AddRectFilled(sb.Min, sb.Max, detail::styleAlpha(t.accentSoftHover), t.radiusXs * 0.5f);
+    drawText(dl, ImVec2(x, ty), segs[i], ts);
     x += sw;
-    if (i == 0) x += timers::drawTabular(dl, ImVec2(x + 1, ty), ":", ts) + 2;
-    if (i == 1) x += textSize(" ", ts.size, ts.weight).x + 2;
+    if (i == 0) x += drawText(dl, ImVec2(x + 1, ty), ":", ts) + 2;
+    if (i == 1) x += textSize(" ", ts).x + 2;
   }
   if (clicked >= 0) {
     form.timeSegment = clicked;
@@ -144,6 +155,13 @@ void timeField(AlarmForm& form) {
   if (io.InputQueueCharacters.Size > 0) requestRedraw();
 }
 
+TextInputOptions nameOptions(const char* placeholder) {
+  TextInputOptions o;
+  o.placeholder = placeholder;
+  o.flags = ImGuiInputTextFlags_EnterReturnsTrue;
+  return o;
+}
+
 float footerInnerWidth(float modalWidth) {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   return std::min(modalWidth, std::min(vp->Size.x * 0.92f, vp->Size.x - 48.0f)) - 36.0f;
@@ -183,40 +201,34 @@ bool alarmFormModal(AlarmForm& form) {
     formLabel("Name");
     timers::focusOnAppear(&form.focusName);
     const bool enter = textInput("##alarm-name", &form.name,
-                                 TextInputOptions{"e.g. Wake up", false, 0, false, 0, 12.5f, 550, ImGuiInputTextFlags_EnterReturnsTrue});
+                                 nameOptions("e.g. Wake up"));
     gap(14);
     formLabel("Time");
     timeField(form);
     gap(14);
     formLabel("Repeat");
     {
-      const float avail = ImGui::GetContentRegionAvail().x;
-      const float bw = (avail - 6.0f) * 0.5f, bh = 12.5f * 1.5f + 16.0f + 2.0f;
-      const ImVec2 start = ImGui::GetCursorScreenPos();
-      if (pillButton("##once", "Once", start, ImVec2(bw, bh), form.repeat == AlarmRepeat::Once, PillStyle::Toggle))
-        form.repeat = AlarmRepeat::Once;
-      if (pillButton("##weekly", "Weekly", ImVec2(start.x + bw + 6.0f, start.y), ImVec2(bw, bh), form.repeat == AlarmRepeat::Weekly,
-                     PillStyle::Toggle))
-        form.repeat = AlarmRepeat::Weekly;
-      ImGui::Dummy(ImVec2(avail, bh));
+      // Once / Weekly: two equal options in one segmented control (sliding pill).
+      int repeat = form.repeat == AlarmRepeat::Weekly ? 1 : 0;
+      if (tabs("##repeat", &repeat, {"Once", "Weekly"})) form.repeat = repeat == 1 ? AlarmRepeat::Weekly : AlarmRepeat::Once;
     }
     gap(14);
     formLabel(form.repeat == AlarmRepeat::Weekly ? "Repeats on" : "Day (optional — leave blank for the next occurrence)");
     {
       const float avail = ImGui::GetContentRegionAvail().x;
-      const float bh = 11.5f * 1.5f + 14.0f + 2.0f;
+      const float bh = t.controlH - space::x1;
       ImVec2 p = ImGui::GetCursorScreenPos();
       const float left = p.x;
       float rowsH = bh;
       for (int day = 0; day < 7; ++day) {
         if (p.x + 40.0f > left + avail + 0.5f) {  // flex-wrap
           p.x = left;
-          p.y += bh + 6.0f;
-          rowsH += bh + 6.0f;
+          p.y += bh + space::x1_5;
+          rowsH += bh + space::x1_5;
         }
         const bool active = std::find(form.daysOfWeek.begin(), form.daysOfWeek.end(), day) != form.daysOfWeek.end();
         ImGui::PushID(day);
-        if (pillButton("##day", kWeekdayLabels[static_cast<size_t>(day)], p, ImVec2(40.0f, bh), active, PillStyle::Day)) {
+        if (dayButton("##day", kWeekdayLabels[static_cast<size_t>(day)], p, ImVec2(40.0f, bh), active)) {
           if (active)
             form.daysOfWeek.erase(std::remove(form.daysOfWeek.begin(), form.daysOfWeek.end(), day), form.daysOfWeek.end());
           else {
@@ -225,7 +237,7 @@ bool alarmFormModal(AlarmForm& form) {
           }
         }
         ImGui::PopID();
-        p.x += 40.0f + 6.0f;
+        p.x += 40.0f + space::x1_5;
       }
       ImGui::Dummy(ImVec2(avail, rowsH));
     }
@@ -238,11 +250,11 @@ bool alarmFormModal(AlarmForm& form) {
         const float startX = ImGui::GetCursorScreenPos().x;
         if (timers::coloredGhostButton("Delete##alarm-form", t.danger)) deleteRequested = true;
         const float delW = ImGui::GetItemRectMax().x - startX;
-        const float rest = buttonSize("Cancel##alarm-form").x + 8.0f + buttonSize(saveLabel).x;
-        ImGui::SameLine(0, std::max(8.0f, footerInnerWidth(480.0f) - delW - rest));
+        const float rest = buttonSize("Cancel##alarm-form").x + space::x2 + buttonSize(saveLabel).x;
+        ImGui::SameLine(0, std::max(space::x2, footerInnerWidth(480.0f) - delW - rest));
       }
       if (button("Cancel##alarm-form", ButtonOptions{ButtonVariant::Ghost})) cancelled = true;
-      ImGui::SameLine(0, 8);
+      ImGui::SameLine(0, space::x2);
       if (button(saveLabel, ButtonOptions{ButtonVariant::Primary, std::nullopt, 15.0f, !canSubmit})) submitted = true;
     }
     endModal();
@@ -288,35 +300,37 @@ void countdownFormModal(CountdownForm& form) {
     formLabel("Name");
     timers::focusOnAppear(&form.focusName);
     const bool enter = textInput("##cd-name", &form.name,
-                                 TextInputOptions{"e.g. Pasta", false, 0, false, 0, 12.5f, 550, ImGuiInputTextFlags_EnterReturnsTrue});
+                                 nameOptions("e.g. Pasta"));
     if (enter && canSubmit) submitted = true;
     gap(14);
     formLabel("Duration");
     {
-      // .clock-form__duration-row: three equal columns, gap 10; input (16px / 650) over an 11px label.
+      // .clock-form__duration-row: three equal columns, gap 10; tabular input over a small-caps label.
       const float avail = ImGui::GetContentRegionAvail().x;
       const float colW = (avail - 20.0f) / 3.0f;
       const ImVec2 start = ImGui::GetCursorScreenPos();
       std::string* fields[3] = {&form.hours, &form.minutes, &form.seconds};
       const char* labels[3] = {"hours", "min", "sec"};
-      const timers::NumberFieldStyle ns{colW, 16.0f, 650, 8.0f, t.radiusSm, 4};
-      const float inputH = 16.0f * 1.2f + 16.0f + 2.0f;
+      const TextStyle& vs = t.type.statSmall;
+      const timers::NumberFieldStyle ns{colW, vs.size, vs.weight, 8.0f, t.radiusMd, 4};
+      const float inputH = vs.size * 1.2f + 16.0f + 2.0f;
+      TextStyle ls = t.type.label;
+      ls.color = detail::styleAlpha(ls.color);
       for (int i = 0; i < 3; ++i) {
         const float x = start.x + static_cast<float>(i) * (colW + 10.0f);
         ImGui::SetCursorScreenPos(ImVec2(x, start.y));
         ImGui::PushID(i);
         timers::numberField("##dur", fields[i], ns);
         ImGui::PopID();
-        const float lw = textSize(labels[i], 11.0f, 550).x;
-        drawText(ImGui::GetWindowDrawList(), ImVec2(std::round(x + (colW - lw) * 0.5f), start.y + inputH + 4.0f), labels[i],
-                 TextStyle{11.0f, 550, detail::styleAlpha(t.textTertiary), 1.5f});
+        const float lw = textSize(labels[i], ls).x;
+        drawText(ImGui::GetWindowDrawList(), ImVec2(std::round(x + (colW - lw) * 0.5f), std::round(start.y + inputH + 6.0f)), labels[i], ls);
       }
       ImGui::SetCursorScreenPos(start);
-      ImGui::Dummy(ImVec2(avail, inputH + 4.0f + 11.0f * 1.5f));
+      ImGui::Dummy(ImVec2(avail, inputH + 6.0f + lineBox(ls)));
     }
     if (modalFooter()) {
       if (button("Cancel##cd-form", ButtonOptions{ButtonVariant::Ghost})) cancelled = true;
-      ImGui::SameLine(0, 8);
+      ImGui::SameLine(0, space::x2);
       if (button("Create timer##cd-form", ButtonOptions{ButtonVariant::Primary, std::nullopt, 15.0f, !canSubmit})) submitted = true;
     }
     endModal();

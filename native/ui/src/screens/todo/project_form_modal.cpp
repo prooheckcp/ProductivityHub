@@ -81,7 +81,7 @@ ProjectFormResult projectFormModal(const Project* initial, bool* open, ProjectFo
     }
     const bool hov = ImGui::IsItemHovered();
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    dl->AddRectFilled(a, b, hov ? t.surfaceHover : t.surfaceSunken, t.radiusMd);
+    dl->AddRectFilled(a, b, hov ? t.fillHover : t.fillSubtle, t.radiusMd);
     std::shared_ptr<Texture> tex = s.imagePath ? rich::imageTexture(*s.imagePath) : nullptr;
     if (tex) {
       drawImage(dl, *tex, a, b, ImageFit::Cover, t.radiusMd);
@@ -92,7 +92,8 @@ ProjectFormResult projectFormModal(const Project* initial, bool* open, ProjectFo
       drawText(dl, ImVec2(a.x + (84 - tw) * 0.5f, a.y + (84 - ch) * 0.5f + 26), "Add picture",
                TextStyle{11.0f, 400, t.textTertiary, 1.5f});
     }
-    detail::drawDashedRoundedRect(dl, a, b, t.radiusMd, t.border, 1.0f, 4.0f, 3.0f);
+    if (!tex) detail::drawDashedRoundedRect(dl, a, b, t.radiusMd, hov ? t.inputBorderHover : t.border, 1.0f, 4.0f, 3.0f);
+    else dl->AddRect(a, b, t.hairline, t.radiusMd, 1.0f);
   }
   gap(14);
   formLabel("Name");
@@ -119,11 +120,11 @@ ProjectFormResult projectFormModal(const Project* initial, bool* open, ProjectFo
     rich::input("##description", &s.description, is);
   }
   gap(14 + 4);
-  text("Sprints", TextStyle{12.5f, 650, t.textPrimary, 1.5f});
+  text("Sprints", t.type.subheading);
   gap(14 - 8);
   text("Optional \xE2\x80\x94 set a sprint length and start date to enable sprint numbers on tasks. Leave blank to keep "
        "every task in Backlog.",
-       TextStyle{11.5f, 400, t.textTertiary, 1.5f, true, W});
+       TextStyle{11.5f, 400, t.textSecondary, 1.5f, true, W});
   gap(14);
   {
     const float colW = std::floor((W - 12) / 2);

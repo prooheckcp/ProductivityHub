@@ -520,9 +520,9 @@ ImU32 roleColor(Role r) {
     case Role::Primary: return t.textPrimary;
     case Role::Secondary: return t.textSecondary;
     case Role::Tertiary: return t.textTertiary;
-    case Role::Accent: return t.accent;
+    case Role::Accent: return t.accentText;
     case Role::Border: return t.border;
-    case Role::Sunken: return t.surfaceSunken;
+    case Role::Sunken: return t.fillSubtle;
   }
   return t.textPrimary;
 }
@@ -723,7 +723,7 @@ float layoutBlock(const Node& n, float x, float y, float width, const Ctx& ctx, 
       bg.a = ImVec2(x, y);
       bg.b = ImVec2(x + width, y + h);
       bg.role = Role::Sunken;
-      bg.rounding = 8.0f;
+      bg.rounding = tokens().radiusSm;
       out.cmds.push_back(bg);
       size_t start = 0;
       float cy = y + 10;
@@ -749,8 +749,9 @@ float layoutBlock(const Node& n, float x, float y, float width, const Ctx& ctx, 
       Cmd bar;
       bar.type = Cmd::Fill;
       bar.a = ImVec2(x, y);
-      bar.b = ImVec2(x + 2, y + h);
+      bar.b = ImVec2(x + 3, y + h);
       bar.role = Role::Border;
+      bar.rounding = 1.5f;
       out.cmds.push_back(bar);
       return h;
     }
@@ -986,9 +987,13 @@ float markdown(const char* idStr, const std::string& source, const MarkdownStyle
         const Tokens& t = tokens();
         const bool on = !c.text.empty();
         // A disabled checkbox (remark-gfm renders <input type=checkbox disabled>).
-        dl->AddRectFilled(a, b, on ? withAlpha(t.textTertiary, 0.6f) : withAlpha(t.surface, 0.6f), 3.0f);
-        dl->AddRect(a, b, withAlpha(t.textTertiary, 0.6f), 3.0f);
-        if (on) drawIcon(dl, IconId::Check, ImVec2(a.x + 1, a.y + 1), 11.0f, IM_COL32_WHITE);
+        if (on) {
+          fillAccentSheen(dl, a, b, 4.0f, 0.75f);
+          drawIcon(dl, IconId::Check, ImVec2(a.x + 1, a.y + 1), 11.0f, t.accentContrast);
+        } else {
+          dl->AddRectFilled(a, b, t.inputBg, 4.0f);
+          dl->AddRect(a, b, t.inputBorderHover, 4.0f);
+        }
         break;
       }
       case Cmd::Bullet: {

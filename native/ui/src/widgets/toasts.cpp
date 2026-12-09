@@ -12,6 +12,7 @@
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/fonts.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
 #include "shiba/ui/theme.hpp"
@@ -78,7 +79,7 @@ void drawToasts() {
     const float out = static_cast<float>(std::clamp((kLifetime - age) / 0.25, 0.0, 1.0));
     const float a = in * out;
     if (age < 0.4 || kLifetime - age < 0.25) requestRedraw();
-    const TextStyle ts{13.0f, 500, withAlpha(t.textPrimary, a), 1.45f, true, kWidth - 28.0f - 12.0f};
+    const TextStyle ts{13.0f, 500, withAlpha(t.textPrimary, a), 1.45f, true, kWidth - 28.0f - 14.0f};
     // Greedy wrap at spaces against the wrap width.
     std::vector<std::string_view> lines;
     for (std::string_view rest = it->text; !rest.empty();) {
@@ -96,15 +97,20 @@ void drawToasts() {
     const float x = std::round(vp->Pos.x + (vp->Size.x - kWidth) * 0.5f);
     const float dy = (1.0f - in) * -12.0f;
     const ImVec2 min(x, y + dy), max(x + kWidth, y + dy + h);
-    Shadow sh{12.0f, 32.0f, rgba(0, 0, 0, 0.18f * a)};
-    drawShadow(dl, min, max, t.radiusMd, sh);
-    dl->AddRectFilled(min, max, withAlpha(t.surface, a), t.radiusMd);
-    dl->AddRect(min, max, withAlpha(t.border, a), t.radiusMd, 1.0f);
-    const ImU32 badge = it->kind == "error" ? t.danger : it->kind == "success" ? t.success : t.accent;
-    dl->AddRectFilled(ImVec2(min.x + 10, min.y + 12), ImVec2(min.x + 13, max.y - 12), withAlpha(badge, a), 1.5f);
+    GlassStyle gs;
+    gs.level = GlassLevel::Raised;
+    gs.rounding = 14.0f;
+    gs.opacity = a;
+    gs.elevation = 1.0f;
+    glassPanel(dl, min, max, gs);
+    // Kind: a small status dot with a soft halo.
+    const ImU32 badge = it->kind == "error" ? t.danger : it->kind == "success" ? t.success : t.accentText;
+    const ImVec2 dot(min.x + 15.0f, min.y + 12.0f + ts.size * ts.lineHeight * 0.5f);
+    dl->AddCircleFilled(dot, 6.0f, withAlpha(badge, 0.2f * a), 24);
+    dl->AddCircleFilled(dot, 3.5f, withAlpha(badge, a), 24);
     float ty = min.y + 12.0f;
     for (std::string_view line : lines) {
-      drawText(dl, ImVec2(min.x + 24.0f, ty), line, ts);
+      drawText(dl, ImVec2(min.x + 28.0f, ty), line, ts);
       ty += ts.size * ts.lineHeight;
     }
     y += h + 10.0f;

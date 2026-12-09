@@ -230,13 +230,18 @@ Opt<std::string> resolveAppCategory(const std::string& appName, const Opt<std::s
 
 namespace {
 
+// Points into the sources (and getStats' timer-name map), which outlive it: the
+// app log holds 75k sessions on the owner's machine, and copying three strings
+// per session cost more than the sums themselves.
 struct Interval {
-  std::string key;
-  std::string label;
+  const std::string* key;
+  const std::string* label;
   TimeMs startedAt;
   TimeMs endedAt;
-  Opt<std::string> appPath;
+  const Opt<std::string>* appPath;
 };
+
+const Opt<std::string> kNoPath;
 
 struct Range {
   TimeMs start;
@@ -279,11 +284,11 @@ std::vector<StatsEntry> sumByKey(const std::vector<Interval>& intervals, TimeMs 
   for (const Interval& interval : intervals) {
     const int64_t ms = overlapMs(interval.startedAt, interval.endedAt, rangeStart, rangeEnd);
     if (ms <= 0) continue;
-    if (Total* existing = totals.get(interval.key)) {
+    if (Total* existing = totals.get(*interval.key)) {
       existing->ms += ms;
-      if (!js::truthy(existing->appPath) && js::truthy(interval.appPath)) existing->appPath = interval.appPath;
+      if (!js::truthy(existing->appPath) && js::truthy(*interval.appPath)) existing->appPath = *interval.appPath;
     } else {
-      totals.set(interval.key, Total{interval.label, ms, interval.appPath});
+      totals.set(*interval.key, Total{*interval.label, ms, *interval.appPath});
     }
   }
   std::vector<StatsEntry> out;
@@ -301,12 +306,13 @@ std::vector<StatsEntry> sumByKey(const std::vector<Interval>& intervals, TimeMs 
 
 std::vector<Interval> buildAppIntervals(const StatsSources& src) {
   std::vector<Interval> intervals;
+  intervals.reserve(orEmpty(src.appUsageSessions).size() + 1);
   for (const AppUsageSession& s : orEmpty(src.appUsageSessions)) {
-    intervals.push_back({s.appName, s.appName, s.startedAt, s.endedAt, s.appPath});
+    intervals.push_back({&s.appName, &s.appName, s.startedAt, s.endedAt, &s.appPath});
   }
   if (src.liveApp) {
     intervals.push_back(
-        {src.liveApp->appName, src.liveApp->appName, src.liveApp->startedAt, src.now, src.liveApp->appPath});
+        {&src.liveApp->appName, &src.liveApp->appName, src.liveApp->startedAt, src.now, &src.liveApp->appPath});
   }
   return intervals;
 }
@@ -363,11 +369,11 @@ StatsResult getStats(const StatsSources& src, const StatsQuery& query, const App
   std::vector<Interval> timerIntervals;
   for (const TimerSession& session : orEmpty(src.timerSessions)) {
     const auto it = timerNames.find(session.timerId);
-    timerIntervals.push_back({session.timerId, it != timerNames.end() ? it->second : session.timerName,
-                              session.startedAt, session.endedAt, std::nullopt});
+    timerIntervals.push_back({&session.timerId, it != timerNames.end() ? &it->second : &session.timerName,
+                              session.startedAt, session.endedAt, &kNoPath});
   }
   for (const Timer& timer : orEmpty(src.timers)) {
-    if (timer.runningSince) timerIntervals.push_back({timer.id, timer.name, *timer.runningSince, now, std::nullopt});
+    if (timer.runningSince) timerIntervals.push_back({&timer.id, &timer.name, *timer.runningSince, now, &kNoPath});
   }
 
   const std::vector<Interval> appIntervals = buildAppIntervals(src);

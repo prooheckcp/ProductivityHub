@@ -1,5 +1,7 @@
 #include "overlay_window.hpp"
 
+#include "render_draw_data.hpp"
+
 #include <SDL3/SDL.h>
 #include <imgui.h>
 #include <imgui_impl_sdl3.h>
@@ -254,7 +256,7 @@ bool OverlayWindow::renderPass(bool present, float* contentHeight) {
   SDL_SetRenderScale(renderer_, fb.x, fb.y);
   SDL_SetRenderDrawColor(renderer_, 0, 0, 0, 0);  // transparent: the desktop shows through
   SDL_RenderClear(renderer_);
-  ImGui_ImplSDLRenderer3_RenderDrawData(ImGui::GetDrawData(), renderer_);
+  renderImGuiDrawData(ImGui::GetDrawData(), renderer_);
   if (present) SDL_RenderPresent(renderer_);
   overlay::endFrame();
   return true;

@@ -24,11 +24,12 @@ struct InputStyle {
   float lineHeight = 1.2f;  // inputs use line-height: normal
   ImVec2 padding = ImVec2(12.0f, 10.0f);
   float radius = 10.0f;
-  ImU32 background = 0;     // 0: --surface
-  ImU32 border = 0;         // 0: --border
-  ImU32 focusBorder = 0;    // 0: --accent
-  ImU32 focusRing = 0;      // box-shadow 0 0 0 3px <ring>; 0 = none
-  ImU32 textColor = 0;      // 0: --text-primary
+  ImU32 background = 0;     // 0: inputBg (sunken glass)
+  ImU32 border = 0;         // 0: inputBorder (inputBorderHover on hover)
+  ImU32 focusBorder = 0;    // 0: accentText 70%
+  ImU32 focusRing = 0;      // 3px ring outside while focused; 0 = tokens().focusRing
+  ImU32 textColor = 0;      // 0: textPrimary
+  ImU32 placeholderColor = 0;  // 0: textTertiary
   float rightPad = 0.0f;    // extra right padding (password reveal button)
   int maxLength = 0;        // codepoints; 0 = unlimited
   bool autoFocus = false;
@@ -53,8 +54,8 @@ struct SelectStyle {
   float width = 0.0f;  // 0: all available
   float fontSize = 13.0f;
   ImVec2 padding = ImVec2(12.0f, 8.0f);
-  float radius = 8.0f;
-  ImU32 background = 0;  // 0: --surface
+  float radius = 0.0f;   // 0: radiusMd
+  ImU32 background = 0;  // 0: inputBg (sunken glass)
   ImU32 hoverBackground = 0;  // 0: no change
   ImU32 border = 0;
 };
@@ -68,6 +69,20 @@ bool nativeSelect(const char* id, std::string* value, const std::vector<SelectOp
 // the shape's opaque alpha): CSS linear-gradient(<angleDeg>, from, to) with
 // translucent stops, or a gradient faded by `opacity`.
 void fillGradient(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, float angleDeg, ImU32 from, ImU32 to);
+
+// Rounded clip for arbitrary drawing (overflow: hidden with border-radius): take a
+// mark, draw, then clip everything drawn since the mark to a rounded rectangle.
+// Geometry is re-tessellated on the CPU, so it works over any background (glass)
+// where painting the corners over with a solid colour would not.
+struct ClipMark {
+  int cmd = -1;
+  unsigned elemCount = 0;
+  int vtx = 0, idx = 0;
+  unsigned vtxCurrentIdx = 0;
+  ImDrawCmdHeader header{};
+};
+ClipMark clipMark(ImDrawList* dl);
+void clipToRoundedRect(ImDrawList* dl, const ClipMark& mark, ImVec2 min, ImVec2 max, float rounding);
 
 // Count UTF-8 codepoints / cut to n codepoints.
 size_t utf8Length(const std::string& s);

@@ -7,6 +7,7 @@
 #include "calendar_views.hpp"
 #include "calendar_widgets.hpp"
 #include "shiba/core/time_util.hpp"
+#include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
@@ -52,7 +53,7 @@ void timeGridView(const ImRect& box, CalendarViewMode view, const std::vector<Da
   bool anyToday = false;
   for (const DayData& d : days) anyToday = anyToday || cg::isToday(d.dayStartMs, now);
   const float headerH = 14.0f + (anyToday ? 24.0f : 15.0f * 1.5f);
-  dl->AddRectFilled(inner.Min, ImVec2(inner.Max.x, inner.Min.y + headerH), t.surfaceSunken, t.radiusMd - 1,
+  dl->AddRectFilled(inner.Min, ImVec2(inner.Max.x, inner.Min.y + headerH), t.fillSubtle, t.radiusLg - 1,
                     ImDrawFlags_RoundTop);
   const float numBase = baselineOffset(15.0f, 650, 1.5f);
   const float nameBase = baselineOffset(11.0f, 650, 1.5f);
@@ -61,7 +62,7 @@ void timeGridView(const ImRect& box, CalendarViewMode view, const std::vector<Da
     const bool today = cg::isToday(dayStart, now);
     const float x0 = colX(i);
     const float x1 = i + 1 < days.size() ? colX(i + 1) : inner.Max.x;
-    dl->AddLine(ImVec2(x0 + 0.5f, inner.Min.y), ImVec2(x0 + 0.5f, inner.Min.y + headerH), t.border);
+    dl->AddLine(ImVec2(x0 + 0.5f, inner.Min.y), ImVec2(x0 + 0.5f, inner.Min.y + headerH), t.hairline);
     const std::string name = upper(weekdayShort(dayStart));
     const std::string num = std::to_string(core::toLocal(dayStart).day);
     const float nameW = spacedTextWidth(name, 11.0f, 650, 0.04f);
@@ -72,20 +73,22 @@ void timeGridView(const ImRect& box, CalendarViewMode view, const std::vector<Da
     const float rowTop = inner.Min.y + 7.0f;
     const float baseline = today ? rowTop + 12.0f + (baselineOffset(12.5f, 650, 1.5f) - 12.5f * 0.75f)
                                  : rowTop + numBase;
-    drawSpacedText(dl, ImVec2(sx, baseline - nameBase), name, TextStyle{11.0f, 650, today ? t.accent : t.textTertiary, 1.5f},
+    drawSpacedText(dl, ImVec2(sx, baseline - nameBase), name, TextStyle{11.0f, 650, today ? t.accentText : t.textTertiary, 1.5f},
                    0.04f);
     const float nx = sx + nameW + 6.0f;
     if (today) {
-      fillAccentGradient(dl, ImVec2(nx, rowTop), ImVec2(nx + 24.0f, rowTop + 24.0f), 999.0f);
+      fillAccentSheen(dl, ImVec2(nx, rowTop), ImVec2(nx + 24.0f, rowTop + 24.0f), 12.0f);
       const float w = textWidth(num, 12.5f, 650);
       drawText(dl, ImVec2(std::round(nx + (24.0f - w) * 0.5f), rowTop + 12.0f - 12.5f * 0.75f), num,
                TextStyle{12.5f, 650, t.accentContrast, 1.5f});
     } else {
-      drawText(dl, ImVec2(nx, baseline - numBase), num, TextStyle{15.0f, 650, t.textPrimary, 1.5f});
+      TextStyle ns{15.0f, 650, t.textPrimary, 1.5f};
+      ns.letterSpacing = -0.2f;
+      drawText(dl, ImVec2(nx, baseline - numBase), num, ns);
     }
   }
   float y = inner.Min.y + headerH;
-  dl->AddLine(ImVec2(inner.Min.x, y + 0.5f), ImVec2(inner.Max.x, y + 0.5f), t.border);
+  dl->AddLine(ImVec2(inner.Min.x, y + 0.5f), ImVec2(inner.Max.x, y + 0.5f), t.hairline);
   y += 1.0f;
 
   // ---- All-day strip ----
@@ -121,10 +124,10 @@ void timeGridView(const ImRect& box, CalendarViewMode view, const std::vector<Da
       if (actions.drag) actions.drag->addZone(cell, ImRect(ImMax(cell.Min, strip.Min), ImMin(cell.Max, strip.Max)), d.dayStartMs);
       const Hit h = hitRect("##allday", cell, true);
       if (h.hovered) {
-        dl->AddRectFilled(ImVec2(x0 + 1, cell.Min.y), cell.Max, t.surfaceHover);
+        dl->AddRectFilled(ImVec2(x0 + 1, cell.Min.y), cell.Max, t.fillHover);
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       }
-      dl->AddLine(ImVec2(x0 + 0.5f, cell.Min.y), ImVec2(x0 + 0.5f, cell.Max.y), t.border);
+      dl->AddLine(ImVec2(x0 + 0.5f, cell.Min.y), ImVec2(x0 + 0.5f, cell.Max.y), t.hairline);
       bool consumed = false;
       float cy = top + 4.0f;
       for (const CalendarItem& item : d.allDay) {
@@ -141,14 +144,20 @@ void timeGridView(const ImRect& box, CalendarViewMode view, const std::vector<Da
     }
     ImGui::PopClipRect();
     y += stripH;
-    dl->AddLine(ImVec2(inner.Min.x, y + 0.5f), ImVec2(inner.Max.x, y + 0.5f), t.border);
+    dl->AddLine(ImVec2(inner.Min.x, y + 0.5f), ImVec2(inner.Max.x, y + 0.5f), t.hairline);
     y += 1.0f;
   }
 
   // ---- Scrolling hour grid ----
   const ImVec2 scrollSize(inner.GetWidth(), std::max(1.0f, inner.Max.y - y));
   ImGui::SetCursorScreenPos(ImVec2(inner.Min.x, y));
-  const float initialScroll = kBodyHeight * kInitialScrollHour / 24.0f;
+  // Opens at 7 AM, or further down when "now" would sit in the lower part of
+  // the view, so the current time (and anything just created at it) is in view.
+  float initialScroll = kBodyHeight * kInitialScrollHour / 24.0f;
+  if (anyToday) {
+    const float nowY = kBodyHeight * static_cast<float>(now - cg::startOfDay(now)) / static_cast<float>(cg::kDayMs);
+    initialScroll = std::max(initialScroll, nowY - scrollSize.y * 0.4f);
+  }
   if (resetScroll) g_pendingScroll = true;
   if (g_pendingScroll) ImGui::SetNextWindowScroll(ImVec2(0.0f, initialScroll));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
@@ -183,12 +192,12 @@ void timeGridView(const ImRect& box, CalendarViewMode view, const std::vector<Da
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         const int hour = std::clamp(static_cast<int>((io.MousePos.y - origin.y) / kHourHeight), 0, 23);
         cdl->AddRectFilled(ImVec2(x0 + 1, origin.y + kHourHeight * static_cast<float>(hour)),
-                           ImVec2(x1, origin.y + kHourHeight * static_cast<float>(hour + 1) - 1.0f), t.surfaceHover);
+                           ImVec2(x1, origin.y + kHourHeight * static_cast<float>(hour + 1) - 1.0f), t.fillHover);
       }
-      cdl->AddLine(ImVec2(x0 + 0.5f, col.Min.y), ImVec2(x0 + 0.5f, col.Max.y), t.border);
+      cdl->AddLine(ImVec2(x0 + 0.5f, col.Min.y), ImVec2(x0 + 0.5f, col.Max.y), t.hairline);
       for (int hour = 0; hour < 24; ++hour) {
         const float ly = origin.y + kHourHeight * static_cast<float>(hour + 1) - 0.5f;
-        cdl->AddLine(ImVec2(x0 + 1, ly), ImVec2(x1, ly), setAlpha(t.border, 0.55f));
+        cdl->AddLine(ImVec2(x0 + 1, ly), ImVec2(x1, ly), t.hairline);
       }
 
       bool consumed = false;
@@ -235,7 +244,6 @@ void timeGridView(const ImRect& box, CalendarViewMode view, const std::vector<Da
   ImGui::EndChild();
   ImGui::PopID();
   (void)view;
-  dl->AddRect(box.Min, box.Max, t.border, t.radiusMd, 1.0f);
 }
 
 }  // namespace shiba::ui::calendar

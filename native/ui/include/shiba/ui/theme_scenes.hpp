@@ -24,6 +24,7 @@
 
 #include <imgui.h>
 
+#include <cstdint>
 #include <functional>
 #include <string>
 
@@ -50,7 +51,26 @@ void registerThemeScene(const std::string& decorationId, ThemeSceneFn fn);
 bool hasThemeScene(const std::string& decorationId);
 // Draws the active theme's scene if it has one; returns true when it drew (the
 // implementation then schedules the next animation frame itself).
+//
+// Calling it again in the same ImGui frame (e.g. the glass system rendering the
+// background into its own target) does not advance or re-run the scene: the
+// geometry the first call produced is replayed into the new draw list, mapped
+// from the first call's rectangle onto this one. The first call's draw list must
+// stay alive until the later calls of that frame (ImGui window/background lists
+// and persistent lists do); after the first repeat the runtime keeps its own copy.
 bool drawActiveThemeScene(ImDrawList* dl, ImVec2 min, ImVec2 max);
+
+// ---- Scene-frame signal (for the glass blur) ----
+// Incremented once per ImGui frame in which the active scene produced a new
+// image (it animated, or it was just mounted). A colour theme, or a paused
+// scene, never increments it. Compare against the value you saw when you last
+// blurred: different means re-blur.
+uint64_t sceneFrameCounter();
+// True when the current ImGui frame produced a new scene image (valid once
+// drawAppBackground()/drawActiveThemeScene() has run this frame).
+bool sceneDrewThisFrame();
+// True while an animated scene is mounted (the active theme has one).
+bool sceneActive();
 
 // Freezes every scene (no animation frames requested) until set back to false.
 // Scenes also pause on their own while the window has no keyboard focus.

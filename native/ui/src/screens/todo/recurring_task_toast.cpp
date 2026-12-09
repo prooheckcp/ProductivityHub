@@ -93,20 +93,27 @@ bool drawToastStack() {
     ImGui::PopID();
     const int vtx = dl->VtxBuffer.Size;
     const ImVec2 a(base.x, base.y), b(base.x + 300, base.y + h);
-    drawShadow(dl, a, b, t.radiusMd, Shadow{12.0f, 32.0f, rgba(0, 0, 0, 0.18f)});
-    dl->AddRectFilled(a, b, t.surface, t.radiusMd);
-    dl->AddRect(a, b, t.border, t.radiusMd, 1.0f);
+    GlassStyle gs;  // floating card: raised glass
+    gs.level = GlassLevel::Raised;
+    gs.rounding = 14.0f;
+    gs.elevation = 1.0f;
+    glassPanel(dl, a, b, gs);
     const ImVec2 ba(a.x + 15, a.y + 13), bb(ba.x + 42, ba.y + 42);
-    fillAccentGradient(dl, ba, bb, 12.0f);
+    fillAccentSheen(dl, ba, bb, t.radiusMd + 2.0f);
     drawIcon(dl, IconId::Repeat, ImVec2(ba.x + 11, ba.y + 11), 20.0f, t.accentContrast);
     const float tx = bb.x + 12, tw = b.x - 15 - tx;
-    const float textH = 10.5f * 1.5f + 1 + 13.5f * 1.5f + 1 + 11.5f * 1.5f;
-    float ty = a.y + (h - textH) * 0.5f;
-    drawText(dl, ImVec2(tx, ty), "RECURRING TASK DUE", TextStyle{10.5f, 700, t.accent, 1.5f});
-    ty += 10.5f * 1.5f + 1;
-    drawText(dl, ImVec2(tx, ty), ellipsize(toast.name, tw, 13.5f, 650), TextStyle{13.5f, 650, t.textPrimary, 1.5f});
-    ty += 13.5f * 1.5f + 1;
-    drawText(dl, ImVec2(tx, ty), "Time to do it again", TextStyle{11.5f, 400, t.textSecondary, 1.5f});
+    TextStyle ls = t.type.label;
+    ls.color = t.accentText;
+    TextStyle ns = t.type.subheading;
+    TextStyle ss = t.type.caption;
+    ss.color = t.textSecondary;
+    const float textH = lineBox(ls) + 1 + lineBox(ns) + 1 + lineBox(ss);
+    float ty = std::round(a.y + (h - textH) * 0.5f);
+    drawText(dl, ImVec2(tx, ty), "Recurring task due", ls);
+    ty += lineBox(ls) + 1;
+    drawText(dl, ImVec2(tx, ty), ellipsize(toast.name, tw, ns), ns);
+    ty += lineBox(ns) + 1;
+    drawText(dl, ImVec2(tx, ty), "Time to do it again", ss);
     if (e < 1.0f) {
       scaleVertices(dl, vtx, ImVec2(a.x + 150, a.y + h * 0.5f), ImVec2(0.96f + 0.04f * e, 0.96f + 0.04f * e));
       translateVertices(dl, vtx, ImVec2(-24.0f * (1.0f - e), 0));

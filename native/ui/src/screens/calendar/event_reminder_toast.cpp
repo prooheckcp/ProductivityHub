@@ -19,6 +19,7 @@
 #include "shiba/core/time_util.hpp"
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/router.hpp"
 #include "shiba/ui/text.hpp"
@@ -95,18 +96,22 @@ bool drawToasts() {
     const float alpha = e;
     const ImRect r(ImVec2(x + dx, y), ImVec2(x + dx + kWidth, y + h));
     const int vtx = dl->VtxBuffer.Size;
-    Shadow sh{12.0f, 32.0f, rgba(0, 0, 0, 0.18f * alpha)};
-    drawShadow(dl, r.Min, r.Max, t.radiusMd, sh);
-    dl->AddRectFilled(r.Min, r.Max, withAlpha(t.surface, alpha), t.radiusMd);
-    dl->AddRect(r.Min, r.Max, withAlpha(t.border, alpha), t.radiusMd, 1.0f);
+    GlassStyle gs;  // floating card: raised glass
+    gs.level = GlassLevel::Raised;
+    gs.rounding = 14.0f;
+    gs.elevation = 1.0f;
+    gs.opacity = alpha;
+    glassPanel(dl, r.Min, r.Max, gs);
     const ImVec2 badge(r.Min.x + 15.0f, r.GetCenter().y - 19.0f);
-    fillRoundedGradient(dl, badge, ImVec2(badge.x + 38.0f, badge.y + 38.0f), 999.0f, 135.0f, withAlpha(t.accent, alpha),
-                        withAlpha(t.accent2, alpha));
+    fillAccentSheen(dl, badge, ImVec2(badge.x + 38.0f, badge.y + 38.0f), 19.0f, alpha);
     drawIcon(dl, IconId::Calendar, ImVec2(badge.x + 9.0f, badge.y + 9.0f), 20.0f, withAlpha(t.accentContrast, alpha));
     const float tx = badge.x + 38.0f + 12.0f;
     const float tw = r.Max.x - 15.0f - tx;
     float ty = r.GetCenter().y - textH * 0.5f;
-    drawSpacedText(dl, ImVec2(tx, ty), "UPCOMING EVENT", TextStyle{10.5f, 700, withAlpha(t.textTertiary, alpha), 1.5f}, 0.05f);
+    TextStyle ls = t.type.label;
+    ls.color = withAlpha(t.accentText, alpha);
+    ls.lineHeight = 10.5f * 1.5f / ls.size;  // keep the 10.5px line box of the layout
+    drawText(dl, ImVec2(tx, ty), "Upcoming event", ls);
     ty += 10.5f * 1.5f + 1.0f;
     drawText(dl, ImVec2(tx, ty), ellipsize(toast.reminder.title, tw, 13.5f, 650),
              TextStyle{13.5f, 650, withAlpha(t.textPrimary, alpha), 1.5f});

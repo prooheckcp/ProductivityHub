@@ -1,0 +1,62 @@
+# Leaderboards (offline): category routes, item / country filters, period tabs, refresh.
+test "leaderboard: the three category routes render"
+route /leaderboard/code
+wait 6
+screenshot code.png
+route /leaderboard/apps
+wait 6
+screenshot apps.png
+route /leaderboard/games
+wait 6
+screenshot games.png
+dump ##content
+
+test "leaderboard: period tabs switch"
+route /leaderboard/code
+wait 6
+moveto 1190 790
+let p0 pixhash 860 240 260 40
+click "##seg" index 1 in ##content
+moveto 1190 790
+wait 4
+let p1 pixhash 860 240 260 40
+assert sql "SELECT '${p1}'" != ${p0}
+click "##seg" index 2 in ##content
+moveto 1190 790
+wait 4
+let p2 pixhash 860 240 260 40
+assert sql "SELECT '${p2}'" != ${p1}
+click "##seg" index 0 in ##content
+moveto 1190 790
+wait 4
+let p3 pixhash 860 240 260 40
+assert sql "SELECT '${p3}'" == ${p0}
+
+test "leaderboard: country filter opens its list; Escape closes; picking an option closes"
+click "##lb-country" in ##content
+assert popup
+screenshot country-open.png
+key Escape
+assert nopopup
+click "##lb-country" in ##content
+assert popup
+click "##opt" index 0
+assert nopopup
+
+test "leaderboard: country filter closes on outside click"
+click "##lb-country" in ##content
+assert popup
+clickat 700 700
+assert nopopup
+
+test "leaderboard: item filter opens (or is disabled with no data)"
+click "##lb-item" in ##content
+wait 2
+screenshot item.png
+key Escape
+assert nopopup
+
+test "leaderboard: refresh button is clickable"
+click "##lb-refresh" in ##content
+wait 4
+assert route /leaderboard/code

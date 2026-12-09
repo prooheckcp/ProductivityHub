@@ -1,18 +1,25 @@
-// components/Card.tsx + Card.css: tinted surface, 18px radius, stroke derived
-// from the tint, shadow-sm, and the hover "lift" (translateY(-4px) + shadow-md).
+// components/Card.tsx, reskinned: a frosted glass panel (glass.hpp) with a 16px
+// radius, hairline border, inner top highlight, layered shadows and a gentle
+// hover lift (translateY(-2px) + deeper shadow).
 #pragma once
 
 #include <imgui.h>
 
+#include "shiba/ui/glass.hpp"
+
 namespace shiba::ui {
 
 struct CardOptions {
-  ImVec2 padding = ImVec2(22.0f, 20.0f);  // padding: 20px 22px
+  ImVec2 padding = ImVec2(22.0f, 20.0f);  // inner padding
   float width = 0.0f;                      // 0: all available width
   float minHeight = 0.0f;
-  bool lift = true;                        // .card:hover lift
-  ImU32 background = 0;                    // 0: --surface
-  float rounding = 0.0f;                   // 0: --radius-lg
+  bool lift = true;                        // hover lift
+  ImU32 background = 0;                    // 0: glass tint; otherwise drawn over the glass (opaque = solid card)
+  float rounding = 0.0f;                   // 0: --radius-lg (16)
+  // ---- reskin additions ----
+  GlassLevel level = GlassLevel::Card;     // which glass tint
+  bool glass = true;                       // false: plain tinted surface (no blur sample)
+  bool hoverHighlight = false;             // clickable cards: a faint fill on hover
 };
 
 // Content between beginCard/endCard is laid out inside the padding with the
@@ -20,5 +27,9 @@ struct CardOptions {
 ImGuiID beginCard(const char* id, const CardOptions& options = {});
 // Returns true when the card was clicked (anywhere not taken by a widget).
 bool endCard();
+
+// beginCard with the hover lift off: a static glass section.
+ImGuiID beginGlassCard(const char* id, CardOptions options = {});
+bool endGlassCard();
 
 }  // namespace shiba::ui

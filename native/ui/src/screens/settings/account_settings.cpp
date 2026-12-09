@@ -6,6 +6,7 @@
 
 #include "../../accounts/accounts.hpp"
 #include "../../accounts/styled_controls.hpp"
+#include "../../widgets/util.hpp"
 #include "settings_parts.hpp"
 #include "shiba/core/logic/catalogs.hpp"
 #include "shiba/ui/widgets.hpp"
@@ -60,14 +61,13 @@ void pickAvatar() {
   });
 }
 
-// .account__input: padding 9px 12px, radius 10, sunken background.
+// .account__input: a 34px sunken-glass control (DESIGN.md "textInput").
 accounts::InputStyle accountInputStyle() {
   const Tokens& t = tokens();
   accounts::InputStyle st;
-  st.fontSize = 14.0f;
-  st.padding = ImVec2(12.0f, 9.0f);
-  st.radius = 10.0f;
-  st.background = t.surfaceSunken;
+  st.fontSize = t.type.body.size;
+  st.padding = ImVec2(12.0f, (t.controlH - 2 - st.fontSize * st.lineHeight) * 0.5f);
+  st.radius = t.radiusMd;
   st.maxLength = 32;
   st.placeholder = "Pick a username";
   return st;
@@ -117,24 +117,33 @@ void accountSettingsCard() {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     accounts::BoxState s = accounts::boxButton("##avatar", ImVec2(64, 64));
     const ImVec2 min = p, max(p.x + 64, p.y + 64);
-    dl->AddCircleFilled(ImVec2(p.x + 32, p.y + 32), 32, t.surfaceSunken, 48);
+    dl->AddCircleFilled(ImVec2(p.x + 32, p.y + 32), 32, t.accentSoft, 48);
     auto tex = accounts::avatarTexture(prof.profile ? prof.profile->avatarUrl : std::nullopt);
     if (tex) {
       drawImage(dl, *tex, min, max, ImageFit::Cover, 32.0f);
     } else {
       const std::string ini = accounts::initials(displayName);
-      const float tw = textSize(ini, 22.0f, 700).x;
-      drawText(dl, ImVec2(p.x + 32 - tw * 0.5f, p.y + 32 - 22.0f * 0.75f), ini, TextStyle{22.0f, 700, t.accent, 1.5f});
+      TextStyle is = t.type.stat;
+      is.color = detail::lerpColor(t.accentText, t.textPrimary, t.dark ? 0.7f : 0.0f);  // ink on accentSoft
+      const ImVec2 isz = textSize(ini, is);
+      drawText(dl, ImVec2(std::round(p.x + 32 - isz.x * 0.5f), std::round(p.y + 32 - isz.y * 0.5f)), ini, is);
     }
+    // A hairline ring keeps the picture crisp on glass.
+    dl->AddCircle(ImVec2(p.x + 32, p.y + 32), 32, t.border, 48, 1.0f);
     const float editT = tween(ImGui::GetID("##avatar-edit"), s.hovered ? 1.0f : 0.0f, 120, Ease::Ease);
     if (editT > 0) {
       // .account__avatar-edit: bottom strip, clipped by the circle.
       const float stripH = 10.0f * 1.5f + 6;
       dl->PushClipRect(ImVec2(min.x, max.y - stripH), max, true);
-      dl->AddCircleFilled(ImVec2(p.x + 32, p.y + 32), 32, rgba(0, 0, 0, 0.55f * editT), 48);
+      dl->AddCircleFilled(ImVec2(p.x + 32, p.y + 32), 32, withAlpha(setAlpha(t.scrim, 0.55f), editT), 48);
       dl->PopClipRect();
-      const float tw = textSize("Upload", 10.0f, 600).x;
-      drawText(dl, ImVec2(p.x + 32 - tw * 0.5f, max.y - stripH + 3), "Upload", TextStyle{10.0f, 600, withAlpha(IM_COL32_WHITE, editT), 1.5f});
+      TextStyle us = t.type.label;
+      us.size = 10.0f;
+      us.uppercase = false;
+      us.letterSpacing = 0.2f;
+      us.color = withAlpha(setAlpha(t.glassHighlight, 1.0f), editT);
+      const float tw = textSize("Upload", us).x;
+      drawText(dl, ImVec2(std::round(p.x + 32 - tw * 0.5f), max.y - stripH + 3), "Upload", us);
     }
     if (s.hovered) tooltip("Upload a profile picture");
     if (s.clicked) pickAvatar();
@@ -142,9 +151,15 @@ void accountSettingsCard() {
     const float tx = p.x + 64 + 16;
     const float blockH = 12.0f * 1.5f + 2 + 14.0f * 1.5f;
     const float ty = p.y + (64 - blockH) * 0.5f;
-    drawText(dl, ImVec2(tx, ty), "Signed in as", TextStyle{12.0f, 400, t.textTertiary, 1.5f});
-    drawText(dl, ImVec2(tx, ty + 18 + 2), ellipsize(email, ImGui::GetContentRegionAvail().x - 80, 14.0f, 600),
-             TextStyle{14.0f, 600, t.textPrimary, 1.5f});
+    TextStyle cap = t.type.caption;
+    cap.lineHeight = 1.5f;
+    TextStyle em = t.type.heading;
+    em.lineHeight = 1.4f;
+    const float blockH2 = lineBox(cap) + 2 + lineBox(em);
+    const float ty2 = std::round(p.y + (64 - blockH2) * 0.5f);
+    drawText(dl, ImVec2(tx, ty2), "Signed in as", cap);
+    drawText(dl, ImVec2(tx, ty2 + lineBox(cap) + 2), ellipsize(email, ImGui::GetContentRegionAvail().x - 80, em), em);
+    (void)ty;
   }
   gap(8);
 
@@ -162,10 +177,17 @@ void accountSettingsCard() {
       const float sc = s.held ? 0.95f : 1.0f;
       const ImVec2 c(bp.x + 28, bp.y + 28);
       const float r = 28 * sc;
-      dl->AddCircleFilled(c, r, t.surfaceSunken, 48);
+      const bool sel = selected && *selected == i;
+      dl->AddCircleFilled(c, r, t.fillSubtle, 48);
       if (auto tex = avatarTemplate(i)) drawImage(dl, *tex, ImVec2(c.x - r, c.y - r), ImVec2(c.x + r, c.y + r), ImageFit::Cover, r);
-      if (selected && *selected == i) dl->AddCircle(c, r, t.accent, 48, 2.0f);  // strokes inside (ImGui 1.92.8)
-      else if (s.hovered) dl->AddCircle(c, r, t.border, 48, 2.0f);
+      const float hv = tween(ImGui::GetID(i + 7300), s.hovered ? 1.0f : 0.0f, 140, Ease::Ease);
+      if (sel) {
+        // Selected: accent ring + soft focus ring outside it.
+        dl->AddCircle(c, r + 2.5f, t.focusRing, 48, 3.0f);
+        dl->AddCircle(c, r, setAlpha(t.accentText, 0.9f), 48, 2.0f);  // strokes inside (ImGui 1.92.8)
+      } else {
+        dl->AddCircle(c, r, detail::lerpColor(t.border, t.inputBorderHover, hv), 48, 1.0f + hv);
+      }
       if (s.hovered) tooltip(("Template " + std::to_string(i + 1)).c_str());
       if (s.clicked) {
         g_acc.error.reset();
@@ -187,10 +209,10 @@ void accountSettingsCard() {
     bo.disabled = g_acc.saving || accounts::trim(g_acc.username) == profileName;
     const ImVec2 bs = buttonSize(saveLabel, bo);
     accounts::InputStyle st = accountInputStyle();
-    st.width = ImGui::GetContentRegionAvail().x - bs.x - 8;
+    st.width = ImGui::GetContentRegionAvail().x - bs.x - space::x2;
     accounts::styledInput("##username", &g_acc.username, st);
     const float ih = accounts::styledInputHeight(st);
-    ImGui::SetCursorScreenPos(ImVec2(p.x + st.width + 8, p.y + (ih - bs.y) * 0.5f));
+    ImGui::SetCursorScreenPos(ImVec2(p.x + st.width + space::x2, std::round(p.y + (ih - bs.y) * 0.5f)));
     if (button(saveLabel + "##save-username", bo)) {
       g_acc.saving = true;
       g_acc.error.reset();
@@ -214,10 +236,8 @@ void accountSettingsCard() {
     for (const auto& c : core::countries()) opts.push_back({c.code, c.name});
     std::string value = prof.profile && prof.profile->country ? *prof.profile->country : "";
     accounts::SelectStyle ss;
-    ss.fontSize = 14.0f;
-    ss.padding = ImVec2(12.0f, 9.0f);
-    ss.radius = 10.0f;
-    ss.background = t.surfaceSunken;
+    ss.fontSize = t.type.body.size;
+    ss.padding = ImVec2(12.0f, (t.controlH - 2 - ss.fontSize * 1.2f) * 0.5f);
     if (accounts::nativeSelect("##country", &value, opts, ss)) {
       g_acc.error.reset();
       g_acc.message.reset();
@@ -226,12 +246,19 @@ void accountSettingsCard() {
     }
   }
   gap(6);
-  text("Used for the country filter on the coding leaderboards.", TextStyle{12.0f, 400, t.textTertiary, 1.5f, true});
+  {
+    TextStyle hs = t.type.caption;
+    hs.wrap = true;
+    text("Used for the country filter on the coding leaderboards.", hs);
+  }
 
   if (g_acc.message) statusLine(*g_acc.message);
   if (g_acc.error) {
     gap(6);
-    text(*g_acc.error, TextStyle{13.0f, 400, hex("#c0392b"), 1.5f, true});
+    TextStyle es = t.type.secondary;
+    es.color = t.danger;
+    es.wrap = true;
+    text(*g_acc.error, es);
   }
 
   gap(14);  // .account__logout margin-top
@@ -241,7 +268,7 @@ void accountSettingsCard() {
   lo.iconSize = 16.0f;
   if (button(tr("auth.signOut") + "##signout", lo)) accounts::signOut();
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 }  // namespace shiba::ui::settings

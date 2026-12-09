@@ -18,6 +18,7 @@
 
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/theme_scenes.hpp"
+#include "themes/common/baked_layer.hpp"
 #include "themes/common/scene_kit.hpp"
 
 namespace shiba::ui {
@@ -66,7 +67,12 @@ struct State {
   double crashedAt = 0;
   double nowMs = 0;
   FixedStep step;
+  // Reskin: parallax backdrop. Distance scrolled (px, wrapped).
+  float scrollPx = 0;
 } g;
+
+// Baked backdrop strips (outside State: BakedLayer can't be reassigned).
+scene::BakedLayer g_cityTile, g_bushTile;
 
 std::string bestPath() { return app().userDataDir.empty() ? std::string() : app().userDataDir + "/" + BEST_KEY; }
 
@@ -176,6 +182,7 @@ void simulateFrame() {
 
   g.wingPhase += g.vel < 0 ? 0.55f : 0.22f;
   g.groundX = std::fmod(g.groundX - SCROLL, 24.0f);
+  g.scrollPx = std::fmod(g.scrollPx + SCROLL, 96000.0f);  // a multiple of every tile width
 }
 
 // The bird, drawn rather than typed: body, belly, tail, a wing that beats on
@@ -246,6 +253,83 @@ void drawHud(const SceneFrame& f) {
     dl->AddRectFilled(f.min, f.max, rgbaf(255, 255, 255, 0.28f * static_cast<float>(1 - (now - g.crashedAt) / CRASH_FLASH_MS)));
 }
 
+// ---- parallax backdrop (reskin) -------------------------------------------------
+constexpr float kTileW = 480;
+
+// Each tile is a strip kTileW wide whose bottom edge sits `below` px under the
+// ground line; the builders draw with the ground line at y = top.
+constexpr float kCityTop = 130, kCityBelow = 0;  // buildings up to 120 px tall
+constexpr float kBushTop = 40, kBushBelow = 54;   // ellipses reach 38 px up, 50 down
+
+void buildCity(Painter& c, float groundY) {
+  SeededRng rng(0xF1A9u);
+  float x = 0;
+  while (x < kTileW) {
+    const float w = 26 + rng.f() * 26, h = 40 + rng.f() * 80;
+    const float bw = std::min(w, kTileW - x);
+    c.fillRect(x, groundY - h, bw, h, rgbaf(170, 224, 218, 0.85f));
+    c.fillRect(x, groundY - h, bw, 4, rgbaf(220, 246, 240, 0.8f));  // sunlit roofline
+    for (float wy = groundY - h + 12; wy < groundY - 10; wy += 14)  // a column of windows
+      c.fillRect(x + bw * 0.5f - 3, wy, 6, 6, rgbaf(140, 205, 200, 0.85f));
+    x += w + 2;
+  }
+}
+
+void buildBushes(Painter& c, float groundY) {
+  SeededRng rng(0xB054u);
+  // Wrap the ellipses that cross the tile edges so neighbouring tiles join up.
+  for (float x = 0; x < kTileW; x += 34 + rng.f() * 20) {
+    const float r = 22 + rng.f() * 22;
+    for (float dx : {-kTileW, 0.0f, kTileW}) {
+      const float cx = x + dx;
+      if (cx + r * 1.2f < 0 || cx - r * 1.2f > kTileW) continue;
+      c.fillEllipse(cx, groundY + 6, r * 1.2f, r, 0, css("#86d06a"));
+      c.fillEllipse(cx - r * 0.25f, groundY + 6 - r * 0.45f, r * 0.6f, r * 0.32f, 0, rgbaf(255, 255, 255, 0.16f));
+    }
+  }
+}
+
+void drawTiled(scene::BakedLayer& tile, ImDrawList* dl, ImVec2 o, float width, float height, float offset, float top,
+               float below, void (*build)(Painter&, float)) {
+  const float groundY = height - groundH;
+  const float shift = std::fmod(offset, kTileW);
+  for (float x = -shift; x < width; x += kTileW)
+    tile.draw(dl, ImVec2(o.x + x, o.y + groundY - top), kTileW, top + below, 1.0f, [&](Painter& p) { build(p, top); });
+}
+
+void drawBackdrop(ImDrawList* dl, ImVec2 o, float width, float height) {
+  const float groundY = height - groundH;
+  // Clouds: clusters of soft discs, slowest layer.
+  const float cloudOff = g.scrollPx * 0.15f;
+  for (int i = 0; i < 7; ++i) {
+    const float span = width + 260;
+    float x = std::fmod(i * 233.0f + 60 - cloudOff, span);
+    if (x < 0) x += span;
+    x -= 130;
+    const float y = height * (0.12f + 0.09f * std::fmod(i * 0.618f, 1.0f) * 3.0f);
+    const float k = 0.8f + 0.3f * std::fmod(i * 0.37f, 1.0f);
+    const ImU32 col = rgbaf(255, 255, 255, 0.55f);
+    scene::dot(dl, ImVec2(o.x + x, o.y + y), 26 * k, col, 0.8f);
+    scene::dot(dl, ImVec2(o.x + x + 30 * k, o.y + y - 12 * k), 30 * k, col, 0.8f);
+    scene::dot(dl, ImVec2(o.x + x + 62 * k, o.y + y + 2 * k), 22 * k, col, 0.8f);
+  }
+  // Haze toward the horizon: distance reads paler.
+  vband(dl, o.x, o.y + groundY - height * 0.32f, o.x + width, o.y + groundY, rgbaf(240, 252, 248, 0), rgbaf(240, 252, 248, 0.35f));
+  drawTiled(g_cityTile, dl, o, width, height, g.scrollPx * 0.3f, kCityTop, kCityBelow, buildCity);
+  drawTiled(g_bushTile, dl, o, width, height, g.scrollPx * 0.5f, kBushTop, kBushBelow, buildBushes);
+}
+
+void drawPipe(ImDrawList* dl, float x0, float y0, float x1, float y1) {
+  if (y1 <= y0) return;
+  // Lit from the left: a cylinder shade, a bright stripe and a dark rim.
+  const ImU32 lite = css("#7fd85a"), mid = css("#5bbf3a"), dark = css("#3f9a28");
+  const float w = x1 - x0;
+  dl->AddRectFilledMultiColor(ImVec2(x0, y0), ImVec2(x0 + w * 0.35f, y1), mid, lite, lite, mid);
+  dl->AddRectFilledMultiColor(ImVec2(x0 + w * 0.35f, y0), ImVec2(x1, y1), lite, dark, dark, lite);
+  dl->AddRectFilled(ImVec2(x0 + w * 0.18f, y0), ImVec2(x0 + w * 0.26f, y1), rgbaf(255, 255, 255, 0.28f));
+  dl->AddRect(ImVec2(x0, y0), ImVec2(x1, y1), rgbaf(30, 80, 20, 0.45f), 0.0f, 1.0f);
+}
+
 void drawFlappyBird(const SceneFrame& f) {
   const float width = f.max.x - f.min.x, height = f.max.y - f.min.y;
   if (f.restarted) {
@@ -267,23 +351,29 @@ void drawFlappyBird(const SceneFrame& f) {
   for (int i = 0; i < steps; ++i) simulateFrame();
 
   Painter c(f.dl, f.min);
-  const ImU32 pipe = css("#5bbf3a");
+  ImDrawList* dl = f.dl;
+  const ImVec2 o = f.min;
+  drawBackdrop(dl, o, width, height);
   for (const Pipe& p : g.pipes) {
     const float topH = p.gapY;
     const float botY = p.gapY + PIPE_GAP;
-    c.fillRect(p.x, 0, PIPE_W, topH, pipe);
-    c.fillRect(p.x, topH - 22, PIPE_W + 8, 22, pipe);  // lip
-    c.fillRect(p.x, botY, PIPE_W, height - groundH - botY, pipe);
-    c.fillRect(p.x - 4, botY, PIPE_W + 8, 22, pipe);  // lip
+    drawPipe(dl, o.x + p.x, o.y, o.x + p.x + PIPE_W, o.y + topH);
+    drawPipe(dl, o.x + p.x, o.y + topH - 22, o.x + p.x + PIPE_W + 8, o.y + topH);  // lip
+    drawPipe(dl, o.x + p.x, o.y + botY, o.x + p.x + PIPE_W, o.y + height - groundH);
+    drawPipe(dl, o.x + p.x - 4, o.y + botY, o.x + p.x + PIPE_W + 4, o.y + botY + 22);  // lip
   }
 
   drawBird(c, width * BIRD_X_FRAC, g.birdY, g.rot);
 
-  // scrolling ground
-  c.fillRect(0, height - groundH, width, groundH, css("#ded894"));
-  const ImU32 stripe = css("#c8bf6e");
-  for (float x = g.groundX; x < width; x += 24) c.fillRect(x, height - groundH, 12, groundH, stripe);
-  c.fillRect(0, height - groundH, width, 10, css("#77c043"));
+  // scrolling ground, shaded toward the bottom
+  const float gy = height - groundH;
+  c.fillRect(0, gy, width, groundH, css("#ded894"));
+  const ImU32 stripe = css("#cfc678");
+  for (float x = g.groundX; x < width; x += 24) c.fillRect(x, gy + 10, 12, groundH - 10, stripe);
+  vband(dl, o.x, o.y + gy + 10, o.x + width, o.y + height, rgbaf(120, 100, 40, 0), rgbaf(120, 100, 40, 0.22f));
+  c.fillRect(0, gy, width, 10, css("#77c043"));
+  c.fillRect(0, gy, width, 3, css("#9be05f"));
+  c.fillRect(0, gy + 10, width, 2, rgbaf(60, 110, 30, 0.35f));
 
   drawHud(f);
 }

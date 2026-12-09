@@ -19,6 +19,7 @@ const std::vector<std::optional<std::string>> kNoteColors = {
 };
 
 void drawColorGradient(ImDrawList* dl, ImVec2 min, ImVec2 max, const std::string& color, float rounding) {
+  // linear-gradient(90deg, color 55, color 18).
   const ImU32 c = hex(color);
   fillRoundedGradient(dl, min, max, rounding, 90.0f, setAlpha(c, 0x55 / 255.0f), setAlpha(c, 0x18 / 255.0f));
 }
@@ -45,18 +46,15 @@ bool colorSwatchGrid(const std::optional<std::string>& current, bool showActive,
     }
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     ImGui::PopID();
-    if (showActive && c == current) {
-      dl->AddCircleFilled(ctr, 14, t.accent, 32);
-      dl->AddCircleFilled(ctr, 12, t.surface, 32);
-    }
-    dl->AddCircleFilled(ctr, 10, c ? hex(*c) : t.surface, 32);
+    if (showActive && c == current) dl->AddCircle(ctr, 13.0f, t.accentText, 32, 2.0f);
+    dl->AddCircleFilled(ctr, 10, c ? hex(*c) : t.inputBg, 32);
     if (!c) {
       // .note-editor__color--none::after: a 1.5px danger line at -45deg.
       dl->PushClipRect(a, b, true);
       dl->AddLine(ImVec2(a.x - 1, b.y + 1), ImVec2(b.x + 1, a.y - 1), t.danger, 1.5f);
       dl->PopClipRect();
     }
-    dl->AddCircle(ctr, 10.0f, rgba(0, 0, 0, 0.12f), 32, 1.0f);
+    dl->AddCircle(ctr, 10.0f, t.border, 32, 1.0f);
   }
   ImGui::SetCursorScreenPos(o);
   ImGui::Dummy(ImVec2(avail, 2 * 20 + gapPx));
@@ -139,7 +137,7 @@ class ListDrawer {
       for (size_t i = 0; i < fs.size(); ++i) fileRow(*fs[i], false, (i > 0 || !ns.empty()) ? 2.0f : 0.0f);
       if (ns.empty() && fs.empty()) {
         drawText(dl_, ImVec2(x0_ + 8, y_ + 8), "No matches for \xE2\x80\x9C" + trimmed(g_list.query) + "\xE2\x80\x9D.",
-                 TextStyle{12.0f, 400, t_.textTertiary, 1.5f});
+                 t_.type.caption);
         y_ += 18 + 16;
       }
     } else {
@@ -198,7 +196,7 @@ class ListDrawer {
   void drawSearch() {
     const float h = 12.5f * 1.5f + 12;
     const ImVec2 a(x0_, y_), b(x0_ + w_, y_ + h);
-    dl_->AddRectFilled(a, b, t_.surfaceSunken, t_.radiusSm);
+    dl_->AddRectFilled(a, b, t_.inputBg, t_.radiusMd);
     drawIcon(dl_, IconId::Search, ImVec2(a.x + 8, a.y + (h - 14) * 0.5f), 14.0f, t_.textTertiary);
     const bool searching = !g_list.query.empty() && searching_;
     const float clearW = searching ? 12 + 6 : 0;
@@ -212,7 +210,17 @@ class ListDrawer {
     is.placeholder = "Search notes\xE2\x80\xA6";
     is.width = w_ - 16 - 14 - 6 - clearW;
     ImGui::SetCursorScreenPos(ImVec2(a.x + 8 + 14 + 6, a.y + 6));
-    if (rich::input("##search", &g_list.query, is).changed) requestRedraw();
+    const rich::InputResult sr = rich::input("##search", &g_list.query, is);
+    if (sr.changed) requestRedraw();
+    {
+      const float focusT = tween(ImGui::GetID("##search-focus"), sr.active ? 1.0f : 0.0f, 140, Ease::Ease);
+      const float hoverT = tween(ImGui::GetID("##search-hover"), hoverRect(a, b) ? 1.0f : 0.0f, 140, Ease::Ease);
+      const ImU32 bc = detail::lerpColor(detail::lerpColor(t_.inputBorder, t_.inputBorderHover, hoverT), t_.accentText, focusT);
+      dl_->AddRect(a, b, bc, t_.radiusMd, 1.0f);
+      if (focusT > 0.01f)
+        dl_->AddRect(ImVec2(a.x - 2.5f, a.y - 2.5f), ImVec2(b.x + 2.5f, b.y + 2.5f), withAlpha(t_.focusRing, focusT),
+                     t_.radiusMd + 2.5f, 3.0f);
+    }
     if (searching) {
       const ImVec2 p(b.x - 8 - 12, a.y + (h - 12) * 0.5f);
       ImGui::SetCursorScreenPos(p);
@@ -227,7 +235,7 @@ class ListDrawer {
   void dropLine(ImVec2 a, ImVec2 b) {
     // box-shadow: inset 0 2px 0 0 var(--accent)
     dl_->PushClipRect(a, b, true);
-    dl_->AddRectFilled(a, ImVec2(b.x, a.y + 2), t_.accent, t_.radiusSm, ImDrawFlags_RoundTop);
+    dl_->AddRectFilled(a, ImVec2(b.x, a.y + 2), t_.accentText, t_.radiusMd, ImDrawFlags_RoundTop);
     dl_->PopClipRect();
   }
 
@@ -241,12 +249,12 @@ class ListDrawer {
     const bool expanded = searching_ || g_list.expandedNotes.count(note.id) > 0;
     const ImVec2 a(x0_, y_), b(x0_ + w_, y_ + kNoteRowH);
     const bool hov = hoverRect(a, b);
-    const float r = t_.radiusSm;
-
+    const float r = t_.radiusMd;
+    // Note colour (user data) first, then the selected / hover pills over it.
     if (note.color) drawColorGradient(dl_, a, b, *note.color, r);
-    else if (hov) dl_->AddRectFilled(a, b, t_.surfaceHover, r);
-    else if (active) dl_->AddRectFilled(a, b, t_.surfaceSunken, r);
-    if (active) dl_->AddRect(a, b, t_.border, r, 1.0f);
+    const float hovT = tween(ImGui::GetID("##row-hover"), hov ? 1.0f : 0.0f, 120, Ease::Ease);
+    if (active) dl_->AddRectFilled(a, b, detail::lerpColor(t_.accentSoft, t_.accentSoftHover, hovT), r);
+    else if (hovT > 0.01f) dl_->AddRectFilled(a, b, withAlpha(t_.fillHover, hovT), r);
 
     float x = a.x + 10;
     if (hasChildren) {
@@ -273,9 +281,11 @@ class ListDrawer {
 
     const float textW = ax - 8 - x;
     const std::string title = note.title.empty() ? "Untitled note" : note.title;
-    drawText(dl_, ImVec2(x, a.y + 9), ellipsize(title, textW, 13.0f, 600), TextStyle{13.0f, 600, t_.textPrimary, 1.5f});
-    drawText(dl_, ImVec2(x, a.y + 9 + 19.5f + 2), rich::formatNumericDate(note.updatedAt),
-             TextStyle{11.0f, 400, t_.textTertiary, 1.5f});
+    TextStyle ts{13.0f, 600, t_.textPrimary, 1.5f};  // accent text on the accent pill read too faint
+    drawText(dl_, ImVec2(x, a.y + 9), ellipsize(title, textW, ts), ts);
+    TextStyle ds{11.0f, 400, note.color ? t_.textSecondary : t_.textTertiary, 1.5f};
+    ds.tabular = true;
+    drawText(dl_, ImVec2(x, a.y + 9 + 19.5f + 2), rich::formatNumericDate(note.updatedAt), ds);
 
     // The row itself: click selects, drag moves, drops land here.
     ImGui::SetCursorScreenPos(a);
@@ -313,19 +323,19 @@ class ListDrawer {
     const float indent = nested ? 18.0f : 0.0f;
     const ImVec2 a(x0_ + indent, y_), b(x0_ + w_, y_ + kFileRowH);
     const bool hov = hoverRect(a, b);
-    if (hov) dl_->AddRectFilled(a, b, t_.surfaceHover, t_.radiusSm);
-    else if (active) dl_->AddRectFilled(a, b, t_.surfaceSunken, t_.radiusSm);
-    if (active) dl_->AddRect(a, b, t_.border, t_.radiusSm, 1.0f);
+    const float hovT = tween(ImGui::GetID("##row-hover"), hov ? 1.0f : 0.0f, 120, Ease::Ease);
+    if (active) dl_->AddRectFilled(a, b, detail::lerpColor(t_.accentSoft, t_.accentSoftHover, hovT), t_.radiusMd);
+    else if (hovT > 0.01f) dl_->AddRectFilled(a, b, withAlpha(t_.fillHover, hovT), t_.radiusMd);
     const IconId ic = file.kind == NoteFileKind::Image   ? IconId::Image
                       : file.kind == NoteFileKind::Audio ? IconId::Music
                                                          : IconId::File;
-    drawIcon(dl_, ic, ImVec2(a.x + 10, a.y + (kFileRowH - 13) * 0.5f), 13.0f, t_.textTertiary);
+    drawIcon(dl_, ic, ImVec2(a.x + 10, a.y + (kFileRowH - 13) * 0.5f), 13.0f, active ? t_.accentText : t_.textTertiary);
     // .note-list__item-delete: 20px round, always visible.
     const ImVec2 dp(b.x - 10 - 20, a.y + 6);
     if (smallIconButton("##delete", dp, 20, IconId::Trash, 13, 1.0f, 0, 0, 10.0f)) out_.deleteFile = file.id;
     const float nx = a.x + 10 + 13 + 7;
     drawText(dl_, ImVec2(nx, a.y + (kFileRowH - 18.75f) * 0.5f), ellipsize(file.name, dp.x - 7 - nx, 12.5f, 400),
-             TextStyle{12.5f, 400, hov ? t_.textPrimary : t_.textSecondary, 1.5f});
+             TextStyle{12.5f, active ? 550 : 400, (active || hov) ? t_.textPrimary : t_.textSecondary, 1.5f});
 
     ImGui::SetCursorScreenPos(a);
     if (ImGui::InvisibleButton("##row", ImVec2(b.x - a.x, kFileRowH)))
@@ -389,9 +399,9 @@ class ListDrawer {
     ImGui::SetCursorScreenPos(a);
     ImGui::InvisibleButton("##header", ImVec2(w_, kHeaderH), ImGuiButtonFlags_AllowOverlap);
     const bool dropOver = sectionDropTarget(group.id);
-    if (dropOver) dl_->AddRectFilled(a, b, setAlpha(t_.accent, 0.18f), 6.0f);
-    else if (group.color) drawColorGradient(dl_, a, b, *group.color, 6.0f);
-    const ImU32 fg = dropOver ? t_.accent : t_.textTertiary;
+    if (dropOver) dl_->AddRectFilled(a, b, t_.accentSoftHover, t_.radiusSm);
+    else if (group.color) drawColorGradient(dl_, a, b, *group.color, t_.radiusSm);
+    const ImU32 fg = dropOver ? t_.accentText : (group.color ? t_.textSecondary : t_.textTertiary);
 
     float x = a.x + 8;
     {
@@ -417,9 +427,7 @@ class ListDrawer {
       rich::InputStyle is;
       is.fontSize = 11.0f;
       is.padding = ImVec2(5, 2);
-      is.rounding = 4.0f;
-      is.borderColor = t_.accent;
-      is.focusOutline = false;
+      is.rounding = t_.radiusXs;
       is.width = nameW;
       is.autoFocus = true;
       ImGui::SetCursorScreenPos(ImVec2(x, a.y + (kHeaderH - rich::inputHeight(is)) * 0.5f));
@@ -429,9 +437,12 @@ class ListDrawer {
         g_list.editingGroupId.clear();
       }
     } else {
-      const std::string name = ellipsize(rich::upperAscii(group.name), nameW, 11.0f, 700);
+      TextStyle ls = t_.type.label;
+      ls.color = fg;
+      ls.lineHeight = 1.5f;
+      const std::string name = ellipsize(group.name, nameW, ls);
       const ImVec2 np(x, a.y + (kHeaderH - 16.5f) * 0.5f);
-      drawText(dl_, np, name, TextStyle{11.0f, 700, fg, 1.5f});
+      drawText(dl_, np, name, ls);
       ImGui::SetCursorScreenPos(np);
       ImGui::InvisibleButton("##name", ImVec2(std::max(1.0f, nameW), 16.5f));
       if (ImGui::IsItemHovered()) {
@@ -452,7 +463,7 @@ class ListDrawer {
     detail::PanelStyle ps;
     ps.width = 190;
     ps.padding = ImVec2(10, 10);
-    ps.rounding = 10;
+    ps.rounding = 12;
     if (detail::beginPanelPopup(popupId.c_str(), ImVec2(ax + 22 - 190, ay + 22 + 4), ps)) {
       std::optional<std::string> picked;
       if (colorSwatchGrid(std::nullopt, false, 7.0f, &picked)) {
@@ -483,9 +494,11 @@ class ListDrawer {
     ImGui::SetCursorScreenPos(a);
     ImGui::InvisibleButton("##header", ImVec2(w_, kHeaderH), ImGuiButtonFlags_AllowOverlap);
     const bool dropOver = sectionDropTarget(std::nullopt);
-    if (dropOver) dl_->AddRectFilled(a, b, setAlpha(t_.accent, 0.18f), 6.0f);
-    drawText(dl_, ImVec2(a.x + 8, a.y + (kHeaderH - 16.5f) * 0.5f), "UNGROUPED",
-             TextStyle{11.0f, 700, dropOver ? t_.accent : t_.textTertiary, 1.5f});
+    if (dropOver) dl_->AddRectFilled(a, b, t_.accentSoftHover, t_.radiusSm);
+    TextStyle ls = t_.type.label;
+    ls.color = dropOver ? t_.accentText : t_.textTertiary;
+    ls.lineHeight = 1.5f;
+    drawText(dl_, ImVec2(a.x + 8, a.y + (kHeaderH - 16.5f) * 0.5f), "Ungrouped", ls);
     const float alpha = actionAlpha("##actions", hov);
     if (smallIconButton("##attach", ImVec2(b.x - 8 - 22, a.y + (kHeaderH - 22) * 0.5f), 22, IconId::Paperclip, 13, alpha))
       beginAttach(Target{});
@@ -500,8 +513,6 @@ class ListDrawer {
       rich::InputStyle is;
       is.fontSize = 12.5f;
       is.padding = ImVec2(10, 7);
-      is.borderColor = t_.accent;
-      is.focusOutline = false;
       is.placeholder = "Group name\xE2\x80\xA6";
       is.width = w_;
       is.autoFocus = true;
@@ -529,9 +540,9 @@ class ListDrawer {
     const bool hov = ImGui::IsItemHovered();
     if (hov) {
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-      dl_->AddRectFilled(a, b, t_.surfaceHover, t_.radiusSm);
+      dl_->AddRectFilled(a, b, t_.fillHover, t_.radiusMd);
     }
-    detail::drawDashedRoundedRect(dl_, a, b, t_.radiusSm, t_.border, 1.0f, 4.0f, 3.0f);
+    detail::drawDashedRoundedRect(dl_, a, b, t_.radiusMd, hov ? t_.inputBorderHover : t_.border, 1.0f, 4.0f, 3.0f);
     const ImU32 c = hov ? t_.textPrimary : t_.textSecondary;
     drawIcon(dl_, IconId::Plus, ImVec2(a.x + 11, a.y + (h - 13) * 0.5f), 13.0f, c);
     drawText(dl_, ImVec2(a.x + 11 + 13 + 5, a.y + 8), "New group", TextStyle{12.0f, 600, c, 1.5f});

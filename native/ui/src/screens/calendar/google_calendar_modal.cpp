@@ -10,6 +10,7 @@
 #include "calendar_widgets.hpp"
 #include "shiba/core/time_util.hpp"
 #include "shiba/ui/draw.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/fonts.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
@@ -52,7 +53,7 @@ const std::vector<Step>& setupSteps() {
 }
 
 void note(const std::string& s, ImU32 color = 0) {
-  text(s, TextStyle{12.0f, 400, color ? color : tokens().textTertiary, 1.5f, true});
+  text(s, TextStyle{12.0f, 400, color ? color : tokens().textSecondary, 1.5f, true});
 }
 
 std::string trim(const std::string& s) {
@@ -106,8 +107,8 @@ void GoogleCalendarModal::draw(const std::optional<GoogleCalendarState>& google,
     const float accH = std::max(13.0f * 1.5f, std::round(accSz.y / glyphBoxHeight(13.0f, 650)) * 13.0f * 1.5f);
     const float h = 24.0f + accH + 18.0f;
     const ImRect box(p, ImVec2(p.x + W, p.y + h));
-    dl->AddRectFilled(box.Min, box.Max, t.surfaceSunken, t.radiusSm);
-    dl->AddRect(box.Min, box.Max, t.border, t.radiusSm, 1.0f);
+    dl->AddRectFilled(box.Min, box.Max, t.fillSubtle, t.radiusMd);
+    dl->AddRect(box.Min, box.Max, t.hairline, t.radiusMd, 1.0f);
     const ImVec2 dot(p.x + 13.0f + 4.5f, box.GetCenter().y);
     dl->AddCircleFilled(dot, 4.5f + 3.0f, setAlpha(t.success, 0.22f), 24);
     dl->AddCircleFilled(dot, 4.5f, t.success, 24);
@@ -152,8 +153,8 @@ void GoogleCalendarModal::draw(const std::optional<GoogleCalendarState>& google,
       text(*google->message, TextStyle{12.0f, 550, t.danger, 1.45f, true, W - 22.0f});
       const float bottom = ImGui::GetItemRectMax().y + 9.0f;
       split.SetCurrentChannel(dl, 0);
-      dl->AddRectFilled(p, ImVec2(p.x + W, bottom), setAlpha(t.danger, 0.10f), t.radiusSm);
-      dl->AddRect(p, ImVec2(p.x + W, bottom), setAlpha(t.danger, 0.40f), t.radiusSm, 1.0f);
+      dl->AddRectFilled(p, ImVec2(p.x + W, bottom), t.dangerSoft, t.radiusMd);
+      dl->AddRect(p, ImVec2(p.x + W, bottom), setAlpha(t.danger, 0.35f), t.radiusMd, 1.0f);
       split.Merge(dl);
       ImGui::SetCursorScreenPos(p);
       ImGui::Dummy(ImVec2(W, bottom - p.y));
@@ -164,7 +165,7 @@ void GoogleCalendarModal::draw(const std::optional<GoogleCalendarState>& google,
   gap(12);
   {
     const ImVec2 p = w->DC.CursorPos;
-    dl->AddLine(ImVec2(p.x, p.y + 0.5f), ImVec2(p.x + W, p.y + 0.5f), t.border);
+    dl->AddLine(ImVec2(p.x, p.y + 0.5f), ImVec2(p.x + W, p.y + 0.5f), t.hairline);
     gap(13);
     const char* linkLabel = showCredentials_ ? "Hide OAuth client setup"
                                              : (configured ? "Use my own OAuth client" : "Set up an OAuth client");
@@ -173,9 +174,9 @@ void GoogleCalendarModal::draw(const std::optional<GoogleCalendarState>& google,
     const ImRect lr(lp, ImVec2(lp.x + lw, lp.y + 18.0f));
     ImGui::ItemSize(lr);
     const Hit lh = hitRect("##creds-link", lr);
-    drawText(dl, lp, linkLabel, TextStyle{12.0f, 600, t.accent, 1.5f});
+    drawText(dl, lp, linkLabel, TextStyle{12.0f, 600, t.accentText, 1.5f});
     if (lh.hovered) {
-      dl->AddLine(ImVec2(lp.x, lp.y + 15.5f), ImVec2(lp.x + lw, lp.y + 15.5f), t.accent, 1.0f);
+      dl->AddLine(ImVec2(lp.x, lp.y + 15.5f), ImVec2(lp.x + lw, lp.y + 15.5f), t.accentText, 1.0f);
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
     if (lh.pressed) showCredentials_ = !showCredentials_;
@@ -214,9 +215,8 @@ void GoogleCalendarModal::draw(const std::optional<GoogleCalendarState>& google,
           ImGui::PushID(static_cast<int>(i));
           const Hit h = hitRect("##step-link", r);
           ImGui::PopID();
-          dl->AddRectFilled(r.Min, r.Max, h.hovered ? mix(t.accent, t.surface, 0.12f) : t.surface, 999.0f);
-          dl->AddRect(r.Min, r.Max, mix(t.accent, t.border, 0.35f), 999.0f, 1.0f);
-          drawText(dl, ImVec2(r.Min.x + 9.0f, r.Min.y + 3.0f), step.linkLabel, TextStyle{11.0f, 650, t.accent, 1.5f});
+          dl->AddRectFilled(r.Min, r.Max, h.hovered ? t.accentSoftHover : t.accentSoft, r.GetHeight() * 0.5f);
+          drawText(dl, ImVec2(r.Min.x + 9.0f, r.Min.y + 3.0f), step.linkLabel, TextStyle{11.0f, 650, t.accentText, 1.5f});
           if (h.hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
           if (h.pressed) openExternal(step.url);
         }
@@ -225,7 +225,7 @@ void GoogleCalendarModal::draw(const std::optional<GoogleCalendarState>& google,
       gap(9);
       text("Credentials are stored encrypted on this machine only, using your OS keychain. No redirect URI needs "
            "registering.",
-           TextStyle{12.0f, 400, t.textTertiary, 1.5f, true, innerW});
+           TextStyle{12.0f, 400, t.textSecondary, 1.5f, true, innerW});
       gap(9);
       richText({{"Publishing leaves the app ", 400},
                 {"unverified", 700},
@@ -268,8 +268,8 @@ void GoogleCalendarModal::draw(const std::optional<GoogleCalendarState>& google,
       ImGui::EndGroup();
       const float bottom = ImGui::GetItemRectMax().y + 13.0f;
       split.SetCurrentChannel(dl, 0);
-      dl->AddRectFilled(bp, ImVec2(bp.x + W, bottom), t.surfaceSunken, t.radiusSm);
-      dl->AddRect(bp, ImVec2(bp.x + W, bottom), t.border, t.radiusSm, 1.0f);
+      dl->AddRectFilled(bp, ImVec2(bp.x + W, bottom), t.fillSubtle, t.radiusMd);
+      dl->AddRect(bp, ImVec2(bp.x + W, bottom), t.hairline, t.radiusMd, 1.0f);
       split.Merge(dl);
       ImGui::SetCursorScreenPos(bp);
       ImGui::Dummy(ImVec2(W, bottom - bp.y));

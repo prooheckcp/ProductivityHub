@@ -156,19 +156,20 @@ void toolbar(StatsState& st, bool showViews) {
   if (r >= 0 && r < 4) st.range = kKeys[r];
   if (r == 4) st.showCalendar = !st.showCalendar;
   if (showViews) {
-    gap(8);
+    gap(space::x2);
     ImGui::SetCursorScreenPos(ImVec2(start.x + w - vw, ImGui::GetCursorScreenPos().y));
     const int v = pillGroup("##views", views);
     if (v >= 0) st.view = v == 0 ? ChartView::Bar : ChartView::Pie;
   }
 }
 
-// .stats-popover under the calendar button (right-aligned to it, 8px below).
+// .stats-popover under the calendar button (right-aligned to it, 8px below): a
+// raised-glass popover with the two date fields and the Apply button.
 void calendarPopover(StatsState& st) {
   if (!st.showCalendar) return;
-  const Tokens& t = tokens();
-  constexpr float kW = 200.0f, kPad = 12.0f, kMargin = 24.0f;
-  ImGui::SetNextWindowPos(ImVec2(g_calendarButton.Max.x - kW - kMargin, g_calendarButton.Max.y + 8.0f - kMargin));
+  constexpr float kW = 220.0f, kPad = 14.0f, kMargin = 24.0f;
+  ImGui::SetNextWindowPos(ImVec2(std::round(g_calendarButton.Max.x + 3.0f - kW - kMargin),
+                                 std::round(g_calendarButton.Max.y + 3.0f + space::x2 - kMargin)));
   ImGui::SetNextWindowSize(ImVec2(kW + 2 * kMargin, 0));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kMargin + kPad, kMargin + kPad));
   ImGui::Begin("##stats-popover", nullptr,
@@ -176,56 +177,46 @@ void calendarPopover(StatsState& st) {
                    ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
   ImGui::PopStyleVar();
   ImGuiWindow* window = ImGui::GetCurrentWindow();
+  // The transparent shadow margin above the panel overlaps the calendar pill;
+  // punch it out of hit-testing so a second click on the pill still closes it.
+  ImGui::SetWindowHitTestHole(window, window->Pos, ImVec2(window->Size.x, kMargin));
   ImDrawList* dl = window->DrawList;
   ImDrawListSplitter split;
   split.Split(dl, 2);
   split.SetCurrentChannel(dl, 1);
   ImGui::BeginGroup();
-  text("CUSTOM RANGE", TextStyle{11.5f, 650, t.textTertiary});
-  gap(8);
+  sectionLabel("Custom range");
   auto field = [&](const char* label, const char* id, std::string* value) {
-    text(label, TextStyle{12.0f, 550, t.textSecondary});
-    gap(4);
+    formLabel(label);
     TextInputOptions o;
     o.placeholder = "YYYY-MM-DD";
-    o.fontSize = 12.0f;
-    o.fontWeight = 550;
+    o.width = kW - 2 * kPad;
     textInput(id, value, o);
-    gap(8);
+    gap(10);
   };
   field("Start", "##start", &st.customStart);
   field("End", "##end", &st.customEnd);
-  gap(2);
-  // .stats-popover__apply: full width, padding 7px 10px, radius sm, accent gradient.
-  {
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float h = 12.5f * 1.5f + 14.0f;
-    const ImRect bb(p, ImVec2(p.x + kW - 2 * kPad, p.y + h));
-    ImGui::ItemSize(bb);
-    const ImGuiID id = ImGui::GetID("##apply");
-    ImGui::ItemAdd(bb, id);
-    bool hovered = false, held = false;
-    if (ImGui::ButtonBehavior(bb, id, &hovered, &held)) {
-      const auto s = parseDateInput(st.customStart), e = parseDateInput(st.customEnd);
-      if (s && e) {
-        st.appliedStart = *s;
-        st.appliedEnd = *e + kDayMs - 1;
-        st.range = StatsRangeKey::Custom;
-      }
-      st.showCalendar = false;
+  gap(space::x0_5);
+  ButtonOptions bo{ButtonVariant::Primary};
+  bo.width = kW - 2 * kPad;
+  if (button("Apply##apply", bo)) {
+    const auto s = parseDateInput(st.customStart), e = parseDateInput(st.customEnd);
+    if (s && e) {
+      st.appliedStart = *s;
+      st.appliedEnd = *e + kDayMs - 1;
+      st.range = StatsRangeKey::Custom;
     }
-    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    fillAccentGradient(dl, bb.Min, bb.Max, t.radiusSm);
-    const float tw = textSize("Apply", 12.5f, 600).x;
-    drawText(dl, ImVec2(bb.Min.x + (bb.GetWidth() - tw) * 0.5f, bb.Min.y + 7.0f), "Apply", TextStyle{12.5f, 600, t.accentContrast});
+    st.showCalendar = false;
   }
   ImGui::EndGroup();
   const ImRect panel(ImVec2(window->Pos.x + kMargin, window->Pos.y + kMargin),
                      ImVec2(window->Pos.x + kMargin + kW, ImGui::GetItemRectMax().y + kPad));
   split.SetCurrentChannel(dl, 0);
-  drawShadow(dl, panel.Min, panel.Max, t.radiusMd, t.shadowMd);
-  dl->AddRectFilled(panel.Min, panel.Max, t.surface, t.radiusMd);
-  dl->AddRect(panel.Min, panel.Max, t.border, t.radiusMd);
+  GlassStyle gs;
+  gs.level = GlassLevel::Raised;
+  gs.rounding = 12.0f;
+  gs.elevation = 0.6f;
+  glassPanel(dl, panel.Min, panel.Max, gs);
   split.Merge(dl);
   ImGui::End();
 }
@@ -233,10 +224,9 @@ void calendarPopover(StatsState& st) {
 // ---- Category filter pills (.stats-category-row) ------------------------------------------------
 
 void categoryRow(StatsState& st, const StatsBundle* b) {
-  const Tokens& t = tokens();
   ImGuiWindow* window = ImGui::GetCurrentWindow();
   const float avail = ImGui::GetContentRegionAvail().x;
-  const ImVec2 start = window->DC.CursorPos;
+  const ImVec2 start(std::round(window->DC.CursorPos.x), std::round(window->DC.CursorPos.y));
   struct Pill {
     std::string label;
     IconId icon;
@@ -246,43 +236,37 @@ void categoryRow(StatsState& st, const StatsBundle* b) {
   std::vector<Pill> pills{{"All apps", IconId::Filter, !st.category.has_value(), std::nullopt}};
   if (b)
     for (const std::string& c : b->stats.availableCategories) pills.push_back({c, categoryIcon(c), st.category == c, c});
-  const float h = 12.5f * 1.5f + 14.0f + 2.0f;
+  // The chip recipe; these sit on the wallpaper, so each one stands on a
+  // chrome-glass pill (the chip's own fills are translucent).
+  const Tokens& t = tokens();
+  const float h = t.controlHSm;
+  const float chipGap = space::x1_5;
   float x = start.x, y = start.y;
   ImDrawList* dl = window->DrawList;
   ImGui::PushID("##category-row");
   for (size_t i = 0; i < pills.size(); ++i) {
     const Pill& p = pills[i];
-    const float w = 12.0f + 14.0f + 6.0f + textSize(p.label, 12.5f, 550).x + 12.0f + 2.0f;
+    // chip(): 11px padding, 13px icon + 5px gap, 12.5/500 (600 selected) label.
+    const float w = std::ceil(11.0f * 2 + 13.0f + 5.0f + textSize(p.label, 12.5f, p.active ? 600 : 500).x);
     if (x > start.x && x + w > start.x + avail) {
       x = start.x;
-      y += h + 8.0f;
+      y += h + space::x2;
     }
-    const ImRect bb(ImVec2(x, y), ImVec2(x + w, y + h));
-    ImGui::SetCursorScreenPos(bb.Min);
-    ImGui::ItemSize(bb);
-    const ImGuiID id = ImGui::GetID(static_cast<int>(i));
-    ImGui::ItemAdd(bb, id);
-    bool hovered = false, held = false;
-    if (ImGui::ButtonBehavior(bb, id, &hovered, &held)) {
+    GlassStyle gs;
+    gs.level = GlassLevel::Chrome;
+    gs.rounding = h * 0.5f;
+    gs.shadow = true;
+    glassPanel(dl, ImVec2(x, y), ImVec2(x + w, y + h), gs);
+    ImGui::SetCursorScreenPos(ImVec2(x, y));
+    ImGui::PushID(static_cast<int>(i));
+    if (chip("##cat", p.label, p.active, p.icon)) {
       if (!p.value)
         st.category.reset();
       else
         st.category = (st.category == p.value) ? std::nullopt : p.value;
     }
-    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    const float hoverT = tween(id + 1, hovered ? 1.0f : 0.0f, 140);
-    ImU32 col;
-    if (p.active) {
-      fillAccentGradient(dl, bb.Min, bb.Max, h * 0.5f);
-      col = t.accentContrast;
-    } else {
-      dl->AddRectFilled(bb.Min, bb.Max, t.surface, h * 0.5f);
-      dl->AddRect(bb.Min, bb.Max, mix(mix(t.accent, t.border, 0.3f), t.border, hoverT), h * 0.5f);
-      col = mix(t.textPrimary, t.textSecondary, hoverT);
-    }
-    drawIcon(dl, p.icon, ImVec2(bb.Min.x + 13.0f, bb.Min.y + (h - 14.0f) * 0.5f), 14.0f, col);
-    drawText(dl, ImVec2(bb.Min.x + 13.0f + 14.0f + 6.0f, bb.Min.y + 8.0f), p.label, TextStyle{12.5f, 550, col});
-    x += w + 8.0f;
+    ImGui::PopID();
+    x += w + chipGap;
   }
   ImGui::PopID();
   ImGui::SetCursorScreenPos(start);
@@ -405,42 +389,16 @@ void installExtensionCard() {
     drawImage(window->DrawList, *img, ip, ImVec2(ip.x + 56, ip.y + 56), ImageFit::Cover, t.radiusMd);
   }
   const float tx = start.x + 56.0f + 20.0f;
-  ImGui::SetCursorScreenPos(ImVec2(tx, start.y + (rowH - textH) * 0.5f));
+  ImGui::SetCursorScreenPos(ImVec2(tx, std::round(start.y + (rowH - textH) * 0.5f)));
   const float savedMax = window->ContentRegionRect.Max.x;
   ImGui::BeginGroup();
   sectionTitle("Connect your editor to track coding time");
   statsNote(
       "Install the Shiba Track VS Code extension to start tracking how long you spend coding, per project, file, and "
       "language.");
-  gap(12);
-  {
-    // .install-extension__button: padding 8px 16px, radius sm, accent gradient, 13px / 600; hover lifts 2px.
-    const std::string label = "Get the extension";
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const ImVec2 size(textSize(label, 13.0f, 600).x + 32.0f, 13.0f * 1.5f + 16.0f);
-    const ImRect bb(p, ImVec2(p.x + size.x, p.y + size.y));
-    ImGui::ItemSize(bb);
-    const ImGuiID id = ImGui::GetID("##get-extension");
-    ImGui::ItemAdd(bb, id);
-    bool hovered = false, held = false;
-    if (ImGui::ButtonBehavior(bb, id, &hovered, &held)) SDL_OpenURL(kMarketplaceUrl);
-    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    const float lift = tween(id + 1, hovered && !held ? -2.0f : 0.0f, 160, Ease::Spring);
-    const float hoverT = tween(id + 2, hovered ? 1.0f : 0.0f, 160);
-    const ImVec2 mn(bb.Min.x, bb.Min.y + lift), mx(bb.Max.x, bb.Max.y + lift);
-    ImDrawList* dl = window->DrawList;
-    if (hoverT > 0) {
-      Shadow sh = t.shadowMd;
-      sh.color = withAlpha(sh.color, hoverT);
-      drawShadow(dl, mn, mx, t.radiusSm, sh);
-    }
-    const int vtx = dl->VtxBuffer.Size;
-    fillAccentGradient(dl, mn, mx, t.radiusSm);
-    drawText(dl, ImVec2(mn.x + 16.0f, mn.y + 8.0f), label, TextStyle{13.0f, 600, t.accentContrast});
-    const float alpha = 1.0f - 0.08f * hoverT;
-    if (alpha < 1.0f)
-      for (int v = vtx; v < dl->VtxBuffer.Size; ++v) dl->VtxBuffer[v].col = withAlpha(dl->VtxBuffer[v].col, alpha);
-  }
+  gap(space::x3);
+  // .install-extension__button: the primary button (opens the marketplace).
+  if (button("Get the extension##get-extension", ButtonOptions{ButtonVariant::Primary})) SDL_OpenURL(kMarketplaceUrl);
   ImGui::EndGroup();
   window->ContentRegionRect.Max.x = savedMax;
   const float h = ImGui::GetItemRectSize().y;
@@ -451,7 +409,7 @@ void installExtensionCard() {
   ImGui::SetCursorScreenPos(start);
   ImGui::Dummy(ImVec2(avail, rowH));
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 void codePanel(StatsState& st, const CodeStatsResult& s) {
@@ -550,7 +508,7 @@ void timerDetailModal(StatsState& st, const StatsBundle* b) {
   detailPanel(&st.timerRange, d,
               [](ImDrawList* dl, ImVec2 p) {
                 drawDetailBadge(dl, p);
-                drawIcon(dl, IconId::Timer, ImVec2(p.x + 6, p.y + 6), 20.0f, tokens().textSecondary);
+                drawIcon(dl, IconId::Timer, ImVec2(p.x + 6, p.y + 6), 20.0f, tokens().accentText);
               },
               [&] {
                 if (d && d->deleted)
@@ -573,7 +531,7 @@ void languageDetailModal(StatsState& st) {
               },
               [&] {
                 detailSectionTitle("Projects using " + lang);
-                beginCard("##projects");
+                beginInset("##projects");
                 const std::vector<CodeStatsEntry> empty;
                 const auto& byProject = d ? d->byProject : empty;
                 if (byProject.empty()) {
@@ -590,7 +548,7 @@ void languageDetailModal(StatsState& st) {
                     ImGui::PopID();
                   }
                 }
-                endCard();
+                endInset();
                 if (d && d->importedMs > 0)
                   detailNote("Includes " + formatDuration(static_cast<double>(d->importedMs)) +
                              " imported from WakaTime, which carries no project attribution — it all lands in a single "

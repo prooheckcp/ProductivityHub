@@ -507,6 +507,11 @@ RestResult SupabaseClient::select(const std::string& table, const std::string& c
 }
 
 RestResult SupabaseClient::upsert(const std::string& table, const nlohmann::json& values, const std::string& onConflict) {
+  return upsert(table, values, onConflict, 0, nullptr);
+}
+
+RestResult SupabaseClient::upsert(const std::string& table, const nlohmann::json& values, const std::string& onConflict,
+                                  long timeoutMs, const std::atomic<bool>* cancel) {
   std::vector<std::pair<std::string, std::string>> params;
   if (!onConflict.empty()) params.emplace_back("on_conflict", onConflict);
   if (values.is_array()) {
@@ -527,6 +532,8 @@ RestResult SupabaseClient::upsert(const std::string& table, const nlohmann::json
   std::string url = config_.url + "/rest/v1/" + table + (params.empty() ? "" : "?" + formEncode(params));
   HttpRequest req = dataRequest(HttpMethod::Post, url);
   req.header("Prefer", "resolution=merge-duplicates");
+  if (timeoutMs > 0) req.timeoutMs = timeoutMs;
+  req.cancel = cancel;
   req.body = values.dump();
   return runRest(std::move(req), false);
 }

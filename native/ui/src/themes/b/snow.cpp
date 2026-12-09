@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "canvas.hpp"
+#include "themes/common/scene_kit.hpp"
 #include "scene_util.hpp"
 #include "shiba/ui/draw.hpp"
 
@@ -64,6 +65,9 @@ struct Snow {
   std::vector<float> drift;
   std::vector<Snowball> snowballs;
   std::vector<Puff> puffs;
+  // Reskin: the tree bodies never change, so they are baked into one texture;
+  // only their lights are drawn live.
+  Layer treeLayer;
 
   Flake makeFlake(bool spawnAnywhere) {
     const float depth = std::pow(rnd(), 1.5f);
@@ -93,6 +97,7 @@ struct Snow {
              {width * 0.72f, base * 0.95f, rnd(0, kTau)},
              {width * 0.92f, base * 1.25f, rnd(0, kTau)}};
     snowmen = {{width * 0.42f, base * 1.0f, 0}, {width * 0.6f, base * 0.82f, 0}};
+    treeLayer.invalidate();
 
     // faint stars scattered across the upper sky, twinkling out of sync
     const int starCount = std::max(20, std::min(80, static_cast<int>(std::round(width * height / 26000))));
@@ -121,31 +126,14 @@ struct Snow {
     ctx.fillLinear(ImVec2(0, groundY - 40), ImVec2(0, height), {{0, SNOW_WHITE}, {1, SNOW_SHADE}});
   }
 
-  void drawStar(float cx, float cy, int spikes, float outer, float inner) {
-    float rot = -kPi / 2;
-    const float step = kPi / spikes;
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - outer);
-    for (int i = 0; i < spikes; ++i) {
-      ctx.lineTo(cx + std::cos(rot) * outer, cy + std::sin(rot) * outer);
-      rot += step;
-      ctx.lineTo(cx + std::cos(rot) * inner, cy + std::sin(rot) * inner);
-      rot += step;
-    }
-    ctx.closePath();
-  }
-
-  void drawTree(const Tree& t, float elapsed) {
+  void drawTreeBody(Canvas& c, const Tree& t) {
     const float s = t.scale;
     const float baseY = groundY - 4;
     const float w = 46 * s;  // half-width of the widest tier
     const float trunkH = 20 * s;
-    ctx.save();
-    ctx.translate(t.x, baseY);
-
-    // trunk
-    ctx.fillRect(-6 * s, -trunkH, 12 * s, trunkH, hex("#5c3618"));
-
+    c.save();
+    c.translate(t.x, baseY);
+    c.fillRect(-6 * s, -trunkH, 12 * s, trunkH, hex("#5c3618"));  // trunk
     // three stacked foliage tiers, dark base to light top
     struct Tier {
       float y, w, h;
@@ -154,46 +142,80 @@ struct Snow {
     const Tier tiers[] = {{-trunkH, w, 60 * s, TREE_DARK},
                           {-trunkH - 34 * s, w * 0.78f, 56 * s, TREE_LIGHT},
                           {-trunkH - 66 * s, w * 0.54f, 52 * s, TREE_LIGHT}};
-    int bulb = 0;
     for (const Tier& tier : tiers) {
-      ctx.beginPath();
-      ctx.moveTo(0, tier.y - tier.h);
-      ctx.lineTo(-tier.w, tier.y);
-      ctx.lineTo(tier.w, tier.y);
-      ctx.closePath();
-      ctx.fill(tier.c);
+      c.beginPath();
+      c.moveTo(0, tier.y - tier.h);
+      c.lineTo(-tier.w, tier.y);
+      c.lineTo(tier.w, tier.y);
+      c.closePath();
+      c.fill(tier.c);
+      // shaded right flank (the moon is up-left)
+      c.beginPath();
+      c.moveTo(0, tier.y - tier.h);
+      c.lineTo(tier.w, tier.y);
+      c.lineTo(tier.w * 0.15f, tier.y);
+      c.closePath();
+      c.fill(rgbaf(0, 20, 12, 0.18f));
       // dusting of snow riding on each tier's shoulders
-      ctx.beginPath();
-      ctx.moveTo(-tier.w * 0.85f, tier.y - tier.h * 0.12f);
-      ctx.quadTo(0, tier.y - tier.h * 0.45f, tier.w * 0.85f, tier.y - tier.h * 0.12f);
-      ctx.stroke(rgbaf(244, 249, 255, 0.8f), 3 * s, true);
+      c.beginPath();
+      c.moveTo(-tier.w * 0.85f, tier.y - tier.h * 0.12f);
+      c.quadTo(0, tier.y - tier.h * 0.45f, tier.w * 0.85f, tier.y - tier.h * 0.12f);
+      c.stroke(rgbaf(244, 249, 255, 0.8f), 3 * s, true);
+    }
+    // star on top
+    const float topY = -trunkH - 66 * s - 52 * s;
+    c.beginPath();
+    {
+      const float cx = 0, cy = topY - 6 * s, outer = 9 * s, inner = 4 * s;
+      for (int i = 0; i < 10; ++i) {
+        const float a = -kPi / 2 + i * kPi / 5;
+        const float r = i % 2 == 0 ? outer : inner;
+        if (i == 0) c.moveTo(cx + std::cos(a) * r, cy + std::sin(a) * r);
+        else c.lineTo(cx + std::cos(a) * r, cy + std::sin(a) * r);
+      }
+      c.closePath();
+    }
+    c.fill(hex("#ffd54a"));
+    c.restore();
+  }
 
+  void drawTreeLights(const Tree& t, float elapsed) {
+    const float s = t.scale;
+    const float baseY = groundY - 4;
+    const float w = 46 * s;
+    const float trunkH = 20 * s;
+    ctx.save();
+    ctx.translate(t.x, baseY);
+    // warm light pooling on the snow under the tree
+    ctx.glow(0, 4 * s, 70 * s, rgbaf(255, 214, 140, 0.16f));
+    const float tierY[] = {-trunkH, -trunkH - 34 * s, -trunkH - 66 * s};
+    const float tierW[] = {w, w * 0.78f, w * 0.54f};
+    const float tierH[] = {60 * s, 56 * s, 52 * s};
+    int bulb = 0;
+    for (int ti = 0; ti < 3; ++ti) {
       // string lights: bulbs marched down each slanted edge, twinkling
       for (int dir : {-1, 1}) {
         const int n = 4;
         for (int i = 1; i <= n; ++i) {
           const float f = static_cast<float>(i) / (n + 1);
-          const float bx = dir * tier.w * f;
-          const float by = tier.y - tier.h * (1 - f) + 2 * s;
+          const float bx = dir * tierW[ti] * f;
+          const float by = tierY[ti] - tierH[ti] * (1 - f) + 2 * s;
           const ImU32 color = LIGHT_COLORS[bulb % 5];
-          const float twinkle = 0.45f + 0.55f * (0.5f + 0.5f * std::sin(elapsed * 3 + t.phase + bulb * 1.3f));
+          const float wave = 0.5f + 0.5f * std::sin(elapsed * 3 + t.phase + bulb * 1.3f);
+          const float twinkle = 0.45f + 0.55f * wave * wave * (3 - 2 * wave);  // eased
           ctx.save();
           ctx.globalAlpha = twinkle;
           // shadowBlur 9*s in the colour of the bulb
-          ctx.glow(bx, by, 2.2f * s + 9 * s * 0.6f, mulAlpha(color, 0.7f));
+          ctx.glow(bx, by, 2.2f * s + 9 * s * 0.9f, mulAlpha(color, 0.75f));
           ctx.fillCircle(bx, by, 2.2f * s, color);
           ctx.restore();
           bulb++;
         }
       }
     }
-
-    // glowing star on top
+    // the star's glow
     const float topY = -trunkH - 66 * s - 52 * s;
-    ctx.glow(0, topY - 6 * s, 9 * s + 14 * s * 0.6f, mulAlpha(hex("#ffe27a"), 0.75f));
-    drawStar(0, topY - 6 * s, 5, 9 * s, 4 * s);
-    ctx.fill(hex("#ffd54a"));
-
+    ctx.glow(0, topY - 6 * s, 9 * s + 14 * s * 0.9f, mulAlpha(hex("#ffe27a"), 0.7f + 0.15f * std::sin(elapsed * 1.7f + t.phase)));
     ctx.restore();
   }
 
@@ -323,24 +345,42 @@ struct Snow {
     ctx.begin(f.dl, f.min);
 
     // twinkling stars in the night sky (furthest back)
+    ImDrawList* dl = f.dl;
+    const ImVec2 o = f.min;
+    // Reskin: a pale moon in its own soft halo (where the background's moon
+    // glow sits), stars as sprite dots, the brightest with a little glow.
+    {
+      // Sits in the gap between the page title and the clock, away from text.
+      const ImVec2 moon(o.x + width * 0.63f, o.y + height * 0.075f);
+      scene::glow(dl, moon, 130, rgbaf(200, 216, 255, 0.2f));
+      scene::glow(dl, moon, 38, rgbaf(230, 238, 255, 0.4f));
+      scene::dot(dl, moon, 15, rgbaf(240, 245, 255, 0.92f));
+      scene::dot(dl, ImVec2(moon.x + 5, moon.y - 2), 12.5f, rgbaf(214, 226, 248, 0.5f));  // soft terminator
+    }
     for (const Star& st : stars) {
       const float tw = 0.25f + 0.55f * (0.5f + 0.5f * std::sin(elapsed * 1.6f + st.phase));
-      ctx.globalAlpha = tw;
-      ctx.fillCircle(st.x, st.y, st.r, IM_COL32_WHITE);
+      const ImVec2 p(o.x + st.x, o.y + st.y);
+      if (st.r > 1.3f) scene::glow(dl, p, st.r * 6, rgbaf(220, 232, 255, 0.25f * tw));
+      scene::dot(dl, p, st.r, rgbaf(255, 255, 255, tw));
     }
-    ctx.globalAlpha = 1;
 
     // far falling snow (behind the scenery)
     for (Flake& p : flakes) {
       if (p.depth >= 0.5f) continue;
       stepFlake(p, dt);
-      ctx.globalAlpha = 0.35f + p.depth * 0.5f;
-      ctx.fillCircle(p.x, p.y, 1 + p.depth * 2.2f, rgbaf(255, 255, 255, 0.9f));
+      scene::dot(dl, ImVec2(o.x + p.x, o.y + p.y), 1 + p.depth * 2.2f, rgbaf(255, 255, 255, 0.9f * (0.35f + p.depth * 0.5f)), 0.5f);
     }
-    ctx.globalAlpha = 1;
 
+    // a cold haze over the horizon behind the scenery
+    scene::vband(dl, o.x, o.y + groundY - height * 0.25f, o.x + width, o.y + groundY, rgbaf(120, 150, 200, 0), rgbaf(120, 150, 200, 0.2f));
     drawGround(elapsed);
-    for (const Tree& t : trees) drawTree(t, elapsed);
+    if (!treeLayer.valid()) {
+      Canvas& c = treeLayer.beginRecord();
+      for (const Tree& t : trees) drawTreeBody(c, t);
+      treeLayer.endRecordBaked(ImVec4(0, 0, width, height));
+    }
+    treeLayer.blit(dl, Mat2D{1, 0, 0, 1, o.x, o.y}, 1.0f);
+    for (const Tree& t : trees) drawTreeLights(t, elapsed);
     for (Snowman& m : snowmen) {
       m.arm = std::max(0.0f, m.arm - dt * 2.2f);  // arm eases back to rest
       drawSnowman(m);
@@ -350,10 +390,8 @@ struct Snow {
     for (Flake& p : flakes) {
       if (p.depth < 0.5f) continue;
       stepFlake(p, dt);
-      ctx.globalAlpha = 0.35f + p.depth * 0.5f;
-      ctx.fillCircle(p.x, p.y, 1 + p.depth * 2.2f, rgbaf(255, 255, 255, 0.95f));
+      scene::dot(dl, ImVec2(o.x + p.x, o.y + p.y), 1 + p.depth * 2.2f, rgbaf(255, 255, 255, 0.95f * (0.35f + p.depth * 0.5f)));
     }
-    ctx.globalAlpha = 1;
 
     // snowballs in flight
     for (int i = static_cast<int>(snowballs.size()) - 1; i >= 0; --i) {

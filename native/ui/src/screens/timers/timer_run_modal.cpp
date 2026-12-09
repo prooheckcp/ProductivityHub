@@ -27,15 +27,31 @@ double toNumber(const std::string& s) {
   }
 }
 
-// A round icon button (.timer-run__clock-action: 36px, surface-hover -> surface-active).
+// .timer-run__clock-action: 36px round secondary button.
 bool clockAction(const char* id, ImVec2 min, IconId icon) {
   const Tokens& t = tokens();
   const ImRect bb(min, ImVec2(min.x + 36, min.y + 36));
   const Press p = pressable(id, bb);
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddCircleFilled(bb.GetCenter(), 18.0f, detail::styleAlpha(p.hovered ? t.surfaceActive : t.surfaceHover), 40);
+  const float alpha = ImGui::GetStyle().Alpha;
+  drawRoundSoft(dl, bb, ImGui::GetID(id), p, alpha);
   drawIcon(dl, icon, ImVec2(min.x + 10, min.y + 10), 16.0f, detail::styleAlpha(t.textPrimary));
   return p.pressed;
+}
+
+// The hero clock (.timer-run__clock): 76px digits, the display style's weight and
+// tracking scaled up. 76 is a layout size kept from the original screen.
+constexpr float kHeroClock = 76.0f;
+constexpr float kHeroCentis = 28.0f;
+
+TextStyle heroStyle(float size, ImU32 color) {
+  TextStyle s = tokens().type.display;
+  s.letterSpacing = s.letterSpacing * size / s.size;
+  s.size = size;
+  s.lineHeight = 1.5f;
+  s.color = color;
+  s.tabular = true;
+  return s;
 }
 
 }  // namespace
@@ -65,7 +81,7 @@ void timerRunModal(TimerRun& run, TimeMs now) {
   const ClockPartsWithCentis clock = formatClockWithCentis(static_cast<double>(core::currentElapsedMs(timer, running ? fastNow : now)));
 
   bool open = true;
-  // The title is drawn below at 22px / 700 (.timer-run__title); the modal header stays empty.
+  // The title is drawn below (.timer-run__title: the title style at stat size); the modal header stays empty.
   if (!beginModal("", &open, ModalOptions{kWidth, "timer-run"})) return;
 
   ImGuiWindow* body = ImGui::GetCurrentWindow();
@@ -74,9 +90,13 @@ void timerRunModal(TimerRun& run, TimeMs now) {
     ImDrawList* pdl = body->ParentWindow ? body->ParentWindow->DrawList : body->DrawList;
     const float headerTop = body->Pos.y - 59.0f;
     pdl->PushClipRectFullScreen();
-    const float lineH = 22.0f * 1.5f;
-    drawText(pdl, ImVec2(body->Pos.x + 18.0f, headerTop + 16.0f + (26.0f - lineH) * 0.5f),
-             ellipsize(timer.name, kWidth - 36 - 26 - 8, 22.0f, 700), TextStyle{22.0f, 700, detail::styleAlpha(t.textPrimary), 1.5f});
+    TextStyle ts = t.type.title;
+    ts.size = t.type.stat.size;
+    ts.letterSpacing = t.type.stat.letterSpacing;
+    ts.color = detail::styleAlpha(t.textPrimary);
+    const float lineH = lineBox(ts);
+    drawText(pdl, ImVec2(body->Pos.x + 18.0f, std::round(headerTop + 16.0f + (26.0f - lineH) * 0.5f)),
+             ellipsize(timer.name, kWidth - 36 - 26 - 8, ts), ts);
     pdl->PopClipRect();
   }
 
@@ -84,25 +104,29 @@ void timerRunModal(TimerRun& run, TimeMs now) {
   const float avail = ImGui::GetContentRegionAvail().x;
   const float left = ImGui::GetCursorScreenPos().x;
   const float cx = left + avail * 0.5f;
-  gap(12);  // padding-top
+  gap(space::x3);  // padding-top
 
   // Image: 220x220, radius-lg, shadow-md.
   {
     const ImVec2 min(std::round(cx - 110), ImGui::GetCursorScreenPos().y);
     const ImVec2 max(min.x + 220, min.y + 220);
-    Shadow sh = t.shadowMd;
-    sh.color = detail::styleAlpha(sh.color);
-    drawShadow(dl, min, max, t.radiusLg, sh);
+    drawGlassShadow(dl, min, max, t.radiusLg, ImGui::GetStyle().Alpha, 0.5f);
     if (auto tex = timerCover(timer.imagePath)) drawImage(dl, *tex, min, max, ImageFit::Cover, t.radiusLg, detail::styleAlpha(IM_COL32_WHITE));
+    dl->AddRect(min, max, detail::styleAlpha(t.glassBorder), t.radiusLg, 1.0f);
     ImGui::Dummy(ImVec2(avail, 220));
   }
 
   if (!timer.description.empty()) {
     gap(kGap);
-    const float natural = textSize(timer.description, 14.0f, 400).x + 1.0f;
+    TextStyle ds = t.type.body;
+    ds.color = detail::styleAlpha(t.textSecondary);
+    const float natural = textSize(timer.description, ds).x + 1.0f;
     const float wrapW = std::min({420.0f, natural, avail - 16.0f});
+    ds.wrap = true;
+    ds.wrapWidth = wrapW;
+    ds.align = 0.5f;
     ImGui::SetCursorScreenPos(ImVec2(std::round(cx - wrapW * 0.5f), ImGui::GetCursorScreenPos().y));
-    text(timer.description, TextStyle{14.0f, 400, detail::styleAlpha(t.textSecondary), 1.5f, true, wrapW, false, 0.5f});
+    text(timer.description, ds);
   }
 
   gap(kGap);
@@ -110,19 +134,25 @@ void timerRunModal(TimerRun& run, TimeMs now) {
     // .timer-run__clock: baseline row of 76px/700 hh:mm:ss + 28px/600 .cs, padding 6px 10px.
     const std::string mainText = clock.hh + ":" + clock.mm + ":" + clock.ss;
     const std::string csText = "." + clock.cs;
-    const float mainW = tabularWidth(mainText, 76.0f, 700);
-    const float csW = tabularWidth(csText, 28.0f, 600);
-    const float w = mainW + 6.0f + csW + 20.0f, h = 76.0f * 1.5f + 12.0f;
+    const TextStyle ms = heroStyle(kHeroClock, detail::styleAlpha(t.textPrimary));
+    TextStyle cs = heroStyle(kHeroCentis, detail::styleAlpha(t.textTertiary));
+    cs.weight = 600;
+    const float mainW = textSize(mainText, ms).x;
+    const float csW = textSize(csText, cs).x;
+    const float w = mainW + 6.0f + csW + 20.0f, h = lineBox(ms) + 12.0f;
     const ImVec2 min(std::round(cx - w * 0.5f), ImGui::GetCursorScreenPos().y);
     const ImRect bb(min, ImVec2(min.x + w, min.y + h));
     ImGui::ItemSize(bb);
     const Press p = pressable("##clock", bb);
-    if (p.hovered) dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(t.surfaceHover), t.radiusLg);
+    // Click to edit: a soft hover pill shows it is interactive.
+    const detail::Interaction in = detail::interaction(ImGui::GetID("##clock"), p.hovered, p.held);
+    if (in.hover > 0) dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(withAlpha(t.fillHover, in.hover)), t.radiusLg);
+    if (in.press > 0) dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(withAlpha(t.fillPressed, in.press)), t.radiusLg);
     const float top = min.y + 6.0f;
-    const float baseline = top + baselineOffset(76.0f, 700, 1.5f);
-    drawTabular(dl, ImVec2(min.x + 10, top), mainText, TextStyle{76.0f, 700, detail::styleAlpha(t.textPrimary), 1.5f});
-    drawTabular(dl, ImVec2(min.x + 10 + mainW + 6, baseline - baselineOffset(28.0f, 600, 1.5f)), csText,
-                TextStyle{28.0f, 600, detail::styleAlpha(t.textTertiary), 1.5f});
+    const float baseline = top + baselineOffset(ms.size, ms.weight, ms.lineHeight);
+    drawText(dl, ImVec2(min.x + 10, top), mainText, ms);
+    drawText(dl, ImVec2(std::round(min.x + 10 + mainW + 6), std::round(baseline - baselineOffset(cs.size, cs.weight, cs.lineHeight))),
+             csText, cs);
     if (p.pressed) {
       // handleEditStart: pause first so the draft is the frozen value.
       Timer paused = timer;
@@ -138,7 +168,7 @@ void timerRunModal(TimerRun& run, TimeMs now) {
   } else {
     // .timer-run__clock-edit: three 76px inputs (42px / 700), then confirm and cancel.
     const float rowW = 3 * 76.0f + 2 * 8.0f + 8.0f + 36.0f + 8.0f + 36.0f;
-    const NumberFieldStyle ns{76.0f, 42.0f, 700, 4.0f, t.radiusSm, 4};
+    const NumberFieldStyle ns{76.0f, 42.0f, 700, 4.0f, t.radiusMd, 4};
     const float inputH = 42.0f * 1.2f + 8.0f + 2.0f;
     const float rowTop = ImGui::GetCursorScreenPos().y;
     float x = std::round(cx - rowW * 0.5f);
@@ -172,11 +202,9 @@ void timerRunModal(TimerRun& run, TimeMs now) {
     const ImRect bb(ImVec2(std::round(cx - 36), top), ImVec2(std::round(cx - 36) + 72, top + 72));
     ImGui::ItemSize(ImRect(ImVec2(left, top), ImVec2(left + avail, top + 72)));
     const Press p = pressable("##toggle", bb, run.editing);
-    const float a = (p.hovered ? 0.9f : 1.0f);
-    fillRoundedGradient(dl, bb.Min, bb.Max, 36.0f, 135.0f, detail::styleAlpha(withAlpha(t.accent, a)),
-                        detail::styleAlpha(withAlpha(t.accent2, a)));
-    drawIcon(dl, running ? IconId::Pause : IconId::Play, ImVec2(bb.Min.x + 23, bb.Min.y + 23), 26.0f,
-             detail::styleAlpha(withAlpha(t.accentContrast, a)));
+    const float alpha = ImGui::GetStyle().Alpha * (run.editing ? 0.45f : 1.0f);
+    drawRoundAccent(dl, bb, ImGui::GetID("##toggle"), p, alpha);
+    drawIcon(dl, running ? IconId::Pause : IconId::Play, ImVec2(bb.Min.x + 23, bb.Min.y + 23), 26.0f, withAlpha(t.accentContrast, alpha));
     if (p.pressed) {
       if (running)
         pauseTimer(timer.id);
@@ -186,18 +214,24 @@ void timerRunModal(TimerRun& run, TimeMs now) {
   }
   gap(14);
   {
-    // .timer-run__reset: 12.5px / 600, tertiary -> danger, padding 4px 8px.
-    const float tw = textSize("Reset", 12.5f, 600).x;
+    // .timer-run__reset: a small ghost link, tertiary -> danger with a dangerSoft pill on hover.
+    TextStyle rs = t.type.caption;
+    rs.weight = 600;
+    rs.lineHeight = 1.5f;
+    const float tw = textSize("Reset", rs).x;
     const float top = ImGui::GetCursorScreenPos().y;
-    const float h = 12.5f * 1.5f + 8.0f;
-    const ImRect bb(ImVec2(std::round(cx - (tw + 16) * 0.5f), top), ImVec2(std::round(cx - (tw + 16) * 0.5f) + tw + 16, top + h));
+    const float h = lineBox(rs) + 8.0f;
+    const float bx = std::round(cx - (tw + 20) * 0.5f);
+    const ImRect bb(ImVec2(bx, top), ImVec2(bx + tw + 20, top + h));
     ImGui::ItemSize(ImRect(ImVec2(left, top), ImVec2(left + avail, top + h)));
     const Press p = pressable("##reset", bb);
-    drawText(dl, ImVec2(bb.Min.x + 8, top + 4), "Reset",
-             TextStyle{12.5f, 600, detail::styleAlpha(p.hovered ? t.danger : t.textTertiary), 1.5f});
+    const detail::Interaction in = detail::interaction(ImGui::GetID("##reset"), p.hovered, p.held);
+    if (in.hover > 0) dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(withAlpha(t.dangerSoft, in.hover)), h * 0.5f);
+    rs.color = detail::styleAlpha(mix(t.danger, t.textTertiary, in.hover));
+    drawText(dl, ImVec2(bb.Min.x + 10, top + 4), "Reset", rs);
     if (p.pressed) run.confirmingReset = true;
   }
-  gap(20);  // padding-bottom
+  gap(space::x5);  // padding-bottom
 
   {
     const ConfirmResult r = confirmDialog("Reset this timer?",

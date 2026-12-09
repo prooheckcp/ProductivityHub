@@ -181,6 +181,14 @@ HttpResponse HttpClient::send(const HttpRequest& request) const {
     curl_easy_setopt(curl, CURLOPT_HEADERDATA, &res);
     curl_easy_setopt(curl, CURLOPT_USERAGENT, "ShibaTrack/2 (native)");
     if (shared_ && shared_->share) curl_easy_setopt(curl, CURLOPT_SHARE, shared_->share);
+    if (request.cancel) {
+      curl_easy_setopt(curl, CURLOPT_NOPROGRESS, 0L);
+      curl_easy_setopt(curl, CURLOPT_XFERINFODATA, const_cast<std::atomic<bool>*>(request.cancel));
+      curl_easy_setopt(curl, CURLOPT_XFERINFOFUNCTION,
+                       +[](void* flag, curl_off_t, curl_off_t, curl_off_t, curl_off_t) -> int {
+                         return static_cast<std::atomic<bool>*>(flag)->load() ? 1 : 0;
+                       });
+    }
 
     switch (request.method) {
       case HttpMethod::Get:

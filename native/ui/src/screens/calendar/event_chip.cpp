@@ -8,6 +8,7 @@
 #include "calendar_format.hpp"
 #include "calendar_views.hpp"
 #include "calendar_widgets.hpp"
+#include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/icons.hpp"
 #include "shiba/ui/text.hpp"
@@ -58,20 +59,31 @@ bool eventChip(const CalendarItem& item, const ImRect& r, ChipVariant variant, E
   const std::string title = chipTitle(item);
   if (hit.hovered && !(drag && drag->dragging())) tooltip(title.c_str());
 
-  const float alpha = item.dragging ? 0.75f : 1.0f;
-  if (item.dragging) drawShadow(dl, r.Min, r.Max, variant == ChipVariant::Block ? 6.0f : 5.0f, t.shadowMd);
+  const float alpha = item.dragging ? 0.85f : 1.0f;
+  const float radius = variant == ChipVariant::Block ? t.radiusXs : 5.0f;
+  if (item.dragging) {
+    drawShadow(dl, r.Min, r.Max, radius, t.glassShadowNear);
+    drawShadow(dl, r.Min, r.Max, radius, t.glassShadowFar);
+  }
   const ImU32 textCol = withAlpha(isAlarm ? t.textSecondary : t.textPrimary, alpha);
-  const ImU32 tertiary = withAlpha(t.textTertiary, alpha);
+  const ImU32 tertiary = withAlpha(t.textSecondary, alpha);
+  // Event colours are user data: a soft wash of the colour (stronger on dark
+  // chrome, stronger on hover) with a solid 3px bar on the leading edge.
+  const float hoverT = tween(ImGui::GetID(("##chip-hover" + item.key).c_str()), hit.hovered || item.dragging ? 1.0f : 0.0f,
+                             120, Ease::Ease);
+  const float washA = (t.dark ? 0.24f : 0.15f) + (t.dark ? 0.12f : 0.09f) * hoverT;
+  // Blocks get a near-opaque glass base so hour lines don't show through the wash.
+  if (variant == ChipVariant::Block) dl->AddRectFilled(r.Min, r.Max, withAlpha(t.glassTintRaised, alpha), radius);
   const std::string timeLabel = item.allDay ? std::string() : formatTimeCompact(item.startMs);
 
   dl->PushClipRect(r.Min, r.Max, true);
   if (variant == ChipVariant::Chip) {
-    if (hit.hovered || item.dragging) dl->AddRectFilled(r.Min, r.Max, withAlpha(setAlpha(color, 0.16f), alpha), 5.0f);
+    dl->AddRectFilled(r.Min, r.Max, withAlpha(setAlpha(color, washA * (item.allDay ? 1.0f : 0.75f)), alpha), radius);
     const float cy = (r.Min.y + r.Max.y) * 0.5f;
     float x = r.Min.x + 5.0f;
     const float right = r.Max.x - 5.0f;
-    // dot
-    dl->AddCircleFilled(ImVec2(x + 3.5f, cy), 3.5f, withAlpha(color, alpha), 16);
+    // leading bar (where the dot was)
+    dl->AddRectFilled(ImVec2(r.Min.x + 3.0f, r.Min.y + 3.0f), ImVec2(r.Min.x + 6.0f, r.Max.y - 3.0f), withAlpha(color, alpha), 1.5f);
     x += 7.0f + 5.0f;
     if (isAlarm || isTask) {
       drawIcon(dl, isAlarm ? IconId::Alarm : IconId::Checklist, ImVec2(x, std::round(cy - 5.5f)), 11.0f, textCol);
@@ -86,7 +98,7 @@ bool eventChip(const CalendarItem& item, const ImRect& r, ChipVariant variant, E
     }
     if (item.pendingSync) {
       const float w = textWidth("↑", 11.0f, 700);
-      drawText(dl, ImVec2(tail - w, cy - 11.0f * 0.75f), "↑", TextStyle{11.0f, 700, withAlpha(t.accent, alpha), 1.5f});
+      drawText(dl, ImVec2(tail - w, cy - 11.0f * 0.75f), "↑", TextStyle{11.0f, 700, withAlpha(t.accentText, alpha), 1.5f});
       tail -= w + 5.0f;
     }
     if (item.recurring && !isAlarm) {
@@ -97,10 +109,13 @@ bool eventChip(const CalendarItem& item, const ImRect& r, ChipVariant variant, E
     TextStyle ts{11.5f, 550, textCol, 1.5f};
     drawTitle(dl, ImVec2(x, cy - 11.5f * 0.75f), ellipsize(item.title, titleW, 11.5f, 550), ts, item.done);
   } else {
-    // .event-chip--block: tinted fill, 3px left border in the event colour.
-    const ImU32 fill = mix(color, t.surface, hit.hovered ? 0.32f : 0.20f);
-    dl->AddRectFilled(r.Min, r.Max, withAlpha(color, alpha), 6.0f);
-    dl->AddRectFilled(ImVec2(r.Min.x + 3.0f, r.Min.y), r.Max, withAlpha(fill, alpha), 6.0f, ImDrawFlags_RoundRight);
+    // .event-chip--block: a soft wash of the event colour, a solid 3px leading
+    // bar, and a hairline of the colour so stacked blocks stay distinct.
+    dl->AddRectFilled(r.Min, r.Max, withAlpha(setAlpha(color, washA + 0.04f), alpha), radius);
+    dl->AddRect(r.Min, r.Max, withAlpha(setAlpha(color, t.dark ? 0.40f : 0.32f), alpha), radius, 1.0f);
+    dl->PushClipRect(r.Min, ImVec2(r.Min.x + 3.0f, r.Max.y), true);
+    dl->AddRectFilled(r.Min, r.Max, withAlpha(color, alpha), radius, ImDrawFlags_RoundLeft);
+    dl->PopClipRect();
     float y = r.Min.y + 3.0f;
     const float x = r.Min.x + 3.0f + 6.0f;
     const float w = std::max(1.0f, r.Max.x - 6.0f - x);
@@ -119,7 +134,7 @@ bool eventChip(const CalendarItem& item, const ImRect& r, ChipVariant variant, E
       y += 10.0f + 1.0f;
     }
     if (item.pendingSync) {
-      drawText(dl, ImVec2(x, y), "↑", TextStyle{11.0f, 700, withAlpha(t.accent, alpha), 1.5f});
+      drawText(dl, ImVec2(x, y), "↑", TextStyle{11.0f, 700, withAlpha(t.accentText, alpha), 1.5f});
       y += 11.0f * 1.5f + 1.0f;
     }
     if (!timeLabel.empty()) drawText(dl, ImVec2(x, y), timeLabel, TextStyle{10.0f, 500, tertiary, 1.5f});

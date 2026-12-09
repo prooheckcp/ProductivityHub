@@ -13,11 +13,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <set>
 #include <memory>
 #include <optional>
 #include <vector>
 
+#include "../font_loader_native.hpp"
 #include "shiba/platform/fonts.hpp"
+#include "shiba/ui/fonts.hpp"
+#include "shiba/ui/theme.hpp"
 
 namespace shiba::ui::overlay {
 namespace {
@@ -99,6 +103,7 @@ bool varSrcInit(ImFontAtlas* atlas, ImFontConfig* src) {
 
 struct State {
   std::map<int, ImFont*> byWeight;
+  std::set<const ImFont*> snapped;  // primary on the native loader (fontload::snapSize)
   std::map<const ImFont*, float> boxScale;
   std::map<std::string, std::unique_ptr<platform::MappedFile>> files;  // process lifetime
 };
@@ -129,6 +134,7 @@ struct Source {
   const platform::MappedFile* file = nullptr;
   Face face;
   std::string name;
+  std::string postScriptName;
 };
 
 std::optional<Source> sourceFor(FontRole role, int weight) {
@@ -142,10 +148,13 @@ std::optional<Source> sourceFor(FontRole role, int weight) {
   s.file = file;
   s.face = probe(*file, ff->postScriptName);
   s.name = ff->postScriptName.empty() ? ff->path : ff->postScriptName;
+  s.postScriptName = ff->postScriptName;
   return s;
 }
 
-void addSource(ImFontAtlas* atlas, const Source& s, int weight, ImFont* mergeInto) {
+// Same loader choice as ui/src/fonts.cpp: the OS rasteriser where there is one
+// (CoreText on macOS), else FreeType. Returns the source's box scale.
+float addSource(ImFontAtlas* atlas, const Source& s, int weight, ImFont* mergeInto, bool* native = nullptr) {
   ImFontConfig cfg;
   cfg.FontData = const_cast<unsigned char*>(s.file->data());
   cfg.FontDataSize = static_cast<int>(s.file->size());
@@ -153,15 +162,22 @@ void addSource(ImFontAtlas* atlas, const Source& s, int weight, ImFont* mergeInt
   cfg.FontNo = s.face.faceNo;
   cfg.MergeMode = mergeInto != nullptr;
   cfg.DstFont = mergeInto;
-  cfg.SizePixels = kBaseSize * s.face.boxScale;
-  cfg.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
-  std::string name = s.name.substr(0, 28);
-  if (s.face.weightAxis) {
-    name += "@" + std::to_string(weight);
-    cfg.FontLoader = &g_loader;
+  float box = s.face.boxScale;
+  if (auto nativeBox = fontload::useNativeLoader(cfg, s.postScriptName, weight)) {
+    box = *nativeBox;
+    if (native) *native = true;
+  } else {
+    cfg.FontLoaderFlags = ImGuiFreeTypeLoaderFlags_LightHinting;
+    std::string name = s.name.substr(0, 28);
+    if (s.face.weightAxis) {
+      name += "@" + std::to_string(weight);
+      cfg.FontLoader = &g_loader;
+    }
+    std::snprintf(cfg.Name, sizeof cfg.Name, "%s", name.c_str());
   }
-  std::snprintf(cfg.Name, sizeof cfg.Name, "%s", name.c_str());
+  cfg.SizePixels = kBaseSize * box;
   atlas->AddFont(&cfg);
+  return box;
 }
 
 }  // namespace
@@ -176,21 +192,30 @@ void buildOverlayFonts(FontChoice choice, const std::string& language) {
     g_loaderReady = true;
   }
   ImFontAtlas* atlas = ImGui::GetIO().Fonts;
-  for (auto& [w, f] : g.byWeight)
-    if (f != nullptr) atlas->RemoveFont(f);
+  // The overlay draws in the theme's text colours: light ones on dark themes.
+  fontload::setLightText(atlas, tokens().dark);
+  for (auto& [w, f] : g.byWeight) {
+    if (f == nullptr || g.boxScale.count(f) == 0) continue;  // one font can serve several weights
+    fontload::forgetFont(f);
+    g.boxScale.erase(f);
+    atlas->RemoveFont(f);
+  }
   g.byWeight.clear();
   g.boxScale.clear();
+  g.snapped.clear();
   std::vector<FontRole> cjk = {FontRole::Japanese, FontRole::Chinese};
   if (language == "zh") std::swap(cjk[0], cjk[1]);
   for (int weight : kWeights) {
     auto primary = sourceFor(roleFor(choice), weight);
     if (!primary) continue;
-    addSource(atlas, *primary, weight, nullptr);
+    bool native = false;
+    const float box = addSource(atlas, *primary, weight, nullptr, &native);
     ImFont* f = atlas->Fonts.back();
+    if (native) g.snapped.insert(f);
     for (FontRole role : cjk)
       if (auto src = sourceFor(role, weight >= 600 ? 600 : 400)) addSource(atlas, *src, weight, f);
     g.byWeight[weight] = f;
-    g.boxScale[f] = primary->face.boxScale;
+    g.boxScale[f] = box;
   }
   if (g.byWeight.empty()) {
     ImFont* f = atlas->AddFontDefault();
@@ -198,12 +223,14 @@ void buildOverlayFonts(FontChoice choice, const std::string& language) {
     g.boxScale[f] = 1.0f;
   }
   ImGui::GetIO().FontDefault = g.byWeight.begin()->second;
-  ImGui::GetStyle().FontSizeBase = 14.0f * g.boxScale[g.byWeight.begin()->second];
+  ImGui::GetStyle().FontSizeBase = ovSize(g.byWeight.begin()->second, 14.0f);
 }
 
 void releaseOverlayFonts() {
+  for (auto& [f, box] : g.boxScale) fontload::forgetFont(f);
   g.byWeight.clear();
   g.boxScale.clear();
+  g.snapped.clear();
 }
 
 ImFont* ovFont(int cssWeight) {
@@ -211,12 +238,20 @@ ImFont* ovFont(int cssWeight) {
   auto best = g.byWeight.begin();
   for (auto it = g.byWeight.begin(); it != g.byWeight.end(); ++it)
     if (std::abs(it->first - cssWeight) < std::abs(best->first - cssWeight)) best = it;
+  // Bake at the overlay framebuffer's density (see ui::font()).
+  best->second->CurrentRasterizerDensity = std::max(1.0f, ImGui::GetIO().DisplayFramebufferScale.x);
   return best->second;
 }
 
-float ovSize(ImFont* f, float cssPx) {
+namespace {
+float boxOf(const ImFont* f) {
   auto it = g.boxScale.find(f);
-  return cssPx * (it != g.boxScale.end() ? it->second : 1.0f);
+  return it != g.boxScale.end() ? it->second : 1.0f;
+}
+}  // namespace
+
+float ovSize(ImFont* f, float cssPx) {
+  return g.snapped.count(f) != 0 ? fontload::snapSize(f, cssPx, boxOf(f)) : cssPx * boxOf(f);
 }
 
 ImVec2 ovTextSize(std::string_view s, float cssPx, int weight) {
@@ -229,9 +264,9 @@ void ovDrawText(ImDrawList* dl, ImVec2 topLeft, std::string_view s, float cssPx,
   ImFont* f = ovFont(weight);
   const float size = ovSize(f, cssPx);
   // The glyph box (ascent + descent) sits centred in the CSS line box.
-  const float y = std::round(topLeft.y + (cssPx * lineHeight - size) * 0.5f);
+  const float y = std::round(topLeft.y + (cssPx * lineHeight - cssPx * boxOf(f)) * 0.5f);
   if (letterSpacingPx == 0.0f) {
-    dl->AddText(f, size, ImVec2(std::round(topLeft.x), y), color, s.data(), s.data() + s.size());
+    addTextCrisp(dl, f, size, ImVec2(std::round(topLeft.x), y), color, s);
     return;
   }
   float x = topLeft.x;
@@ -241,8 +276,8 @@ void ovDrawText(ImDrawList* dl, ImVec2 topLeft, std::string_view s, float cssPx,
     unsigned int c = 0;
     const int n = ImTextCharFromUtf8(&c, p, end);
     if (n <= 0) break;
-    dl->AddText(f, size, ImVec2(x, y), color, p, p + n);
-    x += f->CalcTextSizeA(size, FLT_MAX, 0.0f, p, p + n).x + letterSpacingPx;
+    const std::string_view one(p, static_cast<size_t>(n));
+    x += addTextCrisp(dl, f, size, ImVec2(x, y), color, one) + letterSpacingPx;
     p += n;
   }
 }

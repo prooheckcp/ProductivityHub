@@ -13,6 +13,17 @@ Always pass `-ApplePersistenceIgnoreState YES` to screenshot runs, and after any
 run of a bundle in your build dir run
 `/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -u "<bundle path>"`.
 
+## Update: dark mode on every theme
+
+The owner then asked for "a dark mode modern application" while keeping the
+app as it is. The app is now dark on **every** theme (Linear / Raycast / Arc /
+Vercel in dark mode): graphite glass, hairline white borders, light cool-grey
+text; each theme keeps its accent and its hues as deep glows on a near-black
+wallpaper; bright animated scenes get a night grade. `tokens().dark` is always
+true. The light-chrome numbers in "Direction" below are historical; the current
+values and rules are in `native/DESIGN.md` sections 1-2. Layout, controls,
+navigation, theme ids and saved settings did not change.
+
 ## Direction
 
 Think current macOS apps and tools like Linear, Raycast, Arc: calm, crisp, with
@@ -84,6 +95,8 @@ Screenshot mode against a scratch copy of the real data:
 `cp -R /private/tmp/claude-501/shiba-core-data/userData /private/tmp/claude-501/shiba-<you>/userData`,
 then `SHIBA_HEARTBEAT_PORT=0 SHIBA_USER_DATA_DIR=... SHIBA_SCREENSHOT=out.png
 SHIBA_ROUTE=/ SHIBA_THEME=<id> "build/<you>/app/Shiba Track.app/Contents/MacOS/Shiba Track" -ApplePersistenceIgnoreState YES`.
-Look at every PNG you make. Check light themes (indigo, white), a dark theme
-(midnight or dark), and two effect themes. Measure idle CPU (window visible,
-no input) stays ~0% and theme-scene CPU does not rise.
+Look at every PNG you make. Check indigo, white (graphite), green (light accent,
+dark button labels), midnight, a graded effect theme (sakura or forest) and an
+ungraded one (tokyo). Measure idle CPU stays ~0% and theme-scene CPU does not rise, without
+showing a window: `SHIBA_BENCH_OFFSCREEN=1` runs the normal loop in a hidden,
+background-app window (no focus steal).

@@ -13,8 +13,8 @@
 namespace shiba::ui {
 namespace {
 
-// IconSelect.css: trigger padding 9px 12px, gap 8px, 14px text, 20px icons.
-constexpr float kPadX = 12.0f, kPadY = 9.0f, kGap = 8.0f, kIcon = 20.0f;
+// Sunken-glass trigger: 34px, padding 0 11px, gap 8px, 13.5px text, 18px icons.
+constexpr float kPadX = 11.0f, kGap = 8.0f, kIcon = 18.0f, kFont = 13.5f;
 
 void drawGlyph(ImDrawList* dl, const IconOption& o, ImVec2 pos, float lineH, float* x) {
   if (o.icon) {
@@ -23,7 +23,7 @@ void drawGlyph(ImDrawList* dl, const IconOption& o, ImVec2 pos, float lineH, flo
     *x += kIcon + kGap;
   } else if (!o.emoji.empty()) {
     // Colour emoji need FreeType PNG support (not built); drawn as text glyphs.
-    const float w = drawText(dl, pos, o.emoji, TextStyle{17.0f, 400, 0, lineH / 17.0f});
+    const float w = drawText(dl, pos, o.emoji, TextStyle{16.0f, 400, 0, lineH / 16.0f});
     *x += w + kGap;
   }
 }
@@ -36,9 +36,9 @@ bool iconSelect(const char* idStr, std::string* value, const std::vector<IconOpt
   if (window->SkipItems) return false;
   const ImGuiID id = window->GetID(idStr);
   const Tokens& t = tokens();
-  const float lineH = 14.0f * 1.5f;
+  const float lineH = kFont * 1.5f;
   const float w = std::max(40.0f, ImGui::GetContentRegionAvail().x);
-  const float h = lineH + 2 * kPadY + 2;
+  const float h = t.controlH;
   const ImRect bb(window->DC.CursorPos, ImVec2(window->DC.CursorPos.x + w, window->DC.CursorPos.y + h));
   ImGui::ItemSize(bb);
   if (!ImGui::ItemAdd(bb, id)) return false;
@@ -48,30 +48,39 @@ bool iconSelect(const char* idStr, std::string* value, const std::vector<IconOpt
   if (disabled) ImGui::EndDisabled();
   const std::string popupId = std::string("##iconselect-menu") + idStr;
   if (pressed && !disabled) ImGui::OpenPopup(popupId.c_str());
-  const float alpha = disabled ? 0.55f : 1.0f;
+  const bool open = ImGui::IsPopupOpen(popupId.c_str());
+  if (hovered && !disabled) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+  const float alpha = (disabled ? 0.5f : 1.0f) * ImGui::GetStyle().Alpha;
   ImDrawList* dl = window->DrawList;
-  const float hoverT = tween(id, hovered && !disabled ? 1.0f : 0.0f, 150, Ease::Ease);
-  dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.surfaceSunken, alpha), 10.0f);
-  dl->AddRect(bb.Min, bb.Max, withAlpha(detail::lerpColor(t.border, t.accent, hoverT), alpha), 10.0f, 1.0f);
+  const float hoverT = tween(id, (hovered || open) && !disabled ? 1.0f : 0.0f, 140, Ease::Ease);
+  const float ringT = tween(detail::subId(id, "ring"), open ? 1.0f : 0.0f, 140, Ease::Ease);
+  const float r = t.radiusMd;
+  dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.inputBg, alpha), r);
+  if (hoverT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillSubtle, alpha * hoverT * 0.6f), r);
+  dl->AddRect(bb.Min, bb.Max, withAlpha(detail::lerpColor(t.inputBorder, t.inputBorderHover, hoverT), alpha), r, 1.0f);
+  if (ringT > 0)
+    dl->AddRect(ImVec2(bb.Min.x - 1.5f, bb.Min.y - 1.5f), ImVec2(bb.Max.x + 1.5f, bb.Max.y + 1.5f), withAlpha(t.focusRing, ringT * alpha),
+                r + 1.5f, 3.0f);
   const IconOption* selected = nullptr;
   for (const auto& o : options)
     if (o.value == *value) selected = &o;
   float x = bb.Min.x + 1 + kPadX;
-  const float y = bb.Min.y + 1 + kPadY;
+  const float y = std::round(bb.Min.y + (h - lineH) * 0.5f);
   if (selected) drawGlyph(dl, *selected, ImVec2(x, y), lineH, &x);
   const std::string label = selected ? selected->label : (placeholder ? placeholder : "Select…");
   const float chevronX = bb.Max.x - 1 - kPadX - 14.0f;
-  drawText(dl, ImVec2(x, y), ellipsize(label, chevronX - kGap - x, 14.0f, 400),
-           TextStyle{14.0f, 400, withAlpha(t.textPrimary, alpha), 1.5f});
-  drawIcon(dl, IconId::ChevronDown, ImVec2(chevronX, y + (lineH - 14.0f) * 0.5f), 14.0f, withAlpha(t.textTertiary, alpha));
+  drawText(dl, ImVec2(x, y), ellipsize(label, chevronX - kGap - x, kFont, 400),
+           TextStyle{kFont, 400, withAlpha(selected ? t.textPrimary : t.textTertiary, alpha), 1.5f});
+  drawIcon(dl, IconId::ChevronDown, ImVec2(chevronX, y + (lineH - 14.0f) * 0.5f), 14.0f,
+           withAlpha(detail::lerpColor(t.textTertiary, t.textSecondary, hoverT), alpha));
 
   bool changed = false;
   detail::PanelStyle ps;
   ps.width = w;
   ps.padding = ImVec2(4, 4);
-  ps.rounding = 10.0f;
+  ps.rounding = 12.0f;
   if (detail::beginPanelPopup(popupId.c_str(), ImVec2(bb.Min.x, bb.Max.y + 4), ps)) {
-    const float itemH = lineH + 16.0f;  // padding 8px 10px
+    const float itemH = 30.0f;
     const float innerW = w - 2 - 8;
     ImGui::SetNextWindowSizeConstraints(ImVec2(innerW, 0), ImVec2(innerW, 280.0f - 10.0f));  // max-height 280px
     ImGui::BeginChild("##options", ImVec2(innerW, 0), ImGuiChildFlags_AutoResizeY);
@@ -87,12 +96,19 @@ bool iconSelect(const char* idStr, std::string* value, const std::vector<IconOpt
         ImGui::CloseCurrentPopup();
       }
       const bool oh = ImGui::IsItemHovered();
-      if (active || oh)
-        mdl->AddRectFilled(p, ImVec2(p.x + innerW, p.y + itemH), active ? t.surfaceActive : t.surfaceHover, 7.0f);
+      if (oh) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+      const float oht = tween(ImGui::GetItemID(), oh ? 1.0f : 0.0f, 100, Ease::Ease);
+      if (active) mdl->AddRectFilled(p, ImVec2(p.x + innerW, p.y + itemH), detail::styleAlpha(t.accentSoft), t.radiusSm);
+      else if (oht > 0) mdl->AddRectFilled(p, ImVec2(p.x + innerW, p.y + itemH), detail::styleAlpha(withAlpha(t.fillHover, oht * 1.4f)), t.radiusSm);
       float ox = p.x + 10.0f;
-      drawGlyph(mdl, o, ImVec2(ox, p.y + 8.0f), lineH, &ox);
-      drawText(mdl, ImVec2(ox, p.y + 8.0f), ellipsize(o.label, p.x + innerW - 10.0f - ox, 14.0f, active ? 600 : 400),
-               TextStyle{14.0f, active ? 600 : 400, t.textPrimary, 1.5f});
+      const float oy = p.y + (itemH - lineH) * 0.5f;
+      drawGlyph(mdl, o, ImVec2(ox, oy), lineH, &ox);
+      const float checkW = active ? 22.0f : 0.0f;
+      drawText(mdl, ImVec2(ox, oy), ellipsize(o.label, p.x + innerW - 10.0f - checkW - ox, kFont, active ? 550 : 400),
+               TextStyle{kFont, active ? 550 : 400, detail::styleAlpha(t.textPrimary), 1.5f});
+      if (active)
+        drawIcon(mdl, IconId::Check, ImVec2(p.x + innerW - 10.0f - 14.0f, p.y + (itemH - 14.0f) * 0.5f), 14.0f,
+                 detail::styleAlpha(t.accentSoftText));
       ImGui::PopID();
     }
     ImGui::EndChild();

@@ -77,6 +77,7 @@ struct CommandLine {
 struct State {
   float width = 0, height = 0;
   std::vector<Column> columns;
+  std::vector<float> depth;  // reskin: per-column depth (0.4 far .. 1 near), fixed per index
   std::vector<CommandLine> lines;
   FixedStep step;
   long frame = 0;    // animation frames since mount
@@ -102,6 +103,12 @@ void resize(float width, float height) {
   const int count = static_cast<int>(std::ceil(width / FONT_SIZE));
   g.columns.clear();
   for (int i = 0; i < count; ++i) g.columns.push_back(randomColumn());
+  g.depth.resize(static_cast<size_t>(count));
+  for (int i = 0; i < count; ++i) {
+    SeededRng rng(0x4ac3u + static_cast<uint32_t>(i) * 7919u);
+    const float r = rng.f();
+    g.depth[static_cast<size_t>(i)] = r < 0.35f ? 0.4f + r : 1.0f - (r - 0.35f) * 0.25f;
+  }
 }
 
 // JS string length (UTF-16 units); every glyph here is in the BMP.
@@ -195,10 +202,28 @@ void drawHacker(const SceneFrame& f) {
         const Trace& t = g.columns[i].trail[slot];
         if (t.y < -FONT_SIZE * 1.5f || t.y > height) continue;
         buf[0] = t.glyph;
-        dl->AddText(font, size, ImVec2(f.min.x + i * FONT_SIZE, f.min.y + t.y), alphaMul(tint, t.brightness * fade), buf, buf + 1);
+        const float d = g.depth[i];
+        dl->AddText(font, size, ImVec2(f.min.x + i * FONT_SIZE, f.min.y + t.y), alphaMul(tint, t.brightness * fade * d), buf, buf + 1);
       }
     }
   }
+
+  // Reskin: a soft bloom on each column's leading glyph (the freshest trace),
+  // brighter on near columns.
+  if (g.frame > 0) {
+    const long slot = (g.frame - 1) % kTrail;
+    for (size_t i = 0; i < g.columns.size(); ++i) {
+      const Trace& t = g.columns[i].trail[slot];
+      if (t.y < -FONT_SIZE || t.y > height) continue;
+      const float d = g.depth[i];
+      glow(dl, ImVec2(f.min.x + i * FONT_SIZE + FONT_SIZE * 0.3f, f.min.y + t.y + FONT_SIZE * 0.6f), FONT_SIZE * 1.3f,
+           alphaMul(tint, 0.20f * t.brightness * d * d));
+    }
+  }
+  // CRT feel: a faint phosphor glow in the middle, edges falling off to black.
+  glowEllipse(dl, ImVec2(f.min.x + width * 0.5f, f.min.y + height * 0.45f), width * 0.6f, height * 0.55f, alphaMul(tint, 0.035f));
+  vband(dl, f.min.x, f.min.y, f.max.x, f.min.y + height * 0.14f, rgbaf(0, 0, 0, 0.35f), rgbaf(0, 0, 0, 0));
+  vband(dl, f.min.x, f.max.y - height * 0.18f, f.max.x, f.max.y, rgbaf(0, 0, 0, 0), rgbaf(0, 0, 0, 0.4f));
 
   for (const CommandLine& line : g.lines) {
     float a = std::clamp(line.alpha, 0.0f, 1.0f) * 0.55f;
@@ -206,7 +231,14 @@ void drawHacker(const SceneFrame& f) {
     // Repainted every frame over its own washed copy, the text settles at
     // a / (1 - 0.92 (1 - a)) coverage on the canvas, not at `a`.
     a = a / (kWash + (1.0f - kWash) * a);
-    drawText(dl, mono, 13, ImVec2(f.min.x + line.x, f.min.y + line.y), alphaMul(tint, a), revealedPrefix(line.text, line.revealed));
+    const std::string_view shown = revealedPrefix(line.text, line.revealed);
+    drawText(dl, mono, 13, ImVec2(f.min.x + line.x, f.min.y + line.y), alphaMul(tint, a), shown);
+    // Blinking block cursor while the line types and holds.
+    if (mono && line.phase != Phase::Fading && std::fmod(g.nowMs, 1000.0) < 560.0) {
+      const float cx = f.min.x + line.x + mono.width(13, shown) + 2;
+      const float cy = f.min.y + line.y + 2;
+      dl->AddRectFilled(ImVec2(cx, cy), ImVec2(cx + 7.5f, cy + 15), alphaMul(tint, a * 0.85f));
+    }
   }
 }
 

@@ -34,6 +34,7 @@
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/format.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/icons.hpp"
 #include "shiba/ui/theme.hpp"
 
@@ -372,22 +373,6 @@ void setPinned(const std::string& key, bool pinned) {
 // where a CSS border sits: AddRect gets the box itself.
 ImU32 fade(ImU32 c, float a) { return withAlpha(c, a); }
 
-// fillRoundedGradient with the whole fill at `alpha` (CSS opacity on the card;
-// the shared helper keeps the vertices opaque).
-void fillGradientAlpha(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, ImU32 from, ImU32 to, float alpha) {
-  const int v0 = dl->VtxBuffer.Size;
-  dl->AddRectFilled(min, max, IM_COL32(255, 255, 255, static_cast<int>(std::clamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f)),
-                    rounding);
-  // linear-gradient(135deg): from the top-left corner's projection to the bottom-right's.
-  const float w = max.x - min.x, h = max.y - min.y;
-  const ImVec2 dir(0.70710678f, 0.70710678f);
-  const float len = (w + h) * 0.70710678f;
-  const ImVec2 c((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
-  const ImVec2 p0(c.x - dir.x * len * 0.5f, c.y - dir.y * len * 0.5f), p1(c.x + dir.x * len * 0.5f, c.y + dir.y * len * 0.5f);
-  ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, p0, p1, from | IM_COL32_A_MASK,
-                                                to | IM_COL32_A_MASK);
-}
-
 bool roundButton(const char* id, ImVec2 min, float size) {
   ImGui::SetCursorScreenPos(min);
   return ImGui::InvisibleButton(id, ImVec2(size, size));
@@ -408,13 +393,19 @@ void drawAchPopup(ImDrawList* dl, AchPopup& p, float y, int64_t nowSteady) {
   const float a = in;
   const float dx = (1.0f - in) * 18.0f;
   const ImVec2 min(kPadX + dx, y), max(kPadX + kCardW + dx, y + kAchH);
-  drawShadow(dl, min, max, t.radiusMd, Shadow{t.shadowMd.offsetY, t.shadowMd.blur, fade(t.shadowMd.color, a)});
-  dl->AddRectFilled(min, max, fade(t.surface, a), t.radiusMd);
-  dl->AddRect(min, max, fade(t.border, a), t.radiusMd, 1.0f);
-  // Badge: 32px, radius 10, accent gradient, category icon 16px.
+  // Floating raised glass. The overlay window is transparent over the desktop,
+  // so there is no blur source: glassPanel falls back to its dense tint (with
+  // the hairline border, inner top highlight and layered shadows).
+  GlassStyle gs;
+  gs.level = GlassLevel::Raised;
+  gs.rounding = 14.0f;
+  gs.opacity = a;
+  gs.elevation = 0.5f;
+  glassPanel(dl, min, max, gs);
+  // Badge: 32px, radius 10, accent sheen, category icon 16px.
   const ImVec2 bMin(min.x + 1 + 12, std::round(min.y + (kAchH - 32.0f) * 0.5f));
   const ImVec2 bMax(bMin.x + 32, bMin.y + 32);
-  fillGradientAlpha(dl, bMin, bMax, 10.0f, t.accent, t.accent2, a);
+  fillAccentSheen(dl, bMin, bMax, t.radiusMd, a);
   IconId catIcon = IconId::Timer;
   switch (p.def.category) {
     case AchievementCategory::Timers: catIcon = IconId::Timer; break;
@@ -429,16 +420,16 @@ void drawAchPopup(ImDrawList* dl, AchPopup& p, float y, int64_t nowSteady) {
   drawIconOv(dl, catIcon, ImVec2(bMin.x + 8, bMin.y + 8), 16.0f, fade(t.accentContrast, a));
   // Trophy: 15px circle at bottom/right -3px, #ffd76a, 2px surface ring, 9px icon #7a5b00.
   const ImVec2 tc(bMax.x + 3 - 7.5f, bMax.y + 3 - 7.5f);
-  dl->AddCircleFilled(tc, 9.5f, fade(t.surface, a), 24);
-  dl->AddCircleFilled(tc, 7.5f, fade(hex("#ffd76a"), a), 24);
+  dl->AddCircleFilled(tc, 9.5f, fade(setAlpha(t.glassTintRaised, 1.0f), a), 24);
+  dl->AddCircleFilled(tc, 7.5f, fade(hex("#ffd76a"), a), 24);  // trophy gold (achievement art)
   drawIconOv(dl, IconId::Trophy, ImVec2(tc.x - 4.5f, tc.y - 4.5f), 9.0f, fade(hex("#7a5b00"), a));
   // Text column: label 9.5px/700 uppercase .05em accent, 1px gap, title 13px/650.
   const float tx = bMax.x + 10.0f;
   const float colH = 9.5f * 1.5f + 1.0f + 13.0f * 1.5f;
   const float ty = min.y + (kAchH - colH) * 0.5f;
-  ovDrawText(dl, ImVec2(tx, ty), "ACHIEVEMENT UNLOCKED", 9.5f, 700, fade(t.accent, a), 1.5f, 9.5f * 0.05f);
+  ovDrawText(dl, ImVec2(tx, std::round(ty)), "ACHIEVEMENT UNLOCKED", 9.5f, 700, fade(t.accentText, a), 1.5f, 0.6f);
   const float maxW = max.x - 1 - 12 - tx;
-  ovDrawText(dl, ImVec2(tx, ty + 9.5f * 1.5f + 1.0f), ovEllipsize(p.def.title, maxW, 13.0f, 650), 13.0f, 650,
+  ovDrawText(dl, ImVec2(tx, std::round(ty + 9.5f * 1.5f + 1.0f)), ovEllipsize(p.def.title, maxW, 13.0f, 650), 13.0f, 650,
              fade(t.textPrimary, a));
   g_hitRects.push_back(HitRect{min.x, min.y, max.x, max.y});
 }
@@ -470,11 +461,15 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   ImGui::SetNextItemAllowOverlap();
   const bool bodyClicked = ImGui::InvisibleButton("body", ImVec2(kCardW, kCardH));
 
-  drawShadow(dl, min, max, r, Shadow{t.shadowMd.offsetY, t.shadowMd.blur, fade(t.shadowMd.color, a)});
-  dl->AddRectFilled(min, max, fade(t.surface, a), r);
-  // .corner-timer--clickable:hover border: color-mix(accent 55%, transparent).
-  const ImU32 border = hovered ? setAlpha(t.accent, 0.55f) : t.cardBorder;
-  dl->AddRect(min, max, fade(border, a), r, 1.0f);
+  // Dense-tint glass (no blur source over the desktop): tint, top highlight,
+  // hairline border and layered shadows; an accent hairline while hovered.
+  GlassStyle gs;
+  gs.level = GlassLevel::Raised;
+  gs.rounding = r;
+  gs.opacity = a;
+  gs.elevation = hovered ? 0.6f : 0.0f;
+  glassPanel(dl, min, max, gs);
+  if (hovered) dl->AddRect(min, max, fade(setAlpha(t.accentText, 0.5f), a), r, 1.0f);
 
   // Cover: 40px circle.
   const ImVec2 cMin(min.x + 1 + 8, min.y + 1 + 8), cMax(cMin.x + 40, cMin.y + 40);
@@ -490,26 +485,26 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   const float colH = 13.0f * 1.5f + 2.0f + 12.0f * 1.5f;
   const float iy = cMin.y + (40.0f - colH) * 0.5f;
   const float nameW = std::min(130.0f, playMin.x - 10.0f - ix);
-  ovDrawText(dl, ImVec2(ix, iy), ovEllipsize(item.name, nameW, 13.0f, 650), 13.0f, 650, fade(t.textPrimary, a));
+  ovDrawText(dl, ImVec2(ix, std::round(iy)), ovEllipsize(item.name, nameW, 13.0f, 650), 13.0f, 650, fade(t.textPrimary, a));
   float clockX = ix;
   const float clockTop = iy + 13.0f * 1.5f + 2.0f;
   if (item.running) {
     // .corner-timer__dot: 7px accent with a 3px ring of accent at 35%. (The 1.6 s
     // pulse is not animated: it would need continuous frames.)
     const ImVec2 dc(ix + 3.5f, clockTop + 12.0f * 1.5f * 0.5f);
-    dl->AddCircleFilled(dc, 6.5f, fade(setAlpha(t.accent, 0.35f), a), 20);
-    dl->AddCircleFilled(dc, 3.5f, fade(t.accent, a), 16);
+    dl->AddCircleFilled(dc, 6.5f, fade(t.accentSoftHover, a), 20);
+    dl->AddCircleFilled(dc, 3.5f, fade(t.accentText, a), 16);
     clockX += 7.0f + 6.0f;
   }
   const ClockParts clock = formatClock(static_cast<double>(item.ms));
-  ovDrawText(dl, ImVec2(clockX, clockTop), clock.hh + ":" + clock.mm + ":" + clock.ss, 12.0f, 400,
-             fade(t.textTertiary, a));
+  ovDrawText(dl, ImVec2(clockX, std::round(clockTop)), clock.hh + ":" + clock.mm + ":" + clock.ss, 12.0f, 400,
+             fade(t.textSecondary, a));
 
   // Play / pause: accent gradient, hover opacity .85.
   const bool playClicked = roundButton("play", playMin, 32.0f);
   const bool playHover = ImGui::IsItemHovered();
   const float pa = a * (playHover ? 0.85f : 1.0f);
-  fillGradientAlpha(dl, playMin, ImVec2(playMin.x + 32, playMin.y + 32), 16.0f, t.accent, t.accent2, pa);
+  fillAccentSheen(dl, playMin, ImVec2(playMin.x + 32, playMin.y + 32), 16.0f, pa);
   drawIconOv(dl, item.running ? IconId::Pause : IconId::Play, ImVec2(playMin.x + 8.5f, playMin.y + 8.5f), 15.0f,
              fade(t.accentContrast, pa));
 
@@ -519,9 +514,12 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   const bool pinClicked = roundButton("pin", pinMin, 32.0f);
   const bool pinHover = ImGui::IsItemHovered();
   const ImVec2 pinMax(pinMin.x + 32, pinMin.y + 32);
-  dl->AddRectFilled(pinMin, pinMax, fade(pinHover ? t.surfaceHover : t.accent, a), 16.0f);
-  dl->AddRect(pinMin, pinMax, fade(t.accent, a), 16.0f,
-              1.0f);
+  if (pinHover) {
+    dl->AddRectFilled(pinMin, pinMax, fade(t.fillPressed, a), 16.0f);
+    dl->AddRect(pinMin, pinMax, fade(t.accentText, a), 16.0f, 1.0f);
+  } else {
+    fillAccentSheen(dl, pinMin, pinMax, 16.0f, a);
+  }
   drawIconOv(dl, IconId::Pin, ImVec2(pinMin.x + 9, pinMin.y + 9), 14.0f,
              fade(pinHover ? t.textPrimary : t.accentContrast, a));
   ImGui::PopID();
@@ -589,9 +587,12 @@ void destroyContext(ImGuiContext* ctx) {
 void beginFrame() {
   refresh();
   const AppSettings& s = app().settings();
-  if (s.font != g_fontChoice || ((app().language() == "zh") != (g_fontLanguage == "zh"))) {
+  // The CoreText glyph tone follows light/dark, so a theme flip re-bakes too.
+  static bool fontDark = tokens().dark;
+  if (s.font != g_fontChoice || ((app().language() == "zh") != (g_fontLanguage == "zh")) || tokens().dark != fontDark) {
     g_fontChoice = s.font;
     g_fontLanguage = app().language();
+    fontDark = tokens().dark;
     buildOverlayFonts(g_fontChoice, g_fontLanguage);
   }
 }

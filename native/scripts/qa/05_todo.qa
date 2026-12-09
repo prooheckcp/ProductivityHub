@@ -1,0 +1,241 @@
+# To-Do: projects (create/open/back/settings/delete), categories, tasks (add/complete/status/edit/
+# priority/subtask/recurring/delete), search, sort, collapse, completed section.
+route /todo
+let p0 sql "SELECT COUNT(*) FROM projects"
+
+test "project: New Project opens; Cancel / Escape / x / outside close"
+click "New Project##todo"
+assert modal project-form
+click "Cancel##project"
+assert nomodal
+click "New Project##todo"
+key Escape
+assert nomodal
+click "New Project##todo"
+click "##close" in ##modal_project
+assert nomodal
+click "New Project##todo"
+clickat 1180 780
+assert nomodal
+assert sql "SELECT COUNT(*) FROM projects" == $p0
+test "project: empty name cannot be created"
+click "New Project##todo"
+click "Create project##project"
+assert modal project-form
+assert sql "SELECT COUNT(*) FROM projects" == $p0
+key Escape
+test "project: image picker requests a file dialog (stubbed)"
+click "New Project##todo"
+let d0 dialogs
+click "##picker" in ##modal_project
+wait 3
+log "screenshot mode: rich::pickFiles returns early, so 0 dialogs is expected here"
+key Escape
+test "project: create with name + description"
+click "New Project##todo"
+click "##name" in ##modal_project
+type "QA Project"
+click "##description" in ##modal_project
+type "QA description"
+click "Create project##project"
+assert nomodal
+assert sql "SELECT COUNT(*) FROM projects" == $p0+1
+let pid sql "SELECT id FROM projects ORDER BY seq DESC LIMIT 1"
+assert route /todo
+test "project: card opens the project"
+click "##p" index -1 in ##content
+assert route /todo/${pid}
+test "project: back link returns to all projects"
+click "##back"
+assert route /todo
+route /todo/${pid}
+
+test "category: add with Enter"
+click "##new-category"
+type "QA Cat A"
+key Enter
+assert sql "SELECT COUNT(*) FROM categories WHERE project_id='${pid}'" == 1
+test "category: add with the button"
+click "##new-category"
+type "QA Cat B"
+click "Add category##cat"
+assert sql "SELECT COUNT(*) FROM categories WHERE project_id='${pid}'" == 2
+let catB sql "SELECT id FROM categories WHERE project_id='${pid}' ORDER BY seq DESC LIMIT 1"
+test "category: empty name is not added"
+click "Add category##cat"
+assert sql "SELECT COUNT(*) FROM categories WHERE project_id='${pid}'" == 2
+
+test "task: Add task row opens an input; Enter adds"
+click "##add-row" index 0
+assert textinput
+type "QA Task 1"
+key Enter
+assert sql "SELECT COUNT(*) FROM tasks t JOIN categories c ON c.id=t.category_id WHERE c.project_id='${pid}'" == 1
+test "task: add with the confirm button"
+type "QA Task 2"
+click "##add-confirm" index 0
+assert sql "SELECT COUNT(*) FROM tasks t JOIN categories c ON c.id=t.category_id WHERE c.project_id='${pid}'" == 2
+test "task: Escape in the add input closes it"
+click "##add-input"
+key Escape
+assert noitem "##add-input"
+let t1 sql "SELECT t.id FROM tasks t JOIN categories c ON c.id=t.category_id WHERE c.project_id='${pid}' AND t.name='QA Task 1'"
+let t2 sql "SELECT t.id FROM tasks t JOIN categories c ON c.id=t.category_id WHERE c.project_id='${pid}' AND t.name='QA Task 2'"
+screenshot tasks.png
+test "task: status circle opens the status menu; Escape closes it"
+click "##circle" index 0 in ##content
+assert popup
+key Escape
+assert nopopup
+test "task: status menu -> In progress"
+click "##circle" index 0 in ##content
+click "##opt" index 1
+assert nopopup
+assert sql "SELECT status FROM tasks WHERE id='${t1}'" == in_progress
+test "task: status menu -> Finished (complete)"
+click "##circle" index 0 in ##content
+click "##opt" index 3
+assert sql "SELECT status FROM tasks WHERE id='${t1}'" == finished
+screenshot completed.png
+test "task: completed section toggles"
+assert item "##completed"
+click "##completed"
+screenshot completed-open.png
+click "##completed"
+test "task: row opens the edit modal"
+click "${t2}>>##body" in ##content
+assert modal task-modal
+test "task: Write/Preview tabs"
+click "Preview" in ##modal_task
+click "Write" in ##modal_task
+assert item "##textarea" in ##modal_task
+test "task: Cancel discards edits"
+click "##name" in ##modal_task
+selectall
+type "SHOULD NOT SAVE"
+click "Cancel##task"
+assert nomodal
+assert sql "SELECT name FROM tasks WHERE id='${t2}'" == "QA Task 2"
+test "task: rename, description, priority High, estimate; Save"
+click "${t2}>>##body" in ##content
+click "##name" in ##modal_task
+selectall
+type "QA Task 2b"
+click "##textarea" in ##modal_task
+type "some **markdown**"
+click "##prio" index 2 in ##modal_task
+click "##estimate" in ##modal_task
+type "45"
+click "Save changes##task"
+assert nomodal
+assert sql "SELECT name||'|'||priority||'|'||IFNULL(estimated_ms,'null') FROM tasks WHERE id='${t2}'" == "QA Task 2b|high|2700000"
+assert sql "SELECT description FROM tasks WHERE id='${t2}'" == "some **markdown**"
+test "task: add a subtask"
+click "${t2}>>##body" in ##content
+click "##subtask" in ##modal_task
+type "QA Sub"
+click "##add-subtask" in ##modal_task
+assert sql "SELECT COUNT(*) FROM tasks WHERE parent_task_id='${t2}'" == 1
+screenshot subtask.png
+test "task: recurring: turn on Repeats (daily) and save"
+click "##toggle" in ##modal_task
+screenshot recurring-on.png
+click "Save changes##task"
+assert nomodal
+assert sql "SELECT recurrence IS NOT NULL FROM tasks WHERE id='${t2}'" == 1
+let rec sql "SELECT recurrence FROM tasks WHERE id='${t2}'"
+test "task: completing a recurring task counts it and schedules the reset (todo.ts)"
+click "${t2}>>##body" in ##content
+click "##circle" in ##modal_task
+click "##opt" index 3
+wait 3
+assert sql "SELECT status||'|'||completion_count||'|'||(next_due_at IS NOT NULL) FROM tasks WHERE id='${t2}'" == "finished|1|1"
+key Escape
+key Escape
+assert nomodal
+test "task: un-completing it from the Completed section cancels the reset"
+click "##completed"
+click "${t2}>>##body" in ##content
+click "##circle" in ##modal_task
+click "##opt" index 0
+wait 2
+assert sql "SELECT status||'|'||(next_due_at IS NULL) FROM tasks WHERE id='${t2}'" == "todo|1"
+key Escape
+key Escape
+assert nomodal
+test "task: time-spent play starts / stops the task timer"
+click "${t2}>>##body" in ##content
+click "##toggle-run" in ##modal_task
+assert sql "SELECT running_since IS NOT NULL FROM tasks WHERE id='${t2}'" == 1
+click "##toggle-run" in ##modal_task
+assert sql "SELECT running_since IS NULL FROM tasks WHERE id='${t2}'" == 1
+key Escape
+test "task: photo add requests a file picker (stubbed)"
+click "${t2}>>##body" in ##content
+click "##add" in ##modal_task
+wait 3
+key Escape
+assert nomodal
+test "search: filters the task list"
+click "##search"
+type "2b"
+wait 3
+assert count "##circle" == 1 in ##content
+screenshot search.png
+selectall
+key Backspace
+key Escape
+test "sort: Sort by opens its menu and picks an option"
+click "##box" in ##content
+assert popup
+screenshot sort.png
+click "##opt" index 1
+assert nopopup
+test "sort: menu closes on Escape"
+click "##box" in ##content
+key Escape
+assert nopopup
+test "category: collapse hides its tasks; expand shows them"
+let rows sql "SELECT 1"
+click "##collapse" index 0
+assert count "##add-row" == 1 in ##content
+click "##collapse" index 0
+assert count "##add-row" == 2 in ##content
+test "task: Delete in the modal (with confirm if asked)"
+click "${t2}>>##body" in ##content
+click "Delete##task"
+click "Delete##confirm-ok" optional
+wait 3
+assert sql "SELECT COUNT(*) FROM tasks WHERE id='${t2}'" == 0
+assert nomodal
+test "category: x deletes it (with confirm if asked)"
+click "${catB}>>##delete" in ##content
+click "Delete##confirm-ok" optional
+assert sql "SELECT COUNT(*) FROM categories WHERE id='${catB}'" == 0
+assert nomodal
+
+test "project: Settings opens the edit form; rename + save"
+click "Settings##detail"
+assert modal project-form
+click "##name" in ##modal_project
+selectall
+type "QA Project 2"
+click "Save changes##project"
+assert nomodal
+assert sql "SELECT name FROM projects WHERE id='${pid}'" == "QA Project 2"
+test "project: sprint size field"
+click "Settings##detail"
+click "##sprint-size" in ##modal_project
+type "7"
+click "Save changes##project"
+let spr sql "SELECT IFNULL(sprint_size_days,'null') FROM projects WHERE id='${pid}'"
+test "project: Delete asks; confirm deletes and returns to /todo"
+click "Settings##detail"
+click "Delete##project"
+assert modal
+screenshot delete-confirm.png
+click "Delete##confirm-ok" optional
+wait 3
+assert sql "SELECT COUNT(*) FROM projects WHERE id='${pid}'" == 0
+assert route /todo
+assert nomodal

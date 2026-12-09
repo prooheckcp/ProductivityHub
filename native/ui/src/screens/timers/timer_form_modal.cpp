@@ -26,7 +26,7 @@ void discardUnsavedUpload(const TimerForm& form, const Opt<std::string>& path) {
   if (path && path != form.initialImagePath) deleteImageIfExists(path);
 }
 
-// .timer-form__image-picker: 84x84, dashed border, sunken background.
+// .timer-form__image-picker: 84x84 sunken glass well with a soft dashed outline.
 void imagePicker(TimerForm& form) {
   const Tokens& t = tokens();
   ImGuiWindow* window = ImGui::GetCurrentWindow();
@@ -34,20 +34,27 @@ void imagePicker(TimerForm& form) {
   ImGui::ItemSize(bb);
   const Press p = pressable("##image-picker", bb, g_uploading);
   ImDrawList* dl = window->DrawList;
-  dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(p.hovered ? t.surfaceHover : t.surfaceSunken), t.radiusMd);
+  const detail::Interaction in = detail::interaction(ImGui::GetID("##image-picker"), p.hovered, p.held);
+  dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(t.inputBg), t.radiusMd);
+  if (in.hover > 0) dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(withAlpha(t.fillHover, in.hover)), t.radiusMd);
+  if (in.press > 0) dl->AddRectFilled(bb.Min, bb.Max, detail::styleAlpha(withAlpha(t.fillPressed, in.press)), t.radiusMd);
   std::shared_ptr<Texture> tex = form.imagePath ? userImage(*form.imagePath) : nullptr;
   if (tex) {
     drawImage(dl, *tex, bb.Min, bb.Max, ImageFit::Cover, t.radiusMd, detail::styleAlpha(IM_COL32_WHITE));
+    dl->AddRect(bb.Min, bb.Max, detail::styleAlpha(t.inputBorder), t.radiusMd, 1.0f);
   } else {
-    // placeholder: column, gap 4, ImageIcon 22 + 11px tertiary label.
+    // placeholder: column, gap 4, ImageIcon 22 + caption label.
     const char* label = g_uploading ? "Uploading…" : "Add photo";
-    const float lw = textSize(label, 11.0f, 400).x;
-    const float h = 22.0f + 4.0f + 11.0f * 1.5f;
-    const float top = bb.Min.y + (84.0f - h) * 0.5f;
-    drawIcon(dl, IconId::Image, ImVec2(bb.Min.x + 31, top), 22.0f, detail::styleAlpha(t.textTertiary));
-    drawText(dl, ImVec2(bb.Min.x + (84 - lw) * 0.5f, top + 26.0f), label, TextStyle{11.0f, 400, detail::styleAlpha(t.textTertiary), 1.5f});
+    TextStyle ls = t.type.caption;
+    ls.color = detail::styleAlpha(mix(t.textSecondary, t.textTertiary, in.hover));
+    const float lw = textSize(label, ls).x;
+    const float h = 22.0f + 4.0f + lineBox(ls);
+    const float top = std::round(bb.Min.y + (84.0f - h) * 0.5f);
+    drawIcon(dl, IconId::Image, ImVec2(bb.Min.x + 31, top), 22.0f, ls.color);
+    drawText(dl, ImVec2(std::round(bb.Min.x + (84 - lw) * 0.5f), top + 26.0f), label, ls);
+    detail::drawDashedRoundedRect(dl, bb.Min, bb.Max, t.radiusMd, detail::styleAlpha(mix(t.inputBorderHover, t.inputBorder, in.hover)),
+                                  1.0f, 3.0f, 3.0f);
   }
-  detail::drawDashedRoundedRect(dl, bb.Min, bb.Max, t.radiusMd, detail::styleAlpha(t.border), 1.0f, 3.0f, 3.0f);
   if (p.pressed) {
     g_uploading = true;
     pickImageFile([](const std::string& chosen) {
@@ -113,7 +120,12 @@ void timerFormModal(TimerForm& form) {
     formLabel("Name");
     focusOnAppear(&form.focusName);
     const bool enter = textInput("##timer-name", &form.name,
-                                 TextInputOptions{"e.g. Deep work", false, 0, false, 0, 12.5f, 550, ImGuiInputTextFlags_EnterReturnsTrue});
+                                 [] {
+                                   TextInputOptions o;
+                                   o.placeholder = "e.g. Deep work";
+                                   o.flags = ImGuiInputTextFlags_EnterReturnsTrue;
+                                   return o;
+                                 }());
     gap(14);
     formLabel("Description");
     TextInputOptions desc;
@@ -131,14 +143,14 @@ void timerFormModal(TimerForm& form) {
         // .timer-form__delete { margin-right: auto; color: var(--danger) }
         const float width = std::min(480.0f, std::min(ImGui::GetMainViewport()->Size.x * 0.92f,
                                                       ImGui::GetMainViewport()->Size.x - 48.0f));
-        const float innerW = width - 36.0f;
+        const float innerW = width - 36.0f;  // modal body padding 18 x 2
         const float startX = ImGui::GetCursorScreenPos().x;
         if (coloredGhostButton("Delete##timer-form", t.danger)) form.confirmingDelete = true;
         const float delW = ImGui::GetItemRectMax().x - startX;
-        ImGui::SameLine(0, std::max(8.0f, innerW - delW - cancelW - saveW - 8.0f));
+        ImGui::SameLine(0, std::max(space::x2, innerW - delW - cancelW - saveW - space::x2));
       }
       if (button("Cancel##timer-form", ButtonOptions{ButtonVariant::Ghost})) cancelled = true;
-      ImGui::SameLine(0, 8);
+      ImGui::SameLine(0, space::x2);
       if (button(saveLabel, ButtonOptions{ButtonVariant::Primary, std::nullopt, 15.0f, !canSubmit})) submitted = true;
     }
     {

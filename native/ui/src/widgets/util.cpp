@@ -2,14 +2,19 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_map>
 #include <vector>
 
+#include "shiba/ui/redraw.hpp"
+
+#include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/theme.hpp"
 
 namespace shiba::ui::detail {
 namespace {
-constexpr float kPanelMargin = 28.0f;  // room for shadow-md (0 6px 20px)
+constexpr float kPanelMargin = 40.0f;  // room for the raised glass shadow (0 14px 38px)
 }
 
 std::string_view visibleLabel(std::string_view label) {
@@ -50,27 +55,58 @@ void drawDashedRoundedRect(ImDrawList* dl, ImVec2 min, ImVec2 max, float roundin
   }
 }
 
+ImGuiID subId(ImGuiID id, const char* name) { return ImHashStr(name, 0, id); }
+
+Interaction interaction(ImGuiID id, bool hovered, bool held) {
+  Interaction i;
+  i.hover = tween(subId(id, "hover"), hovered ? 1.0f : 0.0f, 140, Ease::Ease);
+  i.press = tween(subId(id, "press"), held ? 1.0f : 0.0f, 90, Ease::EaseOut);
+  return i;
+}
+
 ImU32 styleAlpha(ImU32 c) { return withAlpha(c, ImGui::GetStyle().Alpha); }
+
+namespace {
+struct PopupAnim {
+  double openedAt = 0;
+  int lastFrame = -10;
+};
+std::unordered_map<ImGuiID, PopupAnim> g_popupAnims;
+std::vector<bool> g_panelAlphaPushed;
+}  // namespace
 
 bool beginPanelPopup(const char* id, ImVec2 panelPos, const PanelStyle& style) {
   if (!ImGui::IsPopupOpen(id)) return false;
+  // Entrance: fade in and drop 4px into place over 140ms.
+  PopupAnim& anim = g_popupAnims[ImGui::GetID(id)];
+  const int frame = ImGui::GetFrameCount();
+  if (anim.lastFrame < frame - 1) anim.openedAt = ImGui::GetTime();
+  anim.lastFrame = frame;
+  const float p = std::clamp(static_cast<float>((ImGui::GetTime() - anim.openedAt) * 1000.0 / 140.0), 0.0f, 1.0f);
+  if (p < 1.0f) requestRedraw();
+  const float e = ease(Ease::Spring, p);
   const float w = style.width + 2 * kPanelMargin;
-  ImGui::SetNextWindowPos(ImVec2(panelPos.x - kPanelMargin, panelPos.y - kPanelMargin));
+  ImGui::SetNextWindowPos(ImVec2(panelPos.x - kPanelMargin, panelPos.y - kPanelMargin - 4.0f * (1.0f - e)));
   ImGui::SetNextWindowSizeConstraints(ImVec2(w, 0), ImVec2(w, FLT_MAX));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(kPanelMargin + style.padding.x, kPanelMargin + style.padding.y));
   ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, 0.0f);
+  ImGui::PushStyleVar(ImGuiStyleVar_Alpha, ImGui::GetStyle().Alpha * (0.2f + 0.8f * e));
   const bool open = ImGui::BeginPopup(id, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground |
                                               ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
                                               ImGuiWindowFlags_NoMove);
   ImGui::PopStyleVar(3);
-  if (!open) return false;
-  const Tokens& t = tokens();
+  if (!open) {
+    ImGui::PopStyleVar();
+    return false;
+  }
   const ImRect r = currentPanelRect();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  drawShadow(dl, r.Min, r.Max, style.rounding, t.shadowMd);
-  dl->AddRectFilled(r.Min, r.Max, t.surface, style.rounding);
-  dl->AddRect(r.Min, r.Max, t.border, style.rounding, 1.0f);
+  GlassStyle gs;
+  gs.level = GlassLevel::Raised;
+  gs.rounding = style.rounding;
+  gs.elevation = 0.6f;
+  glassPanel(dl, r.Min, r.Max, gs);
   // Clicks in the transparent margin are outside the panel too.
   if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !r.Contains(ImGui::GetIO().MousePos) &&
       ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows))
@@ -85,6 +121,9 @@ ImRect currentPanelRect() {
                 ImVec2(w->Pos.x + w->Size.x - kPanelMargin, w->Pos.y + w->Size.y - kPanelMargin));
 }
 
-void endPanelPopup() { ImGui::EndPopup(); }
+void endPanelPopup() {
+  ImGui::EndPopup();
+  ImGui::PopStyleVar();  // Alpha
+}
 
 }  // namespace shiba::ui::detail

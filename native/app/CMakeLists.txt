@@ -76,6 +76,13 @@ target_compile_definitions(ShibaTrack PRIVATE SHIBA_ASSETS_DIR="${CMAKE_SOURCE_D
 # one without SHIBA_USER_DATA_DIR pointing at a scratch copy.
 if(SHIBA_RELEASE_IDENTITY)
   target_compile_definitions(ShibaTrack PRIVATE SHIBA_RELEASE_IDENTITY=1)
+else()
+  # QA harness (SHIBA_QA_SCRIPT, app/src/qa/): Dear ImGui's test-engine item hooks,
+  # dev builds only. The define only adds hook calls inside imgui's own sources
+  # (no struct layout change), gated at runtime by ImGuiContext::TestEngineHookItems.
+  target_compile_definitions(imgui PRIVATE IMGUI_ENABLE_TEST_ENGINE)
+  target_sources(imgui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/qa_imgui/imgui_qa_hooks.cpp)
+  target_include_directories(ShibaTrack PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/qa_imgui)
 endif()
 # Ship the PDFium runtime next to the executable (inside Frameworks/ on macOS).
 if(APPLE)

@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "canvas.hpp"
+#include "themes/common/scene_kit.hpp"
 #include "scene_util.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/theme.hpp"
@@ -210,16 +211,26 @@ struct Sakura {
     const float envelope = 0.55f + 0.45f * std::sin(elapsed * 0.17f);
     const float swayBase = (std::sin(elapsed * 0.5f) * 0.65f + std::sin(elapsed * 0.21f + 1.3f) * 0.35f) * envelope;
 
-    // --- soft dawn glow behind everything ---
-    const ImVec4 all(0, 0, width, height);
-    ctx.fillRadial(width * 0.72f, height * 0.18f, 0, width * 0.72f, height * 0.18f, std::max(width, height) * 0.9f,
-                   {{0, rgbaf(255, 244, 249, 0.55f)}, {0.5f, rgbaf(255, 224, 238, 0.18f)}, {1, rgbaf(255, 224, 238, 0)}},
-                   &all);
-    // A soft ground shadow anchors the trunk (stays put; it isn't swayed).
+    // --- soft dawn glow behind everything (reskin: glow sprites, a wide wash
+    // and a warmer core, instead of a full-screen radial ring mesh) ---
+    ImDrawList* dl = f.dl;
+    const ImVec2 sun(f.min.x + width * 0.72f, f.min.y + height * 0.18f);
+    const float big = std::max(width, height);
+    scene::glow(dl, sun, big * 0.9f, rgbaf(255, 244, 249, 0.5f));
+    scene::glow(dl, sun, big * 0.28f, rgbaf(255, 236, 222, 0.45f));
+    // Far layer: slow, small, out-of-focus petals drifting behind the tree.
+    for (int i = 0; i < 16; ++i) {
+      const float k = std::fmod(i * 0.618034f, 1.0f), j = std::fmod(i * 0.381966f + 0.2f, 1.0f);
+      float x = std::fmod(k * (width + 80) + elapsed * (6 + 6 * j), width + 80);
+      float y = std::fmod(j * (height + 80) + elapsed * (9 + 5 * k), height + 80);
+      x += std::sin(elapsed * 0.4f + i) * 10;
+      scene::dot(dl, ImVec2(f.min.x + x - 40, f.min.y + y - 40), 3.5f + 3 * j, rgbaf(247, 170, 202, 0.22f + 0.12f * k), 0.9f);
+    }
+    // A soft ground shadow anchors the trunk (stays put; it isn't swayed), and a
+    // low blush of mist seats the tree.
     const float trunkLen = std::max(140.0f, height * 0.22f);
-    ctx.beginPath();
-    ctx.ellipse(width * 0.24f, height - 4, trunkLen * 0.7f, 18, 0, 0, kTau);
-    ctx.fill(mulAlpha(hex("#b25a86"), 0.12f));
+    scene::vband(dl, f.min.x, f.max.y - height * 0.16f, f.max.x, f.max.y, rgbaf(255, 236, 244, 0), rgbaf(255, 236, 244, 0.35f));
+    scene::glowEllipse(dl, ImVec2(f.min.x + width * 0.24f, f.max.y - 4), trunkLen * 0.9f, 26, mulAlpha(hex("#b25a86"), 0.2f));
 
     // Blit a layer through a shear anchored at the ground line, so the base
     // stays planted and everything above it leans by `lean` px/px.
@@ -242,7 +253,8 @@ struct Sakura {
       ctx.save();
       ctx.translate(p.x, p.y);
       ctx.rotate(p.rot);
-      ctx.globalAlpha = 0.85f;
+      // Depth from size: small petals are further away and fainter.
+      ctx.globalAlpha = 0.6f + (p.size - 4) / 4 * 0.32f;
       drawPetalShape(ctx, p.size, p.color);
       ctx.restore();
     }

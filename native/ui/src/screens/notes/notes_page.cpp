@@ -149,8 +149,15 @@ bool sidebarToggle(const char* id, ImVec2 pos, ImVec2 size, float iconSize, bool
   if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   tooltip(title);
   const ImVec2 b(pos.x + size.x, pos.y + size.y);
-  if (bordered || hov) dl->AddRectFilled(pos, b, hov ? t.surfaceHover : t.surface, 7.0f);
-  if (bordered) dl->AddRect(pos, b, t.border, 7.0f, 1.0f);
+  const float hovT = tween(ImGui::GetID((std::string(id) + "-hover").c_str()), hov ? 1.0f : 0.0f, 140, Ease::Ease);
+  if (bordered) {
+    // On the wallpaper: a small chrome-glass chip.
+    GlassStyle gs;
+    gs.level = GlassLevel::Chrome;
+    gs.rounding = t.radiusSm;
+    glassPanel(dl, pos, b, gs);
+  }
+  if (hovT > 0.01f) dl->AddRectFilled(pos, b, withAlpha(t.fillHover, hovT), t.radiusSm);
   const ImU32 c = hov ? t.textPrimary : (bordered ? t.textSecondary : t.textTertiary);
   drawIcon(dl, IconId::Sidebar, ImVec2(pos.x + (size.x - iconSize) * 0.5f, pos.y + (size.y - iconSize) * 0.5f), iconSize, c);
   return clicked;
@@ -200,7 +207,6 @@ void drawNotes(const Route& route) {
 
   if (hasContent) {
     gap(20);  // .notes-page { margin-top: 20px; display: flex; gap: 20px; align-items: flex-start }
-    const Tokens& t = tokens();
     const ImVec2 o = ImGui::GetCursorScreenPos();
     const float avail = ImGui::GetContentRegionAvail().x;
     float leftW = 0, leftH = 0;
@@ -212,9 +218,7 @@ void drawNotes(const Route& route) {
       // .notes-page__sidebar: 260px; max-height 72vh; padding 6px; border; --surface; scrolls.
       const float vh = ImGui::GetMainViewport()->Size.y;
       const float h = std::min(st.sidebarContentH + 12 + 2, std::floor(vh * 0.72f));
-      ImDrawList* pdl = ImGui::GetWindowDrawList();
-      pdl->AddRectFilled(o, ImVec2(o.x + 260, o.y + h), t.surface, t.radiusSm);
-      pdl->AddRect(o, ImVec2(o.x + 260, o.y + h), t.border, t.radiusSm, 1.0f);
+      glassPanel(ImGui::GetWindowDrawList(), o, ImVec2(o.x + 260, o.y + h));  // glass card
       ImGui::SetCursorScreenPos(o);
       ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7, 7));
       ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10.0f);

@@ -49,4 +49,11 @@ float glyphBoxHeight(float cssPx, int cssWeight = 400);
 // Width/height of text at a CSS size and weight; wrapWidth <= 0 means no wrapping.
 ImVec2 textSize(std::string_view text, float cssPx, int cssWeight = 400, float wrapWidth = 0.0f);
 
+// ImDrawList::AddText for crisp text: the same layout (ImGui size, advances,
+// '\n' line breaks), but every glyph starts on a whole device pixel and is drawn
+// at its bake's own size, so atlas texels land 1:1 on the framebuffer. AddText
+// accumulates fractional advances and stretches bakes between whole sizes, and
+// the linear filter blurs such glyphs. Returns the widest line's width.
+float addTextCrisp(ImDrawList* dl, ImFont* f, float size, ImVec2 pos, ImU32 col, std::string_view text);
+
 }  // namespace shiba::ui

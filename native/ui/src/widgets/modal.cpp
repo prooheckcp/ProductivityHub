@@ -7,6 +7,8 @@
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/fonts.hpp"
+#include "shiba/ui/glass.hpp"
+#include "shiba/ui/icons.hpp"
 #include "shiba/ui/i18n.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
@@ -17,7 +19,7 @@
 namespace shiba::ui {
 namespace {
 
-// Modal.css
+// Glass modal (DESIGN.md "Modal")
 constexpr float kRadius = 20.0f;
 constexpr float kHeaderPadX = 18.0f, kHeaderPadY = 16.0f, kClose = 26.0f;
 constexpr float kBodyPad = 18.0f;
@@ -74,7 +76,7 @@ bool beginModal(const std::string& title, bool* open, const ModalOptions& o) {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   ImGui::SetNextWindowPos(vp->Pos);
   ImGui::SetNextWindowSize(vp->Size);
-  // Entrance: overlay fades over 160ms, panel rises 6px and fades over 180ms.
+  // Entrance: scrim and panel fade in over 180ms while the panel rises 8px.
   const float p = std::clamp(static_cast<float>((ImGui::GetTime() - st.openedAt) * 1000.0 / 180.0), 0.0f, 1.0f);
   if (p < 1.0f) requestRedraw();
   const float e = ease(Ease::Spring, p);
@@ -97,20 +99,25 @@ bool beginModal(const std::string& title, bool* open, const ModalOptions& o) {
   const float maxBody = std::max(40.0f, maxH - kHeaderH - st.footerH);
   const float bodyH = std::min(st.bodyH, maxBody);
   const float height = kHeaderH + bodyH + st.footerH;
-  const float rise = (1.0f - e) * 6.0f;
+  const float rise = (1.0f - e) * 8.0f;
   const ImVec2 min(std::round(vp->Pos.x + (vp->Size.x - width) * 0.5f), std::round(vp->Pos.y + (vp->Size.y - height) * 0.5f + rise));
   const ImRect panel(min, ImVec2(min.x + width, min.y + height));
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  Shadow sh = t.shadowMd;
+  Shadow sh = t.shadowLg;
   sh.color = withAlpha(sh.color, e);
   drawShadow(dl, panel.Min, panel.Max, kRadius, sh);
-  dl->AddRectFilled(panel.Min, panel.Max, detail::styleAlpha(t.surface), kRadius);
+  GlassStyle gs;
+  gs.level = GlassLevel::Raised;
+  gs.rounding = kRadius;
+  gs.border = false;  // drawn in endModal, over the content
+  glassPanel(dl, panel.Min, panel.Max, gs);
 
   // Header: title (15px / 650) + round close button, border-bottom.
   {
-    TextStyle ts{15.0f, 650, detail::styleAlpha(t.textPrimary), 1.5f};
-    drawText(dl, ImVec2(panel.Min.x + kHeaderPadX, panel.Min.y + kHeaderPadY + (kClose - 15.0f * 1.5f) * 0.5f),
-             ellipsize(title, width - 2 * kHeaderPadX - kClose - 8, 15.0f, 650), ts);
+    TextStyle ts = t.type.heading;
+    ts.color = detail::styleAlpha(t.textPrimary);
+    drawText(dl, ImVec2(panel.Min.x + kHeaderPadX, panel.Min.y + kHeaderPadY + (kClose - lineBox(ts)) * 0.5f),
+             ellipsize(title, width - 2 * kHeaderPadX - kClose - 8, ts), ts);
     const ImRect close(ImVec2(panel.Max.x - kHeaderPadX - kClose, panel.Min.y + kHeaderPadY),
                        ImVec2(panel.Max.x - kHeaderPadX, panel.Min.y + kHeaderPadY + kClose));
     ImGui::SetCursorScreenPos(close.Min);
@@ -119,17 +126,14 @@ bool beginModal(const std::string& title, bool* open, const ModalOptions& o) {
     const ImGuiID closeId = ImGui::GetID("##close");
     ImGui::ItemAdd(close, closeId);
     const bool pressed = ImGui::ButtonBehavior(close, closeId, &hovered, &held);
-    if (hovered) {
-      dl->AddCircleFilled(close.GetCenter(), kClose * 0.5f, detail::styleAlpha(t.surfaceHover));
-      ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    }
-    const ImU32 xc = detail::styleAlpha(hovered ? t.textPrimary : t.textSecondary);
-    const ImVec2 xs = textSize("×", 18.0f, 400);
-    pushFont(18.0f);
-    dl->AddText(ImVec2(close.GetCenter().x - xs.x * 0.5f, close.GetCenter().y - xs.y * 0.5f), xc, "×");
-    popFont();
-    dl->AddLine(ImVec2(panel.Min.x, panel.Min.y + kHeaderH - 0.5f), ImVec2(panel.Max.x, panel.Min.y + kHeaderH - 0.5f),
-                detail::styleAlpha(t.border));
+    const detail::Interaction in = detail::interaction(closeId, hovered, held);
+    if (in.hover > 0) dl->AddCircleFilled(close.GetCenter(), kClose * 0.5f, detail::styleAlpha(withAlpha(t.fillHover, in.hover)), 32);
+    if (in.press > 0) dl->AddCircleFilled(close.GetCenter(), kClose * 0.5f, detail::styleAlpha(withAlpha(t.fillPressed, in.press)), 32);
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+    const ImU32 xc = detail::styleAlpha(detail::lerpColor(t.textTertiary, t.textPrimary, in.hover));
+    drawIcon(dl, IconId::Close, ImVec2(close.GetCenter().x - 8.0f, close.GetCenter().y - 8.0f), 16.0f, xc);
+    dl->AddLine(ImVec2(panel.Min.x + 1, panel.Min.y + kHeaderH - 0.5f), ImVec2(panel.Max.x - 1, panel.Min.y + kHeaderH - 0.5f),
+                detail::styleAlpha(t.hairline));
     ModalFrame f{id, open, panel};
     f.requestClose = pressed;
     g_frames.push_back(f);
@@ -153,7 +157,7 @@ bool modalFooter() {
   stored(f.id).bodyH = contentH;
   const float y = ImGui::GetItemRectMax().y;
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddLine(ImVec2(f.panel.Min.x, y + 0.5f), ImVec2(f.panel.Max.x, y + 0.5f), detail::styleAlpha(tokens().border));
+  dl->AddLine(ImVec2(f.panel.Min.x + 1, y + 0.5f), ImVec2(f.panel.Max.x - 1, y + 0.5f), detail::styleAlpha(tokens().hairline));
   const float w = stored(f.id).footerW;
   ImGui::SetCursorScreenPos(ImVec2(f.panel.Max.x - kFooterPadX - w, y + 1 + kFooterPadY));
   f.inFooter = true;
@@ -181,7 +185,7 @@ void endModal() {
     st.footerH = 0;
   }
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddRect(f.panel.Min, f.panel.Max, detail::styleAlpha(tokens().border), kRadius, 1.0f);
+  dl->AddRect(f.panel.Min, f.panel.Max, detail::styleAlpha(tokens().glassBorder), kRadius, 1.0f);
 
   // Escape (topmost modal only) and a mouse-down on the backdrop close it.
   const bool topmost = ImGui::GetTopMostPopupModal() == ImGui::GetCurrentWindow();
@@ -204,7 +208,11 @@ ConfirmResult confirmDialog(const std::string& title, const std::string& descrip
                             const std::string& confirmLabel, bool danger) {
   ConfirmResult result = ConfirmResult::None;
   if (!beginModal(title, open, ModalOptions{380.0f, nullptr})) return result;
-  text(description, TextStyle{13.5f, 400, tokens().textSecondary, 1.6f, true});
+  TextStyle desc = tokens().type.body;
+  desc.color = tokens().textSecondary;
+  desc.lineHeight = 1.55f;
+  desc.wrap = true;
+  text(description, desc);
   if (modalFooter()) {
     if (button(tr("common.cancel") + "##confirm-cancel", ButtonOptions{ButtonVariant::Ghost})) result = ConfirmResult::Cancelled;
     ImGui::SameLine(0, 8);

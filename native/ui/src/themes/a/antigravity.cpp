@@ -75,6 +75,20 @@ void drawAntigravity(const SceneFrame& f) {
   const float mx = f.mouse.x - f.min.x, my = f.mouse.y - f.min.y;
   const int steps = g.step.advance(f.dt);
   ImDrawList* dl = f.dl;
+  const ImVec2 o = f.min;
+
+  // Atmosphere (reskin): two faint nebula clouds drifting slowly on their own
+  // orbits behind the dots, a far layer that gives the field depth, plus a soft
+  // light that follows the pointer. All glow sprites: a handful of quads.
+  {
+    const float t = elapsed;
+    glowEllipse(dl, ImVec2(o.x + width * (0.30f + 0.06f * std::sin(t * 0.05f)), o.y + height * (0.36f + 0.05f * std::cos(t * 0.04f))),
+                width * 0.42f, height * 0.34f, hsl(std::fmod(250 + globalHue * 0.15f, 360.0f), 70, 55, 0.16f), 0.3f);
+    glowEllipse(dl, ImVec2(o.x + width * (0.72f + 0.05f * std::cos(t * 0.045f)), o.y + height * (0.66f + 0.06f * std::sin(t * 0.035f))),
+                width * 0.40f, height * 0.32f, hsl(std::fmod(310 + globalHue * 0.15f, 360.0f), 70, 55, 0.13f), -0.4f);
+    if (mx > -9000.0f) glow(dl, ImVec2(f.mouse.x, f.mouse.y), INFLUENCE_RADIUS * 1.1f, hsl(std::fmod(globalHue, 360.0f), 80, 70, 0.10f));
+  }
+
   for (Dot& dot : g.dots) {
     // Wind the dot around the center; inner dots turn faster than outer
     // ones, so straight rows curl into slow spiral arms over time.
@@ -87,6 +101,7 @@ void drawAntigravity(const SceneFrame& f) {
     float targetX = dot.baseX, targetY = dot.baseY, strength = 0;
     if (dist < INFLUENCE_RADIUS) {
       strength = 1 - dist / INFLUENCE_RADIUS;
+      strength = strength * strength * (3 - 2 * strength);  // smoothstep: a softer edge to the push
       const float angle = std::atan2(dy, dx);
       targetX = dot.baseX + std::cos(angle) * strength * MAX_DISPLACEMENT;
       targetY = dot.baseY + std::sin(angle) * strength * MAX_DISPLACEMENT;
@@ -96,16 +111,22 @@ void drawAntigravity(const SceneFrame& f) {
       dot.y += (targetY - dot.y) * EASE;
     }
 
+    // Depth from size: small dots read as far away (dimmer, cooler), big ones near.
+    const float depth = (dot.radius - 1.0f) / 2.2f;  // 0 far .. 1 near
     const float twinkle = 0.8f + 0.2f * std::sin(elapsed * 2.2f + dot.phase);
     // Hue = per-dot base + global rainbow drift + a strong local shove near
     // the cursor, so colors swirl around the pointer.
     const float hue = std::fmod(dot.hue + globalHue + strength * HUE_MOUSE_SHIFT + 360, 360.0f);
-    const float lightness = 60 + strength * 22;
-    const float saturation = std::fmin(100.0f, 82 + strength * 18);
-    const float alpha = std::fmin(1.0f, (0.45f + strength * 0.55f) * twinkle);
+    const float lightness = 62 + strength * 20 + depth * 6;
+    const float saturation = std::fmin(100.0f, 80 + strength * 20);
+    const float alpha = std::fmin(1.0f, (0.46f + depth * 0.26f + strength * 0.5f) * twinkle);
     const float r = dot.radius + strength * 3.5f;
-    // Few segments are plenty for 1-7 pt dots; keeps ~550 dots cheap to render.
-    dl->AddCircleFilled(ImVec2(f.min.x + dot.x, f.min.y + dot.y), r, hsl(hue, saturation, lightness, alpha), r < 3.0f ? 8 : 12);
+    const ImVec2 p(o.x + dot.x, o.y + dot.y);
+    const ImU32 col = hsl(hue, saturation, lightness, alpha);
+    // Soft halo on near dots and on the ones the cursor is pushing.
+    const float halo = depth > 0.6f ? 0.26f * twinkle : 0.0f;
+    if (halo + strength > 0.05f) glow(dl, p, r * (3.2f + strength * 2.0f), alphaMul(col, std::fmin(0.6f, halo + strength * 0.45f)));
+    scene::dot(dl, p, r, col);
   }
 }
 

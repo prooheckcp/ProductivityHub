@@ -43,8 +43,8 @@ inline std::string payloadString(const ImGuiPayload* p) {
   return std::string(static_cast<const char*>(p->Data), static_cast<size_t>(p->DataSize));
 }
 
-// The `.note-list__row-action` / small icon button: `size` box, radius 6,
-// --surface-hover on hover. `alpha` fades it (opacity 0 until the row is hovered).
+// The `.note-list__row-action` / small icon button: `size` box, radius 6 (radiusXs),
+// a neutral pressed-fill pill on hover (rows already show fillHover under it). `alpha` fades it (opacity 0 until the row is hovered).
 // Returns true when clicked. Invisible (alpha ~0) buttons still take clicks, as in CSS.
 inline bool smallIconButton(const char* id, ImVec2 pos, float size, IconId icon, float iconSize, float alpha,
                             ImU32 color = 0, ImU32 hoverColor = 0, float rounding = 6.0f, ImU32 hoverBg = 0) {
@@ -55,7 +55,7 @@ inline bool smallIconButton(const char* id, ImVec2 pos, float size, IconId icon,
   const bool hov = ImGui::IsItemHovered();
   if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   if (hov && alpha > 0.01f)
-    dl->AddRectFilled(pos, ImVec2(pos.x + size, pos.y + size), withAlpha(hoverBg ? hoverBg : t.surfaceHover, alpha),
+    dl->AddRectFilled(pos, ImVec2(pos.x + size, pos.y + size), withAlpha(hoverBg ? hoverBg : t.fillPressed, alpha),
                       rounding);
   const ImU32 c = hov ? (hoverColor ? hoverColor : t.textPrimary) : (color ? color : t.textTertiary);
   if (alpha > 0.01f)

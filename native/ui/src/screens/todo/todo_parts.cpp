@@ -68,20 +68,33 @@ const char* priorityLabel(TaskPriority p) {
 }
 
 namespace {
-const ImU32 kBlue = IM_COL32(0x3b, 0x82, 0xf6, 255);
-const ImU32 kAmber = IM_COL32(0xf5, 0x9e, 0x0b, 255);
-const ImU32 kAmberText = IM_COL32(0xb4, 0x53, 0x09, 255);
+// Priority is a scale (grey, blue, amber, red), so Medium keeps its own blue
+// rather than the theme accent (which is red or amber on some themes). Amber and
+// red are the status tokens; each tone has a text colour tuned for glass.
+ImU32 priorityBlue() { return tokens().dark ? hex("#6ea8ff") : hex("#2563eb"); }
+
+struct PriorityTone {
+  ImU32 dot;   // ring / dot / filled circle
+  ImU32 soft;  // badge and in-progress fill
+  ImU32 text;  // badge label and glyph on the soft fill
+};
+PriorityTone priorityTone(TaskPriority p) {
+  const Tokens& t = tokens();
+  switch (p) {
+    case TaskPriority::Low: return {t.textTertiary, t.fillSubtle, t.textSecondary};
+    case TaskPriority::Medium: {
+      const ImU32 b = priorityBlue();
+      return {b, setAlpha(b, t.dark ? 0.22f : 0.12f), b};
+    }
+    case TaskPriority::High:
+      return {t.warning, t.warningSoft, t.dark ? t.warning : mix(t.warning, t.textPrimary, 0.62f)};
+    case TaskPriority::Urgent: break;
+  }
+  return {t.danger, t.dangerSoft, t.danger};
+}
 }  // namespace
 
-ImU32 priorityColor(TaskPriority p) {
-  switch (p) {
-    case TaskPriority::Low: return tokens().textTertiary;
-    case TaskPriority::Medium: return kBlue;
-    case TaskPriority::High: return kAmber;
-    case TaskPriority::Urgent: return tokens().danger;
-  }
-  return kBlue;
-}
+ImU32 priorityColor(TaskPriority p) { return priorityTone(p).dot; }
 
 ImVec2 priorityBadgeSize(TaskPriority p) {
   // padding 2px 8px; 11px / 650; line-height 1.6
@@ -90,16 +103,10 @@ ImVec2 priorityBadgeSize(TaskPriority p) {
 
 void drawPriorityBadge(ImDrawList* dl, ImVec2 pos, TaskPriority p) {
   const Tokens& t = tokens();
-  ImU32 bg, fg;
-  switch (p) {
-    case TaskPriority::Low: bg = setAlpha(t.textTertiary, 0.16f); fg = t.textSecondary; break;
-    case TaskPriority::Medium: bg = setAlpha(kBlue, 0.16f); fg = kBlue; break;
-    case TaskPriority::High: bg = setAlpha(kAmber, 0.18f); fg = kAmberText; break;
-    default: bg = setAlpha(t.danger, 0.18f); fg = t.danger; break;
-  }
+  const PriorityTone tone = priorityTone(p);
   const ImVec2 sz = priorityBadgeSize(p);
-  dl->AddRectFilled(pos, ImVec2(pos.x + sz.x, pos.y + sz.y), bg, sz.y * 0.5f);
-  drawText(dl, ImVec2(pos.x + 8, pos.y + 2), priorityLabel(p), TextStyle{11.0f, 650, fg, 1.6f});
+  dl->AddRectFilled(pos, ImVec2(pos.x + sz.x, pos.y + sz.y), tone.soft, t.radiusXs);
+  drawText(dl, ImVec2(pos.x + 8, pos.y + 2), priorityLabel(p), TextStyle{11.0f, 650, tone.text, 1.6f});
 }
 
 // ---- TaskStatusControl --------------------------------------------------------------
@@ -132,22 +139,22 @@ std::optional<TaskStatus> taskStatusControl(const char* idStr, TaskPriority prio
   if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 c(pos.x + 9.5f, pos.y + 9.5f);
-  const ImU32 pc = priorityColor(priority);
-  ImU32 ring = priority == TaskPriority::Low ? setAlpha(t.textTertiary, 0.55f) : pc;
-  ImU32 fill = t.surface, glyph = IM_COL32_WHITE;
+  const PriorityTone tone = priorityTone(priority);
+  const ImU32 pc = tone.dot;
+  const bool circleHov = ImGui::IsItemHovered();
+  ImU32 ring = priority == TaskPriority::Low ? withAlpha(t.textTertiary, 0.8f) : pc;
+  ImU32 fill = t.inputBg, glyph = IM_COL32_WHITE;
   if (status == TaskStatus::InProgress || status == TaskStatus::UnderReview) {
-    switch (priority) {
-      case TaskPriority::Low: fill = setAlpha(t.textTertiary, 0.22f); glyph = t.textSecondary; break;
-      case TaskPriority::Medium: fill = setAlpha(kBlue, 0.22f); glyph = kBlue; break;
-      case TaskPriority::High: fill = setAlpha(kAmber, 0.24f); glyph = kAmberText; break;
-      case TaskPriority::Urgent: fill = setAlpha(t.danger, 0.22f); glyph = t.danger; break;
-    }
+    fill = tone.soft;
+    glyph = tone.text;
   } else if (status == TaskStatus::Finished) {
     fill = pc;
     ring = 0;
   }
+  const float hoverT = tween(ImGui::GetID("##circle-hover"), circleHov ? 1.0f : 0.0f, 120, Ease::Ease);
   dl->AddCircleFilled(c, 9.5f, fill, 24);
-  if (ring) dl->AddCircle(c, 9.5f, ring, 24, 1.5f);  // strokes sit inside the outline
+  if (status == TaskStatus::Todo && hoverT > 0.01f) dl->AddCircleFilled(c, 9.5f, withAlpha(tone.soft, hoverT), 24);
+  if (ring) dl->AddCircle(c, 9.0f, ring, 24, 1.5f);  // strokes sit inside the outline
   statusGlyph(dl, c, status, glyph);
 
   detail::PanelStyle ps;
@@ -169,14 +176,14 @@ std::optional<TaskStatus> taskStatusControl(const char* idStr, TaskPriority prio
       }
       const bool hov = ImGui::IsItemHovered();
       const bool active = opt == status;
-      if (active) pdl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), setAlpha(t.accent, 0.10f), t.radiusSm);
-      else if (hov) pdl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), t.surfaceHover, t.radiusSm);
+      if (active) pdl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), detail::styleAlpha(hov ? t.accentSoftHover : t.accentSoft), t.radiusSm);
+      else if (hov) pdl->AddRectFilled(p, ImVec2(p.x + w, p.y + h), detail::styleAlpha(withAlpha(t.fillHover, 1.4f)), t.radiusSm);
       if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       const ImVec2 dc(p.x + 8 + 8, p.y + h * 0.5f);
       pdl->AddCircleFilled(dc, 8.0f, pc, 20);
       statusGlyph(pdl, dc, opt, IM_COL32_WHITE);
       drawText(pdl, ImVec2(p.x + 8 + 16 + 8, p.y + 7), statusLabel(opt),
-               TextStyle{12.5f, 550, active ? t.accent : t.textPrimary, 1.5f});
+               TextStyle{12.5f, active ? 600 : 500, active ? t.accentText : t.textPrimary, 1.5f});
       ImGui::PopID();
     }
     detail::endPanelPopup();
@@ -203,6 +210,31 @@ namespace {
 
 std::set<std::string> g_expandedTasks;  // TaskTree `expanded` state per task
 
+// ui::tooltip() look (raised glass, 12px text) for a hand hit-tested area that is
+// not an ImGui item; shown right away like the SetTooltip it replaces.
+void glassTooltip(const char* txt) {
+  const Tokens& t = tokens();
+  ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(9, 6));
+  ImGui::PushStyleVar(ImGuiStyleVar_PopupRounding, t.radiusSm);
+  ImGui::PushStyleVar(ImGuiStyleVar_PopupBorderSize, 0.0f);
+  ImGui::PushStyleColor(ImGuiCol_PopupBg, 0);
+  if (ImGui::BeginTooltip()) {
+    const ImVec2 wp = ImGui::GetWindowPos(), ws = ImGui::GetWindowSize();
+    GlassStyle gs;
+    gs.level = GlassLevel::Raised;
+    gs.rounding = t.radiusSm;
+    if (ws.x > 1 && ws.y > 1) glassPanel(ImGui::GetWindowDrawList(), wp, ImVec2(wp.x + ws.x, wp.y + ws.y), gs);
+    TextStyle ts = t.type.caption;
+    ts.color = t.textPrimary;
+    ts.wrap = true;
+    ts.wrapWidth = 280.0f;
+    text(txt, ts);
+    ImGui::EndTooltip();
+  }
+  ImGui::PopStyleColor(1);
+  ImGui::PopStyleVar(3);
+}
+
 struct Progress {
   int completed, total;
 };
@@ -226,8 +258,8 @@ float taskRow(const Task& task, ImVec2 pos, float width, int subtaskCount, bool 
   const ImVec2 rmin(pos.x - 6, pos.y), rmax(pos.x + width + 6, pos.y + h - (border ? 1 : 0));
   const bool hovered = ImGui::IsMouseHoveringRect(rmin, rmax) && ImGui::IsWindowHovered();
   const float bgT = tween(ImGui::GetID(("##rowbg" + task.id).c_str()), hovered ? 1.0f : 0.0f, 120, Ease::Ease);
-  if (bgT > 0) dl->AddRectFilled(rmin, rmax, withAlpha(t.surfaceHover, bgT), t.radiusSm);
-  if (border) dl->AddLine(ImVec2(rmin.x, rmax.y + 0.5f), ImVec2(rmax.x, rmax.y + 0.5f), t.border);
+  if (bgT > 0) dl->AddRectFilled(rmin, rmax, withAlpha(t.fillHover, bgT), t.radiusMd);
+  if (border) dl->AddLine(ImVec2(rmin.x, rmax.y + 0.5f), ImVec2(rmax.x, rmax.y + 0.5f), t.hairline);
   const float contentH = h - 16 - (border ? 1 : 0);
   const float cy = pos.y + 8 + contentH * 0.5f;
   ImGui::PushID(task.id.c_str());
@@ -243,7 +275,7 @@ float taskRow(const Task& task, ImVec2 pos, float width, int subtaskCount, bool 
     }
     const bool hov = ImGui::IsItemHovered();
     if (hov) {
-      dl->AddCircleFilled(ImVec2(x + 10, cy), 10, t.surfaceHover, 20);
+      dl->AddCircleFilled(ImVec2(x + 10, cy), 10, t.fillPressed, 20);
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
     const float deg = tween(ImGui::GetID("##chev"), expanded ? 180.0f : 0.0f, 140, Ease::Ease);
@@ -264,7 +296,9 @@ float taskRow(const Task& task, ImVec2 pos, float width, int subtaskCount, bool 
   if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   const bool done = task.status == TaskStatus::Finished;
   const std::string name = ellipsize(task.name, bodyW, 13.5f, 400);
-  const float nw = drawText(dl, ImVec2(x, bodyTop), name, TextStyle{13.5f, 400, done ? t.textTertiary : t.textPrimary, 1.5f});
+  TextStyle nameStyle = t.type.body;
+  nameStyle.color = done ? t.textTertiary : t.textPrimary;
+  const float nw = drawText(dl, ImVec2(x, bodyTop), name, nameStyle);
   if (done) rich::drawStrike(dl, ImVec2(x, bodyTop), nw, 13.5f, 1.5f, t.textTertiary);
 
   const float metaY = bodyTop + kNameH + 3;
@@ -277,20 +311,21 @@ float taskRow(const Task& task, ImVec2 pos, float width, int subtaskCount, bool 
     const float tw = textSize(desc, 10.5f, 600).x;
     const float ph = 10.5f * 1.5f + 2;
     const ImVec2 a(mx, metaY + (metaH - ph) * 0.5f), b(mx + 6 + 11 + 4 + tw + 8, a.y + ph);
-    dl->AddRectFilled(a, b, setAlpha(t.accent, 0.14f), ph * 0.5f);
-    drawIcon(dl, IconId::Repeat, ImVec2(a.x + 6, a.y + (ph - 11) * 0.5f), 11.0f, t.accent);
-    drawText(dl, ImVec2(a.x + 6 + 11 + 4, a.y + 1), desc, TextStyle{10.5f, 600, t.accent, 1.5f});
+    dl->AddRectFilled(a, b, t.accentSoft, ph * 0.5f);
+    drawIcon(dl, IconId::Repeat, ImVec2(a.x + 6, a.y + (ph - 11) * 0.5f), 11.0f, t.accentText);
+    drawText(dl, ImVec2(a.x + 6 + 11 + 4, a.y + 1), desc, TextStyle{10.5f, 600, t.accentText, 1.5f});
     if (ImGui::IsMouseHoveringRect(a, b) && ImGui::IsWindowHovered()) {
       std::string tip = "Repeats: " + desc;
       if (task.completionCount > 0) tip += " \xC2\xB7 completed " + std::to_string(task.completionCount) + "\xC3\x97";
-      ImGui::SetTooltip("%s", tip.c_str());
+      glassTooltip(tip.c_str());
     }
     mx = b.x + 8;
   }
   if (task.deadline) {
     const bool overdue = *task.deadline < core::nowMs() && !done;
     const std::string s = rich::formatShortDateTime(*task.deadline);
-    const TextStyle ds{11.0f, overdue ? 600 : 400, overdue ? t.danger : t.textTertiary, 1.5f};
+    TextStyle ds{11.0f, overdue ? 600 : 400, overdue ? t.danger : t.textTertiary, 1.5f};
+    ds.tabular = true;
     mx += drawText(dl, ImVec2(mx, metaY + (metaH - 16.5f) * 0.5f), s, ds) + 8;
   }
   if (subtaskCount > 0)
@@ -340,7 +375,7 @@ float taskTree(const Task& task, const std::vector<const Task*>& all, int depth,
     // .task-tree__children: border-left 1px; margin-left 10px.
     const float top = y;
     for (const Task* c : children) y += taskTree(*c, all, depth + 1, ImVec2(pos.x + 11, y), width - 11, cb);
-    ImGui::GetWindowDrawList()->AddLine(ImVec2(pos.x + 10.5f, top), ImVec2(pos.x + 10.5f, y), tokens().border);
+    ImGui::GetWindowDrawList()->AddLine(ImVec2(pos.x + 10.5f, top), ImVec2(pos.x + 10.5f, y), tokens().hairline);
   }
   return y - pos.y;
 }
@@ -399,16 +434,20 @@ void categorySection(const Category& category, const std::vector<const Task*>& t
     rich::drawChevron(dl, ImVec2(x0, hy + 4), 14.0f, t.textTertiary, deg);
     const float nx = x0 + 14 + 8;
     const std::string shown = ellipsize(name, btnW - 22 - 8 - countW, 13.0f, 650);
-    const float sw = drawText(dl, ImVec2(nx, hy + (headerH - 19.5f) * 0.5f), shown, TextStyle{13.0f, 650, t.textPrimary, 1.5f});
-    drawText(dl, ImVec2(nx + sw + 8, hy + (headerH - 17.25f) * 0.5f), count, TextStyle{11.5f, 400, t.textTertiary, 1.5f});
+    TextStyle hs{13.0f, 650, t.textPrimary, 1.5f};
+    hs.letterSpacing = 0.4f;
+    const float sw = drawText(dl, ImVec2(nx, std::round(hy + (headerH - 19.5f) * 0.5f)), shown, hs);
+    TextStyle cs{11.5f, 500, t.textTertiary, 1.5f};
+    cs.tabular = true;
+    drawText(dl, ImVec2(nx + sw + 8, std::round(hy + (headerH - 17.25f) * 0.5f)), count, cs);
     // progress track
     const float tx0 = x0 + btnW + 12, tx1 = start.x + width - 2 - 22 - 12;
     if (tx1 > tx0) {
       const float ty = hy + headerH * 0.5f - 2;
-      dl->AddRectFilled(ImVec2(tx0, ty), ImVec2(tx1, ty + 4), t.surfaceSunken, 2.0f);
+      dl->AddRectFilled(ImVec2(tx0, ty), ImVec2(tx1, ty + 4), t.fillSubtle, 2.0f);
       const float shownPct = tween(ImGui::GetID("##pct"), percent, 200, Ease::Ease);
       const float fw = (tx1 - tx0) * shownPct / 100.0f;
-      if (fw > 0.5f) fillAccentGradient(dl, ImVec2(tx0, ty), ImVec2(tx0 + fw, ty + 4), 2.0f);
+      if (fw > 0.5f) fillAccentSheen(dl, ImVec2(tx0, ty), ImVec2(tx0 + std::max(fw, 4.0f), ty + 4), 2.0f);
     }
     // delete
     const ImVec2 dp(start.x + width - 2 - 22, hy);
@@ -416,7 +455,7 @@ void categorySection(const Category& category, const std::vector<const Task*>& t
     if (ImGui::InvisibleButton("##delete", ImVec2(22, 22))) cb.onDeleteCategory();
     const bool hov = ImGui::IsItemHovered();
     if (hov) {
-      dl->AddCircleFilled(ImVec2(dp.x + 11, dp.y + 11), 11, t.surfaceHover, 20);
+      dl->AddCircleFilled(ImVec2(dp.x + 11, dp.y + 11), 11, t.dangerSoft, 20);
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
     drawIcon(dl, IconId::Close, ImVec2(dp.x + 4.5f, dp.y + 4.5f), 13.0f, hov ? t.danger : t.textTertiary);
@@ -434,8 +473,6 @@ void categorySection(const Category& category, const std::vector<const Task*>& t
       rich::InputStyle is;
       is.fontSize = 13.0f;
       is.padding = ImVec2(8, 6);
-      is.borderColor = t.accent;
-      is.focusOutline = false;
       is.placeholder = "Task name\xE2\x80\xA6";
       const float addW = textSize("Add", 12.5f, 600).x + 20;
       is.width = width - 4 - 6 - addW;
@@ -452,8 +489,12 @@ void categorySection(const Category& category, const std::vector<const Task*>& t
       const ImVec2 bp = ImGui::GetCursorScreenPos();
       const ImVec2 bs(addW, 12.5f * 1.5f + 12);
       if (ImGui::InvisibleButton("##add-confirm", bs)) add = true;
+      const detail::Interaction ia = detail::interaction(ImGui::GetItemID(), ImGui::IsItemHovered(), ImGui::IsItemActive());
       if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-      fillAccentGradient(dl, bp, ImVec2(bp.x + bs.x, bp.y + bs.y), t.radiusSm);
+      const ImVec2 bq(bp.x + bs.x, bp.y + bs.y);
+      fillAccentSheen(dl, bp, bq, t.radiusSm);
+      if (ia.hover > 0.01f) dl->AddRectFilled(bp, bq, withAlpha(IM_COL32(255, 255, 255, 26), ia.hover), t.radiusSm);
+      if (ia.press > 0.01f) dl->AddRectFilled(bp, bq, withAlpha(IM_COL32(0, 0, 0, 31), ia.press), t.radiusSm);
       drawText(dl, ImVec2(bp.x + 10, bp.y + 6), "Add", TextStyle{12.5f, 600, t.accentContrast, 1.5f});
       if (add) {
         std::string name = st.newTaskName;
@@ -480,7 +521,7 @@ void categorySection(const Category& category, const std::vector<const Task*>& t
       }
       const bool hov = ImGui::IsItemHovered();
       if (hov) {
-        dl->AddRectFilled(ImVec2(start.x, y), ImVec2(start.x + width, y + rowH), t.surfaceHover, t.radiusSm);
+        dl->AddRectFilled(ImVec2(start.x, y), ImVec2(start.x + width, y + rowH), t.fillHover, t.radiusMd);
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       }
       const ImU32 c = hov ? t.textSecondary : t.textTertiary;
@@ -492,7 +533,7 @@ void categorySection(const Category& category, const std::vector<const Task*>& t
     // Completed
     if (!completedTop.empty()) {
       y += 6;
-      detail::drawDashedRoundedRect(dl, ImVec2(start.x, y), ImVec2(start.x + width, y + 0.01f), 0.0f, t.border, 1.0f, 3.0f, 3.0f);
+      detail::drawDashedRoundedRect(dl, ImVec2(start.x, y), ImVec2(start.x + width, y + 0.01f), 0.0f, t.hairline, 1.0f, 3.0f, 3.0f);
       y += 1 + 6;
       const float th = 20.5f + 10;
       ImGui::SetCursorScreenPos(ImVec2(start.x, y));
@@ -502,7 +543,7 @@ void categorySection(const Category& category, const std::vector<const Task*>& t
       }
       const bool hov = ImGui::IsItemHovered();
       if (hov) {
-        dl->AddRectFilled(ImVec2(start.x, y), ImVec2(start.x + width, y + th), t.surfaceHover, t.radiusSm);
+        dl->AddRectFilled(ImVec2(start.x, y), ImVec2(start.x + width, y + th), t.fillHover, t.radiusMd);
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       }
       const ImU32 c = hov ? t.textSecondary : t.textTertiary;
@@ -513,9 +554,10 @@ void categorySection(const Category& category, const std::vector<const Task*>& t
       const std::string n = std::to_string(completedTop.size());
       const float pw = textSize(n, 11.0f, 650).x + 14 + 2;
       const ImVec2 pa(lx + lw + 6, y + 5), pb(pa.x + pw, pa.y + 20.5f);
-      dl->AddRectFilled(pa, pb, t.surfaceSunken, 10.25f);
-      dl->AddRect(pa, pb, t.border, 10.25f, 1.0f);
-      drawText(dl, ImVec2(pa.x + 8, pa.y + 2), n, TextStyle{11.0f, 650, t.textTertiary, 1.5f});
+      dl->AddRectFilled(pa, pb, t.fillSubtle, t.radiusXs);
+      TextStyle ns{11.0f, 650, t.textSecondary, 1.5f};
+      ns.tabular = true;
+      drawText(dl, ImVec2(pa.x + 8, pa.y + 2), n, ns);
       y += th;
       if (st.showCompleted) {
         // Dimmed as a block: everything inside is done.
@@ -526,7 +568,7 @@ void categorySection(const Category& category, const std::vector<const Task*>& t
     }
   }
   y += 14;  // padding-bottom
-  if (!isLast) dl->AddLine(ImVec2(start.x, y - 0.5f), ImVec2(start.x + width, y - 0.5f), t.border);
+  if (!isLast) dl->AddLine(ImVec2(start.x, y - 0.5f), ImVec2(start.x + width, y - 0.5f), t.hairline);
   ImGui::PopID();
   ImGui::SetCursorScreenPos(start);
   ImGui::Dummy(ImVec2(width, y - start.y));
@@ -568,10 +610,11 @@ int projectCard(const Project& p, const std::vector<const Task*>& tasks, float w
     gap(10);
   }
   TextStyle ns{14.5f, 650, t.textPrimary, 1.5f, true, inner - 22};
+  ns.letterSpacing = -0.15f;
   text(p.name, ns);
   gap(10);
   text(p.description.empty() ? "No description yet." : p.description,
-       TextStyle{12.5f, 400, t.textTertiary, 1.5f, false, 0, true});
+       TextStyle{12.5f, 400, t.textSecondary, 1.5f, false, 0, true});
   gap(10);
   const std::string label = std::to_string(completed) + "/" + std::to_string(tasks.size());
   progressBar(percent, &label, "##p");
@@ -582,7 +625,7 @@ int projectCard(const Project& p, const std::vector<const Task*>& tasks, float w
   const bool ehov = ImGui::IsItemHovered();
   const float op = tween(ImGui::GetID("##editop"), hovered || ehov ? 1.0f : 0.0f, 120, Ease::Ease);
   if (op > 0) {
-    if (ehov) dl->AddCircleFilled(ImVec2(eb.x + 13, eb.y + 13), 13, t.surfaceHover, 24);
+    if (ehov) dl->AddRectFilled(eb, ImVec2(eb.x + 26, eb.y + 26), t.fillHover, t.radiusSm);
     drawIcon(dl, IconId::Settings, ImVec2(eb.x + 6, eb.y + 6), 14.0f, withAlpha(ehov ? t.textPrimary : t.textTertiary, op));
   }
   if (ehov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);

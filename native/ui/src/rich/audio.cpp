@@ -38,6 +38,7 @@
 #include "shiba/ui/icons.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
+#include "shiba/ui/theme.hpp"
 #include "worker.hpp"
 
 namespace shiba::ui::rich {
@@ -134,9 +135,11 @@ void AudioPlayer::draw(const char* idStr) {
   const float h = 54.0f;
   const ImVec2 o = window->DC.CursorPos;
   ImDrawList* dl = window->DrawList;
-  // Chromium media controls: #f1f3f4 pill, dark glyphs.
-  const ImU32 bg = hex("#f1f3f4"), fg = hex("#202124"), track = hex("#c4c7c9");
+  // Media controls: a sunken pill on the block's glass, accent progress.
+  const Tokens& t = tokens();
+  const ImU32 bg = t.inputBg, fg = t.textPrimary, track = t.fillPressed;
   dl->AddRectFilled(o, ImVec2(o.x + width, o.y + h), bg, h * 0.5f);
+  dl->AddRect(o, ImVec2(o.x + width, o.y + h), t.inputBorder, h * 0.5f, 1.0f);
 
   const bool playing = m.soundReady && ma_sound_is_playing(&m.sound);
   double pos = 0;
@@ -160,14 +163,16 @@ void AudioPlayer::draw(const char* idStr) {
   }
   const bool hov = ImGui::IsItemHovered();
   if (hov && !disabled) {
-    dl->AddCircleFilled(ImVec2(o.x + 26, o.y + 27), 16, IM_COL32(0, 0, 0, 20));
+    dl->AddCircleFilled(ImVec2(o.x + 26, o.y + 27), 16, t.fillHover);
     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   }
-  drawIcon(dl, playing ? IconId::Pause : IconId::Play, ImVec2(o.x + 18, o.y + 19), 16.0f, disabled ? track : fg);
+  drawIcon(dl, playing ? IconId::Pause : IconId::Play, ImVec2(o.x + 18, o.y + 19), 16.0f, disabled ? t.textTertiary : fg);
 
   // Time
   const std::string time = clock(pos) + " / " + clock(dur);
-  const float tw = drawText(dl, ImVec2(o.x + 50, o.y + (h - 19.5f) * 0.5f), time, TextStyle{13.0f, 400, fg, 1.5f});
+  TextStyle timeStyle = t.type.secondary;
+  timeStyle.tabular = true;
+  const float tw = drawText(dl, ImVec2(o.x + 50, std::round(o.y + (h - lineBox(timeStyle)) * 0.5f)), time, timeStyle);
 
   // Seek bar
   const float x0 = o.x + 50 + tw + 16, x1 = o.x + width - 22;
@@ -185,8 +190,11 @@ void AudioPlayer::draw(const char* idStr) {
     }
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     dl->AddRectFilled(ImVec2(x0, cy - 2), ImVec2(x1, cy + 2), track, 2.0f);
-    dl->AddRectFilled(ImVec2(x0, cy - 2), ImVec2(x0 + (x1 - x0) * frac, cy + 2), fg, 2.0f);
-    dl->AddCircleFilled(ImVec2(x0 + (x1 - x0) * frac, cy), 6.0f, fg);
+    if (frac > 0) fillAccentSheen(dl, ImVec2(x0, cy - 2), ImVec2(x0 + (x1 - x0) * frac, cy + 2), 2.0f);
+    const ImVec2 knob(x0 + (x1 - x0) * frac, cy);
+    dl->AddCircleFilled(ImVec2(knob.x, knob.y + 1), 7.0f, t.glassShadowNear.color);
+    dl->AddCircleFilled(knob, 6.0f, IM_COL32_WHITE);
+    dl->AddCircle(knob, 6.0f, t.inputBorder, 0, 1.0f);
   }
   if (playing) requestRedrawIn(250);
 

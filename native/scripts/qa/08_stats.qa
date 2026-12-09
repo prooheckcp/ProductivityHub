@@ -1,0 +1,179 @@
+# Stats: range pills, custom-range popover, Bar/Pie, category filters, chart and
+# leaderboard drill-downs (detail modals + their range tabs), code tab links.
+route /stats/apps
+wait 4
+
+test "range pills: 24h / 30d / All time / 7d each change the apps panels"
+moveto 1190 790
+let r7 pixhash 260 200 860 420
+click "##ranges>>int:0" in ##content
+moveto 1190 790
+wait 4
+let r1 pixhash 260 200 860 420
+assert sql "SELECT '${r1}'" != ${r7}
+click "##ranges>>int:2" in ##content
+moveto 1190 790
+wait 4
+let r30 pixhash 260 200 860 420
+assert sql "SELECT '${r30}'" != ${r1}
+click "##ranges>>int:3" in ##content
+moveto 1190 790
+wait 4
+let ra pixhash 260 200 860 420
+assert sql "SELECT '${ra}'" != ${r30}
+screenshot range-all.png
+click "##ranges>>int:1" in ##content
+moveto 1190 790
+wait 6
+let r7b pixhash 260 200 860 420
+assert sql "SELECT '${r7b}'" == ${r7}
+
+test "range pills: calendar opens the custom-range popover; second click closes it"
+click "##ranges>>int:4" in ##content
+assert window ##stats-popover
+screenshot custom-popover.png
+click "##ranges>>int:4" in ##content
+assert nowindow ##stats-popover
+
+test "custom range: typing dates and Apply closes the popover and applies"
+moveto 1190 790
+let c0 pixhash 260 200 860 420
+click "##ranges>>int:4" in ##content
+click "##start" in ##stats-popover
+selectall
+type "2026-12-08"
+click "##end" in ##stats-popover
+selectall
+type "2026-12-08"
+click "Apply##apply" in ##stats-popover
+assert nowindow ##stats-popover
+moveto 1190 790
+wait 4
+let c1 pixhash 260 200 860 420
+assert sql "SELECT '${c1}'" != ${c0}
+screenshot custom-applied.png
+click "##ranges>>int:1" in ##content
+wait 4
+
+test "custom range: Apply with invalid dates just closes the popover"
+click "##ranges>>int:4" in ##content
+click "##start" in ##stats-popover
+selectall
+type "nope"
+click "Apply##apply" in ##stats-popover
+assert nowindow ##stats-popover
+click "##ranges>>int:1" in ##content
+
+test "view pills: Pie then Bar redraw the chart"
+moveto 1190 790
+let b0 pixhash 260 220 420 300
+click "##views>>int:1" in ##content
+moveto 1190 790
+wait 6
+let p0 pixhash 260 220 420 300
+assert sql "SELECT '${p0}'" != ${b0}
+screenshot pie.png
+click "##views>>int:0" in ##content
+moveto 1190 790
+wait 6
+let b1 pixhash 260 220 420 300
+assert sql "SELECT '${b1}'" == ${b0}
+
+test "category chips: Communication filters, second click clears, All apps resets"
+moveto 1190 790
+let k0 pixhash 700 220 420 400
+click "##cat" index 1 in ##content
+moveto 1190 790
+wait 4
+let k1 pixhash 700 220 420 400
+assert sql "SELECT '${k1}'" != ${k0}
+screenshot cat-communication.png
+click "##cat" index 1 in ##content
+moveto 1190 790
+wait 4
+let k2 pixhash 700 220 420 400
+assert sql "SELECT '${k2}'" == ${k0}
+click "##cat" index 2 in ##content
+click "##cat" index 0 in ##content
+moveto 1190 790
+wait 4
+let k3 pixhash 700 220 420 400
+assert sql "SELECT '${k3}'" == ${k0}
+
+test "app leaderboard: row opens the app detail modal; detail range tabs; Escape closes"
+click "##row" index 0 in ##app-leaderboard
+assert modal stats-app-detail
+screenshot app-detail.png
+dump ##modal_stats-app-detail
+moveto 1190 790
+let a0 pixhash 300 150 600 500
+click "##seg" index 0 in ##modal_stats-app-detail
+moveto 1190 790
+wait 4
+let a1 pixhash 300 150 600 500
+assert sql "SELECT '${a1}'" != ${a0}
+key Escape
+assert nomodal
+
+test "app leaderboard: second row opens its own detail; close button"
+click "##row" index 1 in ##app-leaderboard
+assert modal stats-app-detail
+click "##close" in ##modal_stats-app-detail
+assert nomodal
+
+test "apps chart: clicking the first bar opens the app detail"
+clickat 345 360
+assert modal stats-app-detail
+key Escape
+assert nomodal
+
+test "by category: a category row toggles the category filter (chips reflect it)"
+# 11 filter chips (All apps + 10 categories) come first, then the by-category rows.
+click "##cat" index 11 in ##content
+wheel 50 at 700 400
+moveto 1190 790
+wait 4
+let y1 pixhash 260 120 860 80
+click "##cat" index 0 in ##content
+moveto 1190 790
+wait 4
+let y0 pixhash 260 120 860 80
+assert sql "SELECT '${y1}'" != ${y0}
+
+test "timers tab: chart bar opens the timer detail"
+route /stats/timers
+wait 4
+clickat 500 260
+assert modal stats-timer-detail
+screenshot timer-detail.png
+key Escape
+assert nomodal
+
+test "todo tab: renders with no view pills"
+route /stats/todo
+wait 4
+assert noitem "##views>>int:0" in ##content
+assert item "##ranges>>int:0" in ##content
+screenshot todo.png
+
+test "code tab: Get the extension opens the marketplace link"
+route /stats/code
+wait 4
+let u0 urls
+click "Get the extension##get-extension"
+assert urls == $u0+1
+assert url marketplace
+
+test "code tab: language row opens the language detail"
+click "##row" index 0 in ##language-leaderboard
+assert modal stats-language-detail
+screenshot language-detail.png
+key Escape
+assert nomodal
+
+test "code tab: project row opens the project files modal"
+click "##proj" index 0 in ##content
+assert modal stats-project-files
+screenshot project-files.png
+key Escape
+assert nomodal

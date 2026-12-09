@@ -337,3 +337,41 @@ TEST_CASE("login reconcile: local-first, restore on a fresh machine, guest adopt
     CHECK(restored.is_null());
   }
 }
+
+TEST_CASE("sync: a failed snapshot upload backs off instead of re-sending every tick") {
+  SyncFixture f;
+  f.server.reply("POST", "/rest/v1/user_data", 500, R"({"message":"boom"})");
+  PushEngine engine(f.client, "user-1", f.source(), f.kv, f.options());
+  FlushReport r = engine.flush(true);
+  CHECK(r.backupDue);
+  CHECK(r.error.has_value());
+  CHECK(f.backups() == 1);
+  // Every tick of the next 14 minutes: no new snapshot attempt.
+  for (int i = 0; i < 14; ++i) {
+    f.clock.advance(kMin);
+    CHECK_FALSE(engine.flush(false).backupDue);
+  }
+  CHECK(f.backups() == 1);
+  // 15 minutes after the failure it retries; a second failure waits 30 minutes.
+  f.clock.advance(kMin);
+  CHECK(engine.flush(false).backupDue);
+  CHECK(f.backups() == 2);
+  f.clock.advance(29 * kMin);
+  CHECK_FALSE(engine.flush(false).backupDue);
+  f.server.reply("POST", "/rest/v1/user_data", 201, "");
+  f.clock.advance(kMin);
+  r = engine.flush(false);
+  CHECK(r.backupUploaded);
+  CHECK(f.backups() == 3);
+  // Then the normal 6-hour pacing.
+  f.clock.advance(kMin);
+  CHECK_FALSE(engine.flush(false).backupDue);
+}
+
+TEST_CASE("sync: quitting sends leaderboards only, never the snapshot") {
+  SyncFixture f;
+  PushEngine engine(f.client, "user-1", f.source(), f.kv, f.options());
+  engine.onQuit();
+  CHECK(f.backups() == 0);
+  CHECK(f.leaderboardRequests() == 2);
+}

@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "shiba/ui/fonts.hpp"
+#include "themes/common/scene_kit.hpp"
 
 namespace shiba::ui::themes_b {
 
@@ -483,8 +484,8 @@ void Canvas::fillRadial(float x0, float y0, float r0, float x1, float y1, float 
 }
 
 void Canvas::glow(float x, float y, float r, ImU32 col) {
-  const ImU32 clear = col & ~IM_COL32_A_MASK;
-  fillRadial(x, y, 0, x, y, r, {{0.0f, col}, {0.35f, mulAlpha(col, 0.45f)}, {1.0f, clear}});
+  // One quad from the shared Gaussian sprite (scene_kit) instead of a ring mesh.
+  scene::glow(dl_, m_.apply(x, y), r * m_.scale(), mulAlpha(col, globalAlpha));
 }
 
 void Canvas::text(std::string_view s, float x, float y, float cssPx, int weight, ImU32 col, float alignX, Baseline bl) {
@@ -510,39 +511,7 @@ void Canvas::text(std::string_view s, float x, float y, float cssPx, int weight,
 
 namespace {
 
-// Textures queued for destruction: ImGui hands them to the backend, which
-// marks them Destroyed a frame later; only then can they be freed.
-std::vector<ImTextureData*>& dyingTextures() {
-  static std::vector<ImTextureData*> v;
-  return v;
-}
-// Freshly created textures whose CPU pixels can go once they are uploaded.
-std::vector<ImTextureData*>& uploadingTextures() {
-  static std::vector<ImTextureData*> v;
-  return v;
-}
-
-void pumpTextures() {
-  auto& up = uploadingTextures();
-  for (size_t i = 0; i < up.size();) {
-    if (up[i]->Status == ImTextureStatus_OK) {
-      up[i]->DestroyPixels();
-      up.erase(up.begin() + static_cast<long>(i));
-    } else {
-      ++i;
-    }
-  }
-  auto& dying = dyingTextures();
-  for (size_t i = 0; i < dying.size();) {
-    if (dying[i]->Status == ImTextureStatus_Destroyed) {
-      ImGui::UnregisterUserTexture(dying[i]);
-      delete dying[i];
-      dying.erase(dying.begin() + static_cast<long>(i));
-    } else {
-      ++i;
-    }
-  }
-}
+using scene::pumpTextures;
 
 // Bilinear sample of the font atlas (white pixel, baked AA line ramps).
 struct AtlasSampler {
@@ -679,18 +648,7 @@ Layer::~Layer() {
   releaseTexture();
 }
 
-void Layer::releaseTexture() {
-  if (tex_ == nullptr) return;
-  std::erase(uploadingTextures(), tex_);
-  if (ImGui::GetCurrentContext() == nullptr) {
-    // Exit: the backend already released every texture with the context.
-    delete tex_;
-  } else {
-    tex_->WantDestroyNextFrame = true;
-    dyingTextures().push_back(tex_);
-  }
-  tex_ = nullptr;
-}
+void Layer::releaseTexture() { tex_.release(); }
 
 Canvas& Layer::beginRecord() {
   if (list_ == nullptr) list_ = IM_NEW(ImDrawList)(ImGui::GetDrawListSharedData());
@@ -782,9 +740,7 @@ void Layer::endRecordBaked(ImVec4 clip) {
 
   // Straight alpha for ImGui's blending; fully transparent texels borrow a
   // neighbour's colour so linear filtering does not pull dark fringes in.
-  auto* tex = new ImTextureData();
-  tex->Create(ImTextureFormat_RGBA32, rt.w, rt.h);
-  unsigned char* out = tex->Pixels;
+  unsigned char* out = tex_.begin(rt.w, rt.h);
   const size_t n = static_cast<size_t>(rt.w) * rt.h;
   for (size_t i = 0; i < n; ++i) {
     const unsigned char* s = &rt.px[i * 4];
@@ -813,11 +769,7 @@ void Layer::endRecordBaked(ImVec4 clip) {
       if (cnt > 0)
         for (int c = 0; c < 3; ++c) d[c] = static_cast<unsigned char>(std::min(255, sum[c] / cnt));
     }
-  tex->UseColors = true;
-  tex->UsedRect = ImTextureRect{0, 0, static_cast<unsigned short>(rt.w), static_cast<unsigned short>(rt.h)};
-  ImGui::RegisterUserTexture(tex);
-  uploadingTextures().push_back(tex);
-  tex_ = tex;
+  tex_.commit();
   texRect_ = ImVec4(x0, y0, x1, y1);
 }
 
@@ -838,8 +790,8 @@ void Layer::finish() {
 bool Layer::valid() const {
   pumpTextures();
   if (!recorded_) return false;
-  if (tex_ != nullptr)  // baked: independent of the atlas, not of the pixel density
-    return ImGui::GetBackgroundDrawList()->_InvFringeScale == density_ && tex_->Status != ImTextureStatus_Destroyed;
+  if (tex_.width() > 0)  // baked: independent of the atlas, not of the pixel density
+    return ImGui::GetBackgroundDrawList()->_InvFringeScale == density_ && tex_.valid();
   // Atlas growth moves the white pixel and the line textures: re-record then.
   const ImDrawListSharedData* sd = ImGui::GetDrawListSharedData();
   const ImVec4 l = sd->TexUvLines[1];
@@ -848,11 +800,11 @@ bool Layer::valid() const {
 }
 
 void Layer::blit(ImDrawList* dl, const Mat2D& m, float alpha, BgFn flatten, const void* user) const {
-  if (tex_ != nullptr) {
+  if (tex_.width() > 0) {
     const int a = std::clamp(static_cast<int>(alpha * 255.0f + 0.5f), 0, 255);
     if (a == 0) return;
     const ImVec4 r = texRect_;
-    dl->AddImageQuad(tex_->GetTexRef(), m.apply(r.x, r.y), m.apply(r.z, r.y), m.apply(r.z, r.w), m.apply(r.x, r.w),
+    dl->AddImageQuad(tex_.ref(), m.apply(r.x, r.y), m.apply(r.z, r.y), m.apply(r.z, r.w), m.apply(r.x, r.w),
                      ImVec2(0, 0), ImVec2(1, 0), ImVec2(1, 1), ImVec2(0, 1), IM_COL32(255, 255, 255, a));
     return;
   }

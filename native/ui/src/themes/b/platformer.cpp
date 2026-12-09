@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "canvas.hpp"
+#include "themes/common/scene_kit.hpp"
 #include "scene_util.hpp"
 #include "shiba/ui/draw.hpp"
 
@@ -315,9 +316,12 @@ struct Platformer {
   void drawSun(float tm) {
     const float sx = width - 110, sy = 96;
     const float pulse = 1 + std::sin(tm / 1400) * 0.03f;
-    ctx.fillRadial(sx, sy, 0, sx, sy, 130 * pulse,
-                   {{0, rgbaf(255, 246, 200, 0.85f)}, {0.35f, rgbaf(255, 232, 150, 0.35f)}, {1, rgbaf(255, 232, 150, 0)}});
-    ctx.fillCircle(sx, sy, 32, rgbaf(255, 250, 224, 0.95f));
+    // Reskin: soft light from glow sprites (a wide halo and a tighter corona).
+    ImDrawList* dl = ctx.drawList();
+    const ImVec2 c = ctx.matrix().apply(sx, sy);
+    scene::glow(dl, c, 260 * pulse, rgbaf(255, 238, 170, 0.30f));
+    scene::glow(dl, c, 110 * pulse, rgbaf(255, 246, 200, 0.75f));
+    scene::dot(dl, c, 32, rgbaf(255, 250, 228, 0.97f));
   }
 
   // Clouds on two parallax speeds so the sky has depth.
@@ -332,13 +336,18 @@ struct Platformer {
         const float cx = k * spacing - shift + hrand(k, 41) * spacing * 0.5f;
         const float cy = height * yFrac + hrand(k, 42) * 60;
         const float s = 14 + hrand(k, 43) * 18;
-        ctx.globalAlpha = alpha;
+        // Reskin: soft-edged puffs (sprite quads), flat-bottomed by a second,
+        // wider row so the cloud reads as one fluffy mass.
         const int puffs = 3 + static_cast<int>(hrand(k, 44) * 3);
+        ImDrawList* dl = ctx.drawList();
         for (int p = 0; p < puffs; ++p) {
           const float px = cx + (p - (puffs - 1) / 2.0f) * s * 1.15f;
           const float py = cy + (p % 2 == 0 ? 0 : s * 0.3f);
-          ctx.fillCircle(px, py, s * (0.66f + hrand(k * 7 + p, 45) * 0.5f), IM_COL32_WHITE);
+          const float r = s * (0.66f + hrand(k * 7 + p, 45) * 0.5f);
+          scene::dot(dl, ctx.matrix().apply(px, py - r * 0.15f), r, rgbaf(255, 255, 255, alpha * 0.9f), 0.7f);
         }
+        scene::glowEllipse(dl, ctx.matrix().apply(cx, cy + s * 0.35f), s * puffs * 0.75f, s * 0.7f,
+                           rgbaf(255, 255, 255, alpha * 0.55f));
       }
     }
     ctx.globalAlpha = 1;
@@ -518,7 +527,9 @@ struct Platformer {
   }
 
   void drawCoin(float cx, float cy) {
+    scene::glow(ctx.drawList(), ctx.matrix().apply(cx, cy), 26, rgbaf(255, 214, 90, 0.32f));
     ctx.fillCircle(cx, cy, 9, hex("#ffd54a"));
+    ctx.fillCircle(cx - 2.5f, cy - 3, 3, rgbaf(255, 248, 210, 0.7f));  // glint
     ctx.fillRect(cx - 2, cy - 5, 4, 10, hex("#e0a92e"));
   }
 
@@ -555,7 +566,14 @@ struct Platformer {
     drawSun(tm);
     drawClouds();
     drawMountains();
-    drawHills();
+    // Reskin: aerial perspective, haze pooling at the foot of each far layer.
+    {
+      ImDrawList* dl = ctx.drawList();
+      const ImVec2 o = ctx.matrix().apply(0, 0);
+      scene::vband(dl, o.x, o.y + baseY - 150, o.x + width, o.y + baseY - 10, rgbaf(226, 240, 255, 0), rgbaf(226, 240, 255, 0.5f));
+      drawHills();
+      scene::vband(dl, o.x, o.y + baseY - 70, o.x + width, o.y + baseY + 18, rgbaf(236, 248, 236, 0), rgbaf(236, 248, 236, 0.28f));
+    }
     for (const Bird& b : birds) drawBird(b);
 
     // --- terrain ---

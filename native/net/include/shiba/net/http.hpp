@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <atomic>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -32,6 +33,9 @@ struct HttpRequest {
   std::string body;  // raw bytes: JSON text, a form, or a binary upload
   long timeoutMs = 30000;
   long connectTimeoutMs = 10000;
+  // When set and it becomes true, the transfer is aborted (used to stop a long
+  // upload when the app quits).
+  const std::atomic<bool>* cancel = nullptr;
 
   HttpRequest() = default;
   HttpRequest(HttpMethod m, std::string u) : method(m), url(std::move(u)) {}

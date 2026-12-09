@@ -33,7 +33,12 @@ void statsNote(const std::string& note);
 // .todo-stats__big-number: 36px / 700.
 void bigNumber(const std::string& value);
 
-// .stats-range: a sunken, bordered pill strip of options (range / view toggles).
+// A static panel for content inside glass (a modal or card): fillSubtle with a
+// hairline outline, radius 10. Use instead of a nested card (no nested glass).
+void beginInset(const char* id, ImVec2 padding = ImVec2(18.0f, 16.0f));
+void endInset();
+
+// .stats-range: a segmented strip of options (range / view toggles).
 struct PillOption {
   std::string label;            // empty for an icon-only option
   std::optional<IconId> icon;   // .stats-range__option--icon

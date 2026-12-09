@@ -99,7 +99,7 @@ InputResult input(const char* idStr, std::string* value, const InputStyle& s) {
   ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(s.padding.x + borderW, padY + borderW));
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, s.rounding);
   ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
-  const ImU32 bg = s.transparent ? 0 : (s.background ? s.background : t.surface);
+  const ImU32 bg = s.transparent ? 0 : (s.background ? s.background : t.inputBg);
   ImGui::PushStyleColor(ImGuiCol_FrameBg, bg);
   ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, bg);
   ImGui::PushStyleColor(ImGuiCol_FrameBgActive, bg);
@@ -136,14 +136,19 @@ InputResult input(const char* idStr, std::string* value, const InputStyle& s) {
   r.submitted = enter && !s.multiline;
   if (r.active != wasActive) requestRedraw();
   const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+  const bool hovered = ImGui::IsItemHovered();
+  // Sunken glass: hairline input border, hover darkens it, focus = accent border + 3px ring.
+  const float focusT = tween(id + 0x7a, r.active ? 1.0f : 0.0f, 140, Ease::Ease);
+  const float hoverT = tween(id + 0x7b, hovered ? 1.0f : 0.0f, 140, Ease::Ease);
   if (s.border) {
-    const ImU32 bc = s.borderColor ? s.borderColor : (r.active && s.focusOutline ? t.accent : t.border);
+    ImU32 bc = s.borderColor ? s.borderColor : detail::lerpColor(t.inputBorder, t.inputBorderHover, hoverT);
+    if (!s.borderColor && s.focusOutline) bc = detail::lerpColor(bc, t.accentText, focusT);
     window->DrawList->AddRect(min, max, bc, s.rounding, 1.0f);
   }
-  if (r.active && s.focusOutline)
-    window->DrawList->AddRect(ImVec2(min.x - 2, min.y - 2), ImVec2(max.x + 2, max.y + 2), setAlpha(t.accent, 0.4f),
-                              s.rounding + 2, 2.0f);
-  if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
+  if (focusT > 0.01f && s.focusOutline)
+    window->DrawList->AddRect(ImVec2(min.x - 2.5f, min.y - 2.5f), ImVec2(max.x + 2.5f, max.y + 2.5f),
+                              withAlpha(t.focusRing, focusT), s.rounding + 2.5f, 3.0f);
+  if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_TextInput);
   return r;
 }
 
@@ -170,16 +175,23 @@ bool nativeSelect(const char* idStr, int* current, const std::vector<std::string
     if (ImGui::ButtonBehavior(bb, id, &hovered, &held)) ImGui::OpenPopup("##options");
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     ImDrawList* dl = window->DrawList;
-    dl->AddRectFilled(bb.Min, bb.Max, t.surface, t.radiusSm);
-    dl->AddRect(bb.Min, bb.Max, t.border, t.radiusSm, 1.0f);
+    const bool open = ImGui::IsPopupOpen("##options");
+    const detail::Interaction ia = detail::interaction(id, hovered, held);
+    dl->AddRectFilled(bb.Min, bb.Max, t.inputBg, t.radiusMd);
+    if (ia.hover > 0.01f) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillHover, ia.hover), t.radiusMd);
+    dl->AddRect(bb.Min, bb.Max, open ? t.accentText : detail::lerpColor(t.inputBorder, t.inputBorderHover, ia.hover),
+                t.radiusMd, 1.0f);
+    if (open)
+      dl->AddRect(ImVec2(bb.Min.x - 2.5f, bb.Min.y - 2.5f), ImVec2(bb.Max.x + 2.5f, bb.Max.y + 2.5f), t.focusRing,
+                  t.radiusMd + 2.5f, 3.0f);
     const std::string label = (*current >= 0 && *current < static_cast<int>(items.size())) ? items[*current] : "";
     drawText(dl, ImVec2(bb.Min.x + 1 + s.padding.x, bb.Min.y + 1 + s.padding.y),
              ellipsize(label, w - 2 * s.padding.x - 20, s.fontSize, s.weight), TextStyle{s.fontSize, s.weight, t.textPrimary, 1.5f});
-    drawChevron(dl, ImVec2(bb.Max.x - 8 - 12, bb.Min.y + (h - 12) * 0.5f), 12.0f, t.textSecondary, 0);
+    drawChevron(dl, ImVec2(bb.Max.x - 8 - 12, bb.Min.y + (h - 12) * 0.5f), 12.0f, t.textTertiary, 0);
     detail::PanelStyle ps;
     ps.width = std::max(w, 140.0f);
     ps.padding = ImVec2(4, 4);
-    ps.rounding = 10.0f;
+    ps.rounding = 12.0f;
     if (detail::beginPanelPopup("##options", ImVec2(bb.Min.x, bb.Max.y + 4), ps)) {
       for (int i = 0; i < static_cast<int>(items.size()); ++i) {
         ImGui::PushID(i);
@@ -194,9 +206,12 @@ bool nativeSelect(const char* idStr, int* current, const std::vector<std::string
         const bool hov = ImGui::IsItemHovered();
         const bool sel = *current == i;
         ImDrawList* pdl = ImGui::GetWindowDrawList();
-        if (hov || sel) pdl->AddRectFilled(p, q, sel ? withAlpha(t.accent, 0.12f) : t.surfaceHover, 6.0f);
+        if (sel) pdl->AddRectFilled(p, q, detail::styleAlpha(hov ? t.accentSoftHover : t.accentSoft), t.radiusSm);
+        else if (hov) pdl->AddRectFilled(p, q, detail::styleAlpha(withAlpha(t.fillHover, 1.4f)), t.radiusSm);
         if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-        drawText(pdl, ImVec2(p.x + 10, p.y + 6), items[i], TextStyle{s.fontSize, s.weight, sel ? t.accent : t.textPrimary, 1.5f});
+        TextStyle os{s.fontSize, sel ? std::max(s.weight, 600) : s.weight, sel ? t.accentText : t.textPrimary, 1.5f};
+        drawText(pdl, ImVec2(p.x + 10, p.y + 6), items[i], os);
+        if (sel) drawIcon(pdl, IconId::Check, ImVec2(q.x - 8 - 13, p.y + (rowH - 13) * 0.5f), 13.0f, t.accentText);
         ImGui::PopID();
       }
       detail::endPanelPopup();
@@ -222,16 +237,16 @@ bool ghostDangerButton(const char* label) {
   if (!ImGui::ItemAdd(bb, id)) return false;
   bool hovered = false, held = false;
   const bool pressed = ImGui::ButtonBehavior(bb, id, &hovered, &held);
-  // .btn:hover lifts 2px with shadow-md; ghost hover fills surface-hover.
-  const float lift = tween(id, hovered && !held ? -2.0f : 0.0f, 160, Ease::Spring);
+  // Ghost button in the danger tone: a danger-soft pill eases in on hover, darker on press.
+  const detail::Interaction ia = detail::interaction(id, hovered, held);
   ImDrawList* dl = window->DrawList;
-  const ImVec2 min(bb.Min.x, bb.Min.y + lift), max(bb.Max.x, bb.Max.y + lift);
-  if (hovered) {
-    drawShadow(dl, min, max, 10.0f, t.shadowMd);
-    dl->AddRectFilled(min, max, t.surfaceHover, 10.0f);
-    ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-  }
-  drawText(dl, ImVec2(min.x + 15, min.y + 8), text, TextStyle{13.0f, 550, t.danger, 1.4f});
+  const ImVec2 min = bb.Min, max = bb.Max;
+  if (ia.hover > 0.01f) dl->AddRectFilled(min, max, withAlpha(t.dangerSoft, ia.hover), t.radiusMd);
+  if (ia.press > 0.01f) dl->AddRectFilled(min, max, withAlpha(t.dangerSoft, ia.press), t.radiusMd);
+  if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+  TextStyle ls = t.type.button;
+  ls.color = t.danger;
+  drawText(dl, ImVec2(min.x + 15, std::round(min.y + (size.y - lineBox(ls)) * 0.5f)), text, ls);
   return pressed;
 }
 
@@ -286,8 +301,14 @@ bool dateTimeField(const char* idStr, std::optional<TimeMs>* value, bool withTim
   }
   if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   ImDrawList* dl = window->DrawList;
-  dl->AddRectFilled(bb.Min, bb.Max, t.surface, s.rounding);
-  dl->AddRect(bb.Min, bb.Max, ImGui::IsPopupOpen("##picker") ? t.accent : t.border, s.rounding, 1.0f);
+  const bool open = ImGui::IsPopupOpen("##picker");
+  const detail::Interaction ia = detail::interaction(id, hovered, held);
+  dl->AddRectFilled(bb.Min, bb.Max, t.inputBg, s.rounding);
+  dl->AddRect(bb.Min, bb.Max, open ? t.accentText : detail::lerpColor(t.inputBorder, t.inputBorderHover, ia.hover),
+              s.rounding, 1.0f);
+  if (open)
+    dl->AddRect(ImVec2(bb.Min.x - 2.5f, bb.Min.y - 2.5f), ImVec2(bb.Max.x + 2.5f, bb.Max.y + 2.5f), t.focusRing,
+                s.rounding + 2.5f, 3.0f);
   std::string shown;
   if (*value) {
     const core::LocalTime lt = core::toLocal(**value);
@@ -305,8 +326,8 @@ bool dateTimeField(const char* idStr, std::optional<TimeMs>* value, bool withTim
     shown = withTime ? "mm/dd/yyyy, --:-- --" : "mm/dd/yyyy";
   }
   drawText(dl, ImVec2(bb.Min.x + 1 + s.padding.x, bb.Min.y + 1 + s.padding.y), shown,
-           TextStyle{s.fontSize, s.weight, t.textPrimary, s.lineHeight});
-  drawIcon(dl, IconId::Calendar, ImVec2(bb.Max.x - 10 - 14, bb.Min.y + (h - 14) * 0.5f), 14.0f, t.textSecondary);
+           TextStyle{s.fontSize, s.weight, *value ? t.textPrimary : t.textTertiary, s.lineHeight});
+  drawIcon(dl, IconId::Calendar, ImVec2(bb.Max.x - 10 - 14, bb.Min.y + (h - 14) * 0.5f), 14.0f, t.textTertiary);
 
   detail::PanelStyle ps;
   ps.width = 252.0f;
@@ -318,8 +339,8 @@ bool dateTimeField(const char* idStr, std::optional<TimeMs>* value, bool withTim
     const int vy = view / 12, vm = view % 12;
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const float innerW = ps.width - 2 * ps.padding.x;
-    drawText(pdl, ImVec2(p0.x + 4, p0.y + 2), std::string(kMonthsLong[vm]) + " " + std::to_string(vy),
-             TextStyle{13.0f, 650, t.textPrimary, 1.5f});
+    TextStyle hs = t.type.subheading;
+    drawText(pdl, ImVec2(p0.x + 4, p0.y + 2), std::string(kMonthsLong[vm]) + " " + std::to_string(vy), hs);
     auto navBtn = [&](const char* nid, float x, float deg, int delta) {
       ImGui::SetCursorScreenPos(ImVec2(x, p0.y));
       if (ImGui::InvisibleButton(nid, ImVec2(24, 24))) {
@@ -327,7 +348,7 @@ bool dateTimeField(const char* idStr, std::optional<TimeMs>* value, bool withTim
         requestRedraw();
       }
       const bool hv = ImGui::IsItemHovered();
-      if (hv) pdl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), t.surfaceHover, 6.0f);
+      if (hv) pdl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), t.fillHover, t.radiusSm);
       drawChevron(pdl, ImVec2(x + 5, p0.y + 5), 14.0f, t.textSecondary, deg);
     };
     navBtn("##prev", p0.x + innerW - 52, 90.0f, -1);
@@ -337,7 +358,10 @@ bool dateTimeField(const char* idStr, std::optional<TimeMs>* value, bool withTim
     const char* wd[] = {"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"};
     for (int i = 0; i < 7; ++i) {
       const float tw = textSize(wd[i], 11.0f, 600).x;
-      drawText(pdl, ImVec2(p0.x + cell * i + (cell - tw) * 0.5f, y), wd[i], TextStyle{11.0f, 600, t.textTertiary, 1.5f});
+      TextStyle ws = t.type.label;
+      ws.uppercase = false;
+      ws.letterSpacing = 0;
+      drawText(pdl, ImVec2(std::round(p0.x + cell * i + (cell - tw) * 0.5f), y), wd[i], ws);
     }
     y += 20;
     const int firstDow = core::toLocal(core::fromLocal(vy, vm, 1)).weekday;
@@ -355,12 +379,14 @@ bool dateTimeField(const char* idStr, std::optional<TimeMs>* value, bool withTim
       const bool isSel = sel && sel->year == vy && sel->month == vm && sel->day == d;
       const bool isToday = today.year == vy && today.month == vm && today.day == d;
       const ImVec2 cc(c0.x + cell * 0.5f, c0.y + 14);
-      if (isSel) pdl->AddCircleFilled(cc, 13, t.accent);
-      else if (hv) pdl->AddCircleFilled(cc, 13, t.surfaceHover);
-      if (isToday && !isSel) pdl->AddCircle(cc, 13, t.accent, 0, 1.0f);
+      if (isSel) fillAccentSheen(pdl, ImVec2(cc.x - 13, cc.y - 13), ImVec2(cc.x + 13, cc.y + 13), 13.0f);
+      else if (hv) pdl->AddCircleFilled(cc, 13, t.fillHover);
+      if (isToday && !isSel) pdl->AddCircle(cc, 12.5f, t.accentText, 0, 1.0f);
       const std::string ds = std::to_string(d);
-      const float tw = textSize(ds, 12.5f, 550).x;
-      drawText(pdl, ImVec2(cc.x - tw * 0.5f, c0.y + 4), ds, TextStyle{12.5f, 550, isSel ? IM_COL32_WHITE : t.textPrimary, 1.5f});
+      TextStyle dsS{12.5f, isSel || isToday ? 600 : 500, isSel ? t.accentContrast : (isToday ? t.accentText : t.textPrimary), 1.5f};
+      dsS.tabular = true;
+      const float tw = textSize(ds, dsS).x;
+      drawText(pdl, ImVec2(std::round(cc.x - tw * 0.5f), c0.y + 4), ds, dsS);
       if (clicked) {
         const int hh = sel ? sel->hour : (withTime ? 12 : 0);
         const int mm = sel ? sel->minute : 0;
@@ -385,12 +411,26 @@ bool dateTimeField(const char* idStr, std::optional<TimeMs>* value, bool withTim
       is.flags = ImGuiInputTextFlags_CharsDecimal;
       const InputResult rh = input("##hh", &hs, is);
       ImGui::SameLine(0, 6);
-      text(":", TextStyle{13.0f, 600, t.textSecondary, 1.5f});
+      text(":", TextStyle{13.0f, 600, t.textTertiary, 1.5f});
       ImGui::SameLine(0, 6);
       const InputResult rm = input("##mm", &ms, is);
       ImGui::SameLine(0, 8);
       const bool pm = cur.hour >= 12;
-      const bool toggled = ImGui::Button(pm ? "PM" : "AM", ImVec2(44, inputHeight(is)));
+      const ImVec2 ap = ImGui::GetCursorScreenPos();
+      const ImVec2 asz(44, inputHeight(is));
+      const bool toggled = ImGui::InvisibleButton("##ampm", asz);
+      {
+        const detail::Interaction ia = detail::interaction(ImGui::GetItemID(), ImGui::IsItemHovered(), ImGui::IsItemActive());
+        const ImVec2 aq(ap.x + asz.x, ap.y + asz.y);
+        pdl->AddRectFilled(ap, aq, detail::lerpColor(t.controlBg, t.controlBgHover, ia.hover), t.radiusMd);
+        if (ia.press > 0.01f) pdl->AddRectFilled(ap, aq, withAlpha(t.fillPressed, ia.press), t.radiusMd);
+        pdl->AddRect(ap, aq, t.inputBorder, t.radiusMd, 1.0f);
+        if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        TextStyle bs = t.type.button;
+        const char* lbl = pm ? "PM" : "AM";
+        const float bw = textSize(lbl, bs).x;
+        drawText(pdl, ImVec2(std::round(ap.x + (asz.x - bw) * 0.5f), std::round(ap.y + (asz.y - lineBox(bs)) * 0.5f)), lbl, bs);
+      }
       if (rh.changed || rm.changed || toggled) {
         int nh = std::clamp(std::atoi(hs.c_str()), 1, 12) % 12;
         const int nm = std::clamp(std::atoi(ms.c_str()), 0, 59);
@@ -406,7 +446,9 @@ bool dateTimeField(const char* idStr, std::optional<TimeMs>* value, bool withTim
       ImGui::SetCursorScreenPos(ImVec2(x, y));
       const ImVec2 sz = textSize(label, 12.5f, 600);
       const bool c = ImGui::InvisibleButton(label, ImVec2(sz.x + 8, sz.y + 4));
-      drawText(pdl, ImVec2(x + 4, y + 2), label, TextStyle{12.5f, 600, ImGui::IsItemHovered() ? t.accent2 : t.accent, 1.2f});
+      const bool lh = ImGui::IsItemHovered();
+      if (lh) pdl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), t.accentSoft, t.radiusXs);
+      drawText(pdl, ImVec2(x + 4, y + 2), label, TextStyle{12.5f, 600, t.accentText, 1.2f});
       if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       return c;
     };

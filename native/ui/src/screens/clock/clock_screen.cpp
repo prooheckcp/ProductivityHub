@@ -116,15 +116,16 @@ void drawClock(const Route& route) {
       std::vector<Alarm> sorted = st.alarms;
       std::stable_sort(sorted.begin(), sorted.end(),
                        [](const Alarm& a, const Alarm& b) { return a.hour * 60 + a.minute < b.hour * 60 + b.minute; });
-      // .clock-page__list: padding 4px 18px, radius-md, surface, border.
+      // .clock-page__list: padding 4px 18px in one glass card.
       const Tokens& t = tokens();
       ImDrawList* dl = ImGui::GetWindowDrawList();
       const float avail = ImGui::GetContentRegionAvail().x;
       const ImVec2 origin = ImGui::GetCursorScreenPos();
       const float rowH = alarmRowHeight();
       const float listH = 2.0f + 8.0f + rowH * static_cast<float>(sorted.size()) - 1.0f;  // last row has no border
-      dl->AddRectFilled(origin, ImVec2(origin.x + avail, origin.y + listH), t.surface, t.radiusMd);
-      dl->AddRect(origin, ImVec2(origin.x + avail, origin.y + listH), t.border, t.radiusMd, 1.0f);
+      GlassStyle gs;
+      gs.rounding = t.radiusLg;
+      glassPanel(dl, origin, ImVec2(origin.x + avail, origin.y + listH), gs);
       float y = origin.y + 1.0f + 4.0f;
       for (size_t i = 0; i < sorted.size(); ++i) {
         const Alarm& a = sorted[i];
@@ -151,7 +152,7 @@ void drawClock(const Route& route) {
       });
     } else {
       // .clock-page__timer-grid: repeat(auto-fill, minmax(220px, 1fr)), gap 16px.
-      constexpr float kGap = 16.0f;
+      constexpr float kGap = space::x4;
       const float avail = ImGui::GetContentRegionAvail().x;
       const int cols = timers::gridColumns(avail, 220.0f, kGap);
       const float colW = std::floor((avail - kGap * static_cast<float>(cols - 1)) / static_cast<float>(cols));

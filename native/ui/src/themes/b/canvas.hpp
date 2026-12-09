@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include "themes/common/scene_kit.hpp"
+
 namespace shiba::ui::themes_b {
 
 inline constexpr float kPi = 3.14159265358979f;
@@ -171,7 +173,7 @@ class Layer {
   void finish();
   void releaseTexture();
   ImDrawList* list_ = nullptr;
-  ImTextureData* tex_ = nullptr;
+  scene::OwnedTexture tex_;
   ImVec4 texRect_{0, 0, 0, 0};  // layer-space rectangle the texture covers
   Canvas canvas_;
   std::vector<Chunk> chunks_;

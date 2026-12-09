@@ -17,6 +17,7 @@
 
 #include "../../rich/files.hpp"
 #include "../../rich/inputs.hpp"
+#include "../../widgets/util.hpp"
 #include "shiba/core/time_util.hpp"
 #include "shiba/ui/widgets.hpp"
 #include "todo_data.hpp"
@@ -292,9 +293,25 @@ void drawProjectDetail(const Route& route) {
   }
 
   if (!projectTasks.empty()) {
-    progressBarWidth(overallPercent,
-                     std::to_string(completedCount) + "/" + std::to_string(projectTasks.size()) + " tasks complete",
-                     420.0f, "##overall");
+    // The progressBar layout, but it sits on the wallpaper: track and label use
+    // the on-background colour (with its shadow) instead of glass text tokens.
+    const std::string label =
+        std::to_string(completedCount) + "/" + std::to_string(projectTasks.size()) + " tasks complete";
+    TextStyle ls{11.5f, 600, t.onBgText, 1.5f};
+    ls.tabular = true;
+    ls.shadow = true;
+    const float w = std::min(420.0f, avail);
+    const float labelW = textSize(label, ls).x;
+    const float rowH = lineBox(ls);
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float trackW = std::max(0.0f, w - labelW - 8.0f);
+    const float ty = p.y + (rowH - 6.0f) * 0.5f;
+    dl->AddRectFilled(ImVec2(p.x, ty), ImVec2(p.x + trackW, ty + 6.0f), setAlpha(t.onBgText, 0.22f), 3.0f);
+    const float shown = tween(ImGui::GetID("##overall"), overallPercent, 240, Ease::Spring);
+    const float fillW = trackW * std::clamp(shown, 0.0f, 100.0f) / 100.0f;
+    if (fillW > 0.5f) fillAccentSheen(dl, ImVec2(p.x, ty), ImVec2(p.x + std::max(fillW, 6.0f), ty + 6.0f), 3.0f);
+    drawText(dl, ImVec2(p.x + trackW + 8.0f, p.y), label, ls);
+    ImGui::Dummy(ImVec2(w, rowH));
     gap(20);
   }
 
@@ -303,8 +320,9 @@ void drawProjectDetail(const Route& route) {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float rowH = 13.0f * 1.5f + 14 + 2;
     const float searchW = std::min(240.0f, avail);
-    dl->AddRectFilled(p, ImVec2(p.x + searchW, p.y + rowH), t.surface, t.radiusSm);
-    dl->AddRect(p, ImVec2(p.x + searchW, p.y + rowH), t.border, t.radiusSm, 1.0f);
+    // Search: a sunken-glass field (the text input inside is borderless).
+    const ImVec2 sq(p.x + searchW, p.y + rowH);
+    dl->AddRectFilled(p, sq, t.inputBg, t.radiusMd);
     drawIcon(dl, IconId::Search, ImVec2(p.x + 11, p.y + (rowH - 14) * 0.5f), 14.0f, t.textTertiary);
     ImGui::SetCursorScreenPos(ImVec2(p.x + 11 + 14 + 6, p.y + 1));
     rich::InputStyle is;
@@ -315,7 +333,18 @@ void drawProjectDetail(const Route& route) {
     is.transparent = true;
     is.placeholder = "Search tasks\xE2\x80\xA6";
     is.width = searchW - 11 - 14 - 6 - 11;
-    rich::input("##search", &st.search, is);
+    const rich::InputResult sr = rich::input("##search", &st.search, is);
+    {
+      const bool sh = ImGui::IsMouseHoveringRect(p, sq) && ImGui::IsWindowHovered();
+      const float focusT = tween(ImGui::GetID("##search-focus"), sr.active ? 1.0f : 0.0f, 140, Ease::Ease);
+      const float hoverT = tween(ImGui::GetID("##search-hover"), sh ? 1.0f : 0.0f, 140, Ease::Ease);
+      ImU32 bc = detail::lerpColor(t.inputBorder, t.inputBorderHover, hoverT);
+      bc = detail::lerpColor(bc, t.accentText, focusT);
+      dl->AddRect(p, sq, bc, t.radiusMd, 1.0f);
+      if (focusT > 0.01f)
+        dl->AddRect(ImVec2(p.x - 2.5f, p.y - 2.5f), ImVec2(sq.x + 2.5f, sq.y + 2.5f), withAlpha(t.focusRing, focusT),
+                    t.radiusMd + 2.5f, 3.0f);
+    }
     float x = p.x + searchW + 10;
     rich::SelectStyle ss;
     const float selH = 12.5f * 1.5f + 14 + 2;

@@ -1,92 +1,57 @@
+// Tokens and the ImGui style for the reskin (native/DESIGN.md). The theme
+// table and the background drawing live in backgrounds.cpp.
+//
+// Dark mode on every theme: graphite translucent glass (~62% over the blurred
+// wallpaper), hairline white borders, light cool-grey text. Accents keep each
+// theme's colours, except where a stop would vanish on dark glass (near-black
+// stops, near-white stops), which use the closest theme colour that reads.
 #include "shiba/ui/theme.hpp"
 
-#include "shiba/ui/theme_scenes.hpp"
+#include <imgui_internal.h>
 
 #include <algorithm>
-#include <map>
+#include <cmath>
 
 namespace shiba::ui {
 namespace {
 
-Background diagonal(ImU32 a, ImU32 b) { return Background{GradientType::Linear, 135.0f, {0.5f, 0.5f}, {{a, 0.0f}, {b, 1.0f}}}; }
-
-Background linear(float angle, std::initializer_list<std::pair<const char*, float>> stops) {
-  Background bg{GradientType::Linear, angle, {0.5f, 0.5f}, {}};
-  for (const auto& [c, p] : stops) bg.stops.push_back({hex(c), p / 100.0f});
-  return bg;
-}
-
-Background radial(float cx, float cy, std::initializer_list<std::pair<const char*, float>> stops) {
-  Background bg{GradientType::Radial, 0.0f, {cx / 100.0f, cy / 100.0f}, {}};
-  for (const auto& [c, p] : stops) bg.stops.push_back({hex(c), p / 100.0f});
-  return bg;
-}
-
-Gradient make(const char* id, const char* name, const char* s0, const char* s1, const char* contrast, ThemeKind kind,
-              const char* decoration, const char* unlockedBy, const char* cardTint,
-              std::optional<Background> backgroundCss = std::nullopt) {
-  Gradient g;
-  g.id = id;
-  g.name = name;
-  g.stops[0] = hex(s0);
-  g.stops[1] = hex(s1);
-  g.contrast = hex(contrast);
-  g.kind = kind;
-  g.decoration = decoration;
-  g.unlockedBy = unlockedBy;
-  g.hasBackgroundCss = backgroundCss.has_value();
-  g.background = backgroundCss ? *backgroundCss : diagonal(g.stops[0], g.stops[1]);
-  g.cardTint = hex(cardTint);
-  return g;
-}
-
-std::vector<Gradient> buildThemes() {
-  constexpr ThemeKind C = ThemeKind::Color;
-  constexpr ThemeKind E = ThemeKind::Effect;
-  std::vector<Gradient> t;
-  // ---- colour themes (theme/themes/<id>.ts) ----
-  t.push_back(make("indigo", "Indigo 💜", "#6366f1", "#8b5cf6", "#ffffff", C, "", "", "#e2defb"));
-  t.push_back(make("ocean", "Ocean 🌊", "#06b6d4", "#3b82f6", "#ffffff", C, "", "", "#cbedf8"));
-  t.push_back(make("sunset", "Sunset 🌅", "#f97316", "#ec4899", "#ffffff", C, "", "", "#fce0cd"));
-  t.push_back(make("pink", "Pink 🌸", "#ec4899", "#be185d", "#ffffff", C, "", "", "#fbd0e4"));
-  t.push_back(make("grape", "Grape 🍇", "#a855f7", "#6366f1", "#ffffff", C, "", "", "#e8d4f7"));
-  t.push_back(make("gold", "Gold ✨", "#f59e0b", "#ef4444", "#ffffff", C, "", "", "#fbe3bd"));
-  t.push_back(make("yellow", "Yellow 🍋", "#fde047", "#facc15", "#422006", C, "", "", "#fdf3c4"));
-  t.push_back(make("green", "Green 🌿", "#22c55e", "#15803d", "#ffffff", C, "", "", "#cdeed9"));
-  t.push_back(make("midnight", "Midnight 🌙", "#1e293b", "#4f46e5", "#ffffff", C, "", "", "#d3d8ec"));
-  t.push_back(make("dark", "Dark 🖤", "#374151", "#111827", "#ffffff", C, "", "", "#d9dbe0"));
-  t.push_back(make("white", "White 🤍", "#ffffff", "#dbe2ea", "#1f2937", C, "", "", "#ffffff"));
-  t.push_back(make("rainbow", "Rainbow 🌈", "#ff5f6d", "#7b6bff", "#ffffff", C, "", "", "#f6e2f2",
-                   linear(135, {{"#ff5f6d", 0}, {"#ffa751", 18}, {"#ffe259", 34}, {"#47e891", 52}, {"#35d0ff", 68},
-                                {"#7b6bff", 85}, {"#ff6bd6", 100}})));
-  // ---- effect themes (theme/themes/<id>.tsx); the animated scenes come in Wave C ----
-  t.push_back(make("forest", "Forest 🌲", "#22c55e", "#0ea5e9", "#ffffff", E, "forest", "tasks-1", "#cdf0d9"));
-  t.push_back(make("doge", "Doge 🐕", "#fde68a", "#fbbf24", "#4a2e00", E, "doge", "devtools-1h", "#fbe6a8"));
-  t.push_back(make("sakura", "Sakura 🌸", "#fff4f8", "#f7b8d2", "#c81d63", E, "sakura", "timers-1", "#fcd3e4"));
-  t.push_back(make("underwater", "Underwater 🐠", "#3ec6e0", "#062a44", "#ffffff", E, "underwater", "timerusage-50h", "#d3eef6"));
-  t.push_back(make("snow", "Snow ❄️", "#1b2846", "#41608f", "#eaf2ff", E, "snow", "timerusage-10h", "#cfe0f5"));
-  t.push_back(make("summer", "Summer 🏖️", "#7dd3fc", "#f7dd9e", "#7a2e0e", E, "summer", "timerusage-1h", "#fbe4ae",
-                   linear(180, {{"#bae6fd", 0}, {"#7dd3fc", 30}, {"#38bdf8", 44}, {"#0ea5e9", 62}, {"#0369a1", 74},
-                                {"#f2d08a", 76}, {"#f7dd9e", 100}})));
-  t.push_back(make("hacker", "Hacker Mode 💻", "#020604", "#0c2a17", "#39ff88", E, "hacker", "devtools-250h", "#b8f0cd"));
-  t.push_back(make("antigravity", "Antigravity ✨", "#150f36", "#4c1d95", "#ffffff", E, "antigravity", "", "#ece6fb"));
-  t.push_back(make("aquarium", "Aquarium 🐠", "#4fc3d9", "#0a5a7a", "#ffffff", E, "aquarium", "", "#e0f4f8"));
-  t.push_back(make("blizzard", "Blizzard 🌨️", "#0a1730", "#33517f", "#ffffff", E, "blizzard", "", "#e8eef8"));
-  t.push_back(make("spaceinvaders", "Space Invaders 👾", "#05010f", "#0b1030", "#8affc1", E, "spaceinvaders", "games-1h", "#e2e6f5",
-                   radial(50, 20, {{"#10123a", 0}, {"#05010f", 70}})));
-  t.push_back(make("flappybird", "Flappy Bird 🐤", "#4ec0ca", "#ded894", "#0d3b2e", E, "flappybird", "games-10h", "#e6f6f2",
-                   linear(180, {{"#4ec0ca", 0}, {"#7ad0d6", 70}, {"#ded894", 100}})));
-  t.push_back(make("pacman", "Pac-Man 🟡", "#05010f", "#141a4d", "#ffe11a", E, "pacman", "games-25h", "#e5e7f6",
-                   radial(50, 40, {{"#171f57", 0}, {"#05010f", 75}})));
-  t.push_back(make("platformer", "Pixel Quest 🎮", "#7ec0ff", "#c8f0a0", "#112233", E, "platformer", "games-100h", "#eaf6ff",
-                   linear(180, {{"#7ec0ff", 0}, {"#a9dcff", 60}, {"#d7f3b0", 100}})));
-  t.push_back(make("tokyo", "Tokyo 🗼", "#ffa62b", "#17c8d6", "#ffffff", E, "tokyo", "", "#f7e4c9",
-                   linear(180, {{"#040917", 0}, {"#071230", 30}, {"#0d2048", 52}, {"#14365f", 68}, {"#1c4a6d", 78},
-                                {"#0b1428", 100}})));
-  return t;
-}
-
 Tokens g_tokens;
+
+float channelLinear(int c) {
+  const float s = static_cast<float>(c) / 255.0f;
+  return s <= 0.04045f ? s / 12.92f : std::pow((s + 0.055f) / 1.055f, 2.4f);
+}
+
+// Chroma (max - min channel, 0..1): how colourful, independent of lightness.
+float chroma(ImU32 c) {
+  const int r = (c >> IM_COL32_R_SHIFT) & 0xFF, g = (c >> IM_COL32_G_SHIFT) & 0xFF, b = (c >> IM_COL32_B_SHIFT) & 0xFF;
+  return static_cast<float>(std::max({r, g, b}) - std::min({r, g, b})) / 255.0f;
+}
+
+float contrastRatio(ImU32 a, ImU32 b) {
+  const float la = luminance(a), lb = luminance(b);
+  return (std::max(la, lb) + 0.05f) / (std::min(la, lb) + 0.05f);
+}
+
+// Mixes `c` toward `toward` until it reaches `ratio` against `bg` (or gives up).
+ImU32 ensureContrast(ImU32 c, ImU32 bg, ImU32 toward, float ratio) {
+  ImU32 out = c;
+  for (int i = 1; i <= 20 && contrastRatio(out, bg) < ratio; ++i) out = mix(toward, c, static_cast<float>(i) * 0.05f);
+  return out;
+}
+
+TextStyle style(float size, int weight, ImU32 color, float lineHeight, float letterSpacing = 0.0f, bool tabular = false,
+                bool uppercase = false) {
+  TextStyle s;
+  s.size = size;
+  s.weight = weight;
+  s.color = color;
+  s.lineHeight = lineHeight;
+  s.letterSpacing = letterSpacing;
+  s.tabular = tabular;
+  s.uppercase = uppercase;
+  return s;
+}
 
 void applyImGuiStyle(const Tokens& t) {
   ImGuiStyle& s = ImGui::GetStyle();
@@ -95,26 +60,27 @@ void applyImGuiStyle(const Tokens& t) {
   s.WindowBorderSize = 0;
   s.ChildRounding = 0;
   s.ChildBorderSize = 0;
-  s.PopupRounding = 10;           // .icon-select__menu / .user-chip__menu
+  s.PopupRounding = 12;
   s.PopupBorderSize = 1;
-  s.FramePadding = ImVec2(10, 8);  // .form-field input
-  s.FrameRounding = t.radiusSm;
+  s.FramePadding = ImVec2(10, 7);
+  s.FrameRounding = t.radiusMd;
   s.FrameBorderSize = 1;
   s.ItemSpacing = ImVec2(0, 0);  // CSS-like: no implicit margins; use ui::gap() and SameLine(0, px)
   s.ItemInnerSpacing = ImVec2(6, 6);
   s.IndentSpacing = 16;
-  s.ScrollbarSize = 10;           // ::-webkit-scrollbar { width: 10px }
+  s.ScrollbarSize = 10;
   s.ScrollbarRounding = 999;
-  s.ScrollbarPadding = 0;
+  s.ScrollbarPadding = 2;
   s.GrabMinSize = 24;
   s.GrabRounding = 999;
   s.TabRounding = t.radiusSm;
   s.SelectableTextAlign = ImVec2(0, 0.5f);
-  s.DisabledAlpha = 0.5f;         // .btn:disabled { opacity: .5 }
+  s.DisabledAlpha = 0.45f;
   s.AntiAliasedLines = true;
   s.AntiAliasedFill = true;
 
   auto c = [](ImU32 col) { return ImGui::ColorConvertU32ToFloat4(col); };
+  const ImU32 ink = t.dark ? IM_COL32_WHITE : rgba(10, 14, 24);
   ImVec4* k = s.Colors;
   k[ImGuiCol_Text] = c(t.textPrimary);
   k[ImGuiCol_TextDisabled] = c(t.textTertiary);
@@ -123,112 +89,204 @@ void applyImGuiStyle(const Tokens& t) {
   k[ImGuiCol_PopupBg] = c(t.surface);
   k[ImGuiCol_Border] = c(t.border);
   k[ImGuiCol_BorderShadow] = ImVec4(0, 0, 0, 0);
-  k[ImGuiCol_FrameBg] = c(t.surface);
-  k[ImGuiCol_FrameBgHovered] = c(t.surface);
-  k[ImGuiCol_FrameBgActive] = c(t.surface);
+  k[ImGuiCol_FrameBg] = c(t.inputBg);
+  k[ImGuiCol_FrameBgHovered] = c(t.inputBg);
+  k[ImGuiCol_FrameBgActive] = c(t.inputBg);
   k[ImGuiCol_TitleBg] = c(t.surface);
   k[ImGuiCol_TitleBgActive] = c(t.surface);
   k[ImGuiCol_TitleBgCollapsed] = c(t.surface);
   k[ImGuiCol_MenuBarBg] = c(t.surface);
   k[ImGuiCol_ScrollbarBg] = ImVec4(0, 0, 0, 0);
-  k[ImGuiCol_ScrollbarGrab] = c(t.border);
-  k[ImGuiCol_ScrollbarGrabHovered] = c(mix(t.border, IM_COL32_BLACK, 0.9f));
-  k[ImGuiCol_ScrollbarGrabActive] = c(mix(t.border, IM_COL32_BLACK, 0.85f));
+  k[ImGuiCol_ScrollbarGrab] = c(setAlpha(ink, 0.18f));
+  k[ImGuiCol_ScrollbarGrabHovered] = c(setAlpha(ink, 0.28f));
+  k[ImGuiCol_ScrollbarGrabActive] = c(setAlpha(ink, 0.36f));
   k[ImGuiCol_CheckMark] = c(t.accent);
   k[ImGuiCol_SliderGrab] = c(t.accent);
   k[ImGuiCol_SliderGrabActive] = c(t.accent2);
-  k[ImGuiCol_Button] = c(t.surface);
-  k[ImGuiCol_ButtonHovered] = c(t.surfaceHover);
-  k[ImGuiCol_ButtonActive] = c(t.surfaceActive);
-  k[ImGuiCol_Header] = c(t.surfaceActive);
-  k[ImGuiCol_HeaderHovered] = c(t.surfaceHover);
-  k[ImGuiCol_HeaderActive] = c(t.surfaceActive);
-  k[ImGuiCol_Separator] = c(t.border);
+  k[ImGuiCol_Button] = c(t.controlBg);
+  k[ImGuiCol_ButtonHovered] = c(t.controlBgHover);
+  k[ImGuiCol_ButtonActive] = c(t.fillPressed);
+  k[ImGuiCol_Header] = c(t.accentSoft);
+  k[ImGuiCol_HeaderHovered] = c(t.fillHover);
+  k[ImGuiCol_HeaderActive] = c(t.accentSoftHover);
+  k[ImGuiCol_Separator] = c(t.hairline);
   k[ImGuiCol_SeparatorHovered] = c(t.accent);
   k[ImGuiCol_SeparatorActive] = c(t.accent);
   k[ImGuiCol_ResizeGrip] = ImVec4(0, 0, 0, 0);
   k[ImGuiCol_ResizeGripHovered] = ImVec4(0, 0, 0, 0);
   k[ImGuiCol_ResizeGripActive] = ImVec4(0, 0, 0, 0);
-  k[ImGuiCol_Tab] = c(t.surfaceSunken);
-  k[ImGuiCol_TabHovered] = c(t.surfaceHover);
-  k[ImGuiCol_TabSelected] = c(t.surface);
+  k[ImGuiCol_Tab] = c(t.fillSubtle);
+  k[ImGuiCol_TabHovered] = c(t.fillHover);
+  k[ImGuiCol_TabSelected] = c(t.controlBg);
   k[ImGuiCol_PlotLines] = c(t.accent);
   k[ImGuiCol_PlotHistogram] = c(t.accent);
-  k[ImGuiCol_TableHeaderBg] = c(t.surfaceSunken);
+  k[ImGuiCol_TableHeaderBg] = c(t.fillSubtle);
   k[ImGuiCol_TableBorderStrong] = c(t.border);
-  k[ImGuiCol_TableBorderLight] = c(t.border);
+  k[ImGuiCol_TableBorderLight] = c(t.hairline);
   k[ImGuiCol_TableRowBg] = ImVec4(0, 0, 0, 0);
-  k[ImGuiCol_TableRowBgAlt] = c(withAlpha(t.surfaceSunken, 0.5f));
+  k[ImGuiCol_TableRowBgAlt] = c(t.fillSubtle);
   k[ImGuiCol_TextSelectedBg] = c(setAlpha(t.accent, 0.28f));
   k[ImGuiCol_DragDropTarget] = c(t.accent);
-  k[ImGuiCol_NavCursor] = c(setAlpha(t.accent, 0.5f));
+  k[ImGuiCol_NavCursor] = c(t.focusRing);
   k[ImGuiCol_NavWindowingHighlight] = c(t.accent);
-  k[ImGuiCol_NavWindowingDimBg] = c(rgba(15, 15, 20, 0.28f));
-  k[ImGuiCol_ModalWindowDimBg] = c(rgba(15, 15, 20, 0.28f));  // .modal-overlay
+  k[ImGuiCol_NavWindowingDimBg] = c(t.scrim);
+  k[ImGuiCol_ModalWindowDimBg] = c(t.scrim);
 }
 
 }  // namespace
 
-const std::vector<Gradient>& gradients() {
-  static const std::vector<Gradient> themes = buildThemes();
-  return themes;
-}
-
-std::vector<const Gradient*> colorGradients() {
-  std::vector<const Gradient*> out;
-  for (const auto& g : gradients())
-    if (g.kind == ThemeKind::Color) out.push_back(&g);
-  return out;
-}
-
-std::vector<const Gradient*> effectGradients() {
-  std::vector<const Gradient*> out;
-  for (const auto& g : gradients())
-    if (g.kind == ThemeKind::Effect) out.push_back(&g);
-  return out;
-}
-
-std::string resolveGradientId(std::string_view id) {
-  // Rose was dropped for being a near-duplicate of Sunset.
-  static const std::map<std::string, std::string, std::less<>> retired = {{"rose", "sunset"}};
-  auto it = retired.find(id);
-  return it != retired.end() ? it->second : std::string(id);
-}
-
-const Gradient& getGradient(std::string_view id) {
-  const std::string resolved = resolveGradientId(id);
-  for (const auto& g : gradients())
-    if (g.id == resolved) return g;
-  return gradients().front();
-}
-
-bool isGradientUnlocked(const Gradient& g, const std::set<std::string>& unlocked) {
-  return g.unlockedBy.empty() || unlocked.count(g.unlockedBy) > 0;
+float luminance(ImU32 c) {
+  return 0.2126f * channelLinear((c >> IM_COL32_R_SHIFT) & 0xFF) + 0.7152f * channelLinear((c >> IM_COL32_G_SHIFT) & 0xFF) +
+         0.0722f * channelLinear((c >> IM_COL32_B_SHIFT) & 0xFF);
 }
 
 void applyTheme(const Gradient& g, const std::optional<std::string>& textColor) {
   Tokens t;
   t.gradient = &g;
-  t.border = hex("#e5e5e8");
-  t.textSecondary = hex("#4b4b54");
-  t.textTertiary = hex("#75757e");
-  t.danger = hex("#e5484d");
-  t.success = hex("#17a374");
-  t.onBgTextShadow = Shadow{1.0f, 3.0f, rgba(0, 0, 0, 0.35f)};
-  t.shadowSm = Shadow{1.0f, 2.0f, rgba(15, 15, 20, 0.05f)};
-  t.shadowMd = Shadow{6.0f, 20.0f, rgba(15, 15, 20, 0.08f)};
-  t.accent = g.stops[0];
-  t.accent2 = g.stops[1];
-  t.accentContrast = g.contrast;
-  t.bg = mix(g.stops[1], IM_COL32_BLACK, 0.92f);
-  t.surface = g.cardTint;
-  t.surfaceSunken = mix(g.cardTint, IM_COL32_BLACK, 0.97f);
-  t.surfaceHover = mix(g.cardTint, IM_COL32_BLACK, 0.94f);
-  t.surfaceActive = mix(g.cardTint, IM_COL32_BLACK, 0.90f);
-  t.cardBorder = mix(t.surface, IM_COL32_BLACK, 0.75f);
+  // Dark chrome on every theme (the dark-mode reskin): graphite glass, light text.
+  // `dark` stays a field so code that still branches on it takes the dark side.
+  constexpr bool dark = true;
+  t.dark = dark;
+  const ImU32 white = IM_COL32_WHITE;
+  const ImU32 ink = white;                    // neutral used for translucent fills
+  const ImU32 shadowInk = rgba(0, 0, 0);
+  const ImU32 darkGlass = hex("#1a1b20");     // what glass mostly reads as (contrast reference)
+  const ImU32 onAccentDark = hex("#0b0c0f");  // label colour on light accents
+
+  // ---- UI accent ----
+  // The theme's first stop where it reads on dark glass; otherwise the closest
+  // colour of the theme that does (lifted ink colour, neon contrast colour, the
+  // coloured second stop, or a light neutral for the neutral themes).
+  ImU32 accent = g.stops[0], accent2 = g.stops[1];
+  const float la = luminance(accent), lc = luminance(g.contrast);
+  if (la > 0.8f) {
+    if (chroma(g.contrast) > 0.35f) {
+      // Near-white stop with a coloured ink (Sakura): the ink, lifted to read on dark.
+      accent = ensureContrast(g.contrast, darkGlass, white, 3.6f);
+      accent2 = mix(accent, IM_COL32_BLACK, 0.84f);
+    } else {
+      // Near-white neutral (White): a light neutral accent, Vercel-style.
+      accent = hex("#ededef");
+      accent2 = hex("#c9ccd3");
+    }
+  } else if (contrastRatio(accent, darkGlass) < 1.8f) {
+    if (lc > 0.3f && chroma(g.contrast) > 0.35f) {
+      // A neon ink colour (Hacker, Space Invaders, Pac-Man): lead with it.
+      accent = g.contrast;
+      accent2 = mix(g.contrast, IM_COL32_BLACK, 0.8f);
+    } else if (chroma(accent2) > 0.2f) {
+      // A coloured second stop (Midnight, Antigravity, Blizzard, Snow): lifted until it reads.
+      accent = ensureContrast(accent2, darkGlass, white, 3.0f);
+      accent2 = ensureContrast(mix(accent2, accent, 0.6f), darkGlass, white, 2.2f);
+    } else {
+      // Neutral stops (Dark): a light neutral accent.
+      accent = hex("#e8eaef");
+      accent2 = hex("#c9ced8");
+    }
+  } else {
+    // Coloured stops: keep them, lifted a touch where they sink into the glass.
+    accent = ensureContrast(accent, darkGlass, white, 2.8f);
+    accent2 = ensureContrast(accent2, darkGlass, white, 2.2f);
+  }
+  // Label colour on the accent fill: white where it reads (>= 3:1 against the
+  // fill's lighter end), otherwise a dark ink (the theme's own dark ink if it has one).
+  ImU32 onAccent = white;
+  if (contrastRatio(white, accent) < 3.0f) onAccent = lc < 0.08f ? g.contrast : onAccentDark;
+  t.accent = accent;
+  t.accent2 = accent2;
+  t.accentContrast = onAccent;
+  t.bg = mix(hex("#0b0c10"), g.stops[1], 0.9f);
+
+  // ---- text (cool neutral greys) ----
   const bool customText = textColor.has_value() && !textColor->empty();
-  t.textPrimary = customText ? hex(*textColor) : hex("#17171a");
-  t.onBgText = customText ? hex(*textColor) : g.contrast;
+  t.textPrimary = customText ? hex(*textColor) : hex("#ecedee");
+  t.textSecondary = hex("#a1a1aa");
+  t.textTertiary = hex("#71717a");
+  // Text straight on the (now always dark) wallpaper: the theme's contrast colour
+  // where it is light (white, neon green, Pac-Man yellow...), else near-white.
+  t.onBgText = customText ? hex(*textColor) : (lc > 0.45f ? g.contrast : hex("#f2f3f5"));
+  t.onBgTextShadow = Shadow{1.0f, 3.0f, rgba(0, 0, 0, 0.45f)};
+
+  // ---- status (tuned for dark) ----
+  t.danger = hex("#ff6369");
+  t.success = hex("#3dd68c");
+  t.warning = hex("#f5b544");
+  t.dangerSoft = setAlpha(t.danger, 0.16f);
+  t.successSoft = setAlpha(t.success, 0.16f);
+  t.warningSoft = setAlpha(t.warning, 0.16f);
+
+  // ---- glass: graphite, a breath of the accent ----
+  const bool effect = g.kind == ThemeKind::Effect;
+  const ImU32 glassBase = mix(hex("#14151a"), accent, 0.965f);
+  const ImU32 raisedBase = mix(hex("#191a20"), accent, 0.965f);
+  const ImU32 chromeBase = mix(hex("#0e0f13"), accent, 0.97f);
+  // Busy animated wallpapers get a slightly denser body so text keeps reading.
+  t.glassTint = setAlpha(glassBase, effect ? 0.70f : 0.62f);
+  t.glassTintRaised = setAlpha(raisedBase, effect ? 0.84f : 0.80f);
+  t.glassTintChrome = setAlpha(chromeBase, effect ? 0.66f : 0.58f);
+  t.glassHighlight = setAlpha(white, 0.07f);
+  t.glassBorder = setAlpha(white, 0.09f);
+  t.glassShadowNear = Shadow{1.0f, 2.0f, setAlpha(shadowInk, 0.32f)};
+  t.glassShadowFar = Shadow{12.0f, 32.0f, setAlpha(shadowInk, 0.40f)};
+  t.shadowLg = Shadow{24.0f, 64.0f, setAlpha(shadowInk, 0.60f)};
+  t.shadowSm = t.glassShadowNear;
+  t.shadowMd = t.glassShadowFar;
+  t.scrim = rgba(4, 5, 8, 0.60f);
+
+  // ---- fills (translucent white: they work on any glass) ----
+  t.hairline = setAlpha(ink, 0.07f);
+  t.border = setAlpha(ink, 0.10f);
+  t.fillSubtle = setAlpha(ink, 0.05f);
+  t.fillHover = setAlpha(ink, 0.07f);
+  t.fillPressed = setAlpha(ink, 0.11f);
+  // Secondary buttons: dark glass, a step lighter than the card under them.
+  t.controlBg = setAlpha(mix(hex("#24252c"), accent, 0.97f), effect ? 0.84f : 0.72f);
+  t.controlBgHover = setAlpha(mix(hex("#2d2e36"), accent, 0.97f), effect ? 0.90f : 0.82f);
+  t.inputBg = setAlpha(white, 0.045f);
+  t.inputBorder = setAlpha(ink, 0.10f);
+  t.inputBorderHover = setAlpha(ink, 0.17f);
+
+  // ---- accent derivatives ----
+  t.accentText = ensureContrast(accent, darkGlass, white, 4.5f);
+  t.accentSoft = setAlpha(t.accentText, 0.18f);
+  t.accentSoftHover = setAlpha(t.accentText, 0.26f);
+  t.focusRing = setAlpha(t.accentText, 0.35f);
+  {
+    // Text on the accent-soft pill: push accentText toward white until it reads
+    // at 4.5:1 on the hover (strongest) pill, and never dimmer than
+    // textSecondary, so a selected label never looks weaker than its neighbours.
+    auto over = [](ImU32 fg, ImU32 bg) {
+      const float a = static_cast<float>((fg >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;
+      return mix(fg | IM_COL32_A_MASK, bg, a);
+    };
+    const ImU32 pill = over(t.accentSoftHover, darkGlass);
+    ImU32 st = ensureContrast(t.accentText, pill, white, 4.6f);
+    for (int i = 1; i <= 20 && luminance(st) < luminance(t.textSecondary); ++i) st = mix(white, st, 0.05f);
+    t.accentSoftText = st;
+  }
+
+  // ---- opaque surfaces (legacy and ImGui popups) ----
+  t.surface = mix(hex("#1b1c21"), accent, 0.965f);
+  t.surfaceSunken = mix(t.surface, IM_COL32_BLACK, 0.8f);
+  t.surfaceHover = mix(t.surface, white, 0.95f);
+  t.surfaceActive = mix(t.surface, white, 0.9f);
+  t.cardBorder = t.glassBorder;
+
+  // ---- type scale ----
+  TypeScale& ty = t.type;
+  ty.display = style(34.0f, 700, t.textPrimary, 1.15f, -0.8f, true);
+  ty.title = style(28.0f, 700, t.textPrimary, 1.2f, -0.5f);
+  ty.heading = style(15.5f, 600, t.textPrimary, 1.35f, -0.15f);
+  ty.subheading = style(13.5f, 600, t.textPrimary, 1.4f);
+  ty.body = style(13.5f, 400, t.textPrimary, 1.5f);
+  ty.bodyStrong = style(13.5f, 550, t.textPrimary, 1.5f);
+  ty.secondary = style(13.0f, 400, t.textSecondary, 1.45f);
+  ty.caption = style(12.0f, 400, t.textTertiary, 1.4f);
+  ty.label = style(11.0f, 600, t.textTertiary, 1.4f, 0.66f, false, true);
+  ty.stat = style(22.0f, 650, t.textPrimary, 1.2f, -0.3f, true);
+  ty.statSmall = style(15.0f, 600, t.textPrimary, 1.3f, 0.0f, true);
+  ty.button = style(13.0f, 550, t.textPrimary, 1.4f);
+
   g_tokens = t;
   if (ImGui::GetCurrentContext() != nullptr) applyImGuiStyle(g_tokens);
 }
@@ -238,25 +296,44 @@ const Tokens& tokens() {
   return g_tokens;
 }
 
-void drawAppBackground(ImDrawList* dl, ImVec2 min, ImVec2 max) {
-  const Tokens& t = tokens();
-  dl->AddRectFilled(min, max, t.bg);
-  drawBackground(dl, min, max, t.gradient->background);
-  dl->AddRectFilled(min, max, rgba(0, 0, 0, 0.08f));
-  // DecorationOverlay: fixed, full window, z-index -1, pointer-events none: over
-  // the body gradient, under everything else (the opaque sidebar included).
-  drawActiveThemeScene(dl, min, max);
-}
-
-void drawSidebarBackground(ImDrawList* dl, ImVec2 min, ImVec2 max) {
-  const Tokens& t = tokens();
-  drawBackground(dl, min, max, t.gradient->background);
-  dl->AddRectFilled(min, max, rgba(0, 0, 0, 0.32f));
-}
-
 void fillAccentGradient(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, ImDrawFlags flags) {
   const Tokens& t = tokens();
   fillRoundedGradient(dl, min, max, rounding, 135.0f, t.accent, t.accent2, flags);
+}
+
+void fillAccentSheen(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, float alpha, ImDrawFlags flags) {
+  const Tokens& t = tokens();
+  fillRoundedGradient(dl, min, max, rounding, 135.0f, withAlpha(t.accent, alpha), withAlpha(mix(t.accent, t.accent2, 0.45f), alpha),
+                      flags);
+  const float h = max.y - min.y;
+  if (h < 3.0f) return;
+  // Top sheen: white 16% fading out by mid-height.
+  ImDrawFlags top = ImDrawFlags_RoundTop;
+  if (flags & ImDrawFlags_RoundMask_) {
+    top = flags & (ImDrawFlags_RoundTopLeft | ImDrawFlags_RoundTopRight);
+    if (top == 0) top = ImDrawFlags_RoundNone;
+  }
+  const float sheenH = h * 0.55f;
+  const int v0 = dl->VtxBuffer.Size;
+  dl->AddRectFilled(min, ImVec2(max.x, min.y + sheenH), IM_COL32_WHITE, std::min(rounding, sheenH), top);
+  for (int i = v0; i < dl->VtxBuffer.Size; ++i) {
+    ImDrawVert& v = dl->VtxBuffer[i];
+    const float k = std::clamp(1.0f - (v.pos.y - min.y) / sheenH, 0.0f, 1.0f);
+    const float a = static_cast<float>((v.col >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;  // keeps AA fringes
+    v.col = setAlpha(IM_COL32_WHITE, 0.16f * alpha * k * a);
+  }
+  // 1px inner top highlight.
+  if (h >= 12.0f && rounding <= h * 0.5f + 0.5f) {
+    const int v1 = dl->VtxBuffer.Size;
+    dl->AddRect(ImVec2(min.x + 0.5f, min.y + 0.5f), ImVec2(max.x - 0.5f, max.y - 0.5f), IM_COL32_WHITE, std::max(0.0f, rounding - 0.5f),
+                1.0f, flags);
+    for (int i = v1; i < dl->VtxBuffer.Size; ++i) {
+      ImDrawVert& v = dl->VtxBuffer[i];
+      const float k = std::clamp(1.0f - (v.pos.y - min.y) / std::min(h, 10.0f), 0.0f, 1.0f);
+      const float a = static_cast<float>((v.col >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;
+      v.col = setAlpha(IM_COL32_WHITE, 0.32f * alpha * k * a);
+    }
+  }
 }
 
 }  // namespace shiba::ui

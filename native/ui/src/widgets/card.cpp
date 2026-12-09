@@ -5,6 +5,7 @@
 
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/theme.hpp"
 #include "util.hpp"
@@ -37,7 +38,7 @@ ImGuiID beginCard(const char* idStr, const CardOptions& o) {
   f.width = o.width > 0 ? o.width : std::max(1.0f, ImGui::GetContentRegionAvail().x);
   // Hover is decided from last frame's rectangle, so the content can move with the lift.
   const bool wasHovered = window->StateStorage.GetBool(id, false);
-  f.lift = o.lift ? tween(id + 7, wasHovered ? -4.0f : 0.0f, 180, Ease::Spring) : 0.0f;
+  f.lift = o.lift ? tween(id + 7, wasHovered ? -2.0f : 0.0f, 160, Ease::Spring) : 0.0f;
   f.savedContentMaxX = window->ContentRegionRect.Max.x;
   f.savedWorkMaxX = window->WorkRect.Max.x;
   g_stack.push_back(std::move(f));
@@ -68,16 +69,30 @@ bool endCard() {
   const Tokens& t = tokens();
   const float rounding = f.o.rounding > 0 ? f.o.rounding : t.radiusLg;
   const ImVec2 min(card.Min.x, card.Min.y + f.lift), max(card.Max.x, card.Max.y + f.lift);
-  const float liftT = f.o.lift ? -f.lift / 4.0f : 0.0f;
-  drawShadow(window->DrawList, min, max, rounding, t.shadowSm);
-  if (liftT > 0) {
-    Shadow md = t.shadowMd;
-    md.color = withAlpha(md.color, liftT);
-    drawShadow(window->DrawList, min, max, rounding, md);
+  const float liftT = f.o.lift ? -f.lift / 2.0f : 0.0f;
+  ImDrawList* dl = window->DrawList;
+  if (f.o.glass) {
+    GlassStyle gs;
+    gs.level = f.o.level;
+    gs.rounding = rounding;
+    gs.elevation = liftT;
+    gs.highlight = f.o.background == 0;
+    glassPanel(dl, min, max, gs);
+    if (f.o.background) {
+      dl->AddRectFilled(min, max, f.o.background, rounding);
+      drawInnerHighlight(dl, min, max, rounding, t.glassHighlight);
+      dl->AddRect(min, max, t.glassBorder, rounding, 1.0f);
+    }
+  } else {
+    drawGlassShadow(dl, min, max, rounding, 1.0f, liftT);
+    dl->AddRectFilled(min, max, f.o.background ? f.o.background : t.surface, rounding);
+    drawInnerHighlight(dl, min, max, rounding, t.glassHighlight);
+    dl->AddRect(min, max, t.glassBorder, rounding, 1.0f);
   }
-  const ImU32 bg = f.o.background ? f.o.background : t.surface;
-  window->DrawList->AddRectFilled(min, max, bg, rounding);
-  window->DrawList->AddRect(min, max, mix(bg, IM_COL32_BLACK, 0.75f), rounding, 1.0f);
+  if (f.o.hoverHighlight) {
+    const float ht = tween(f.id + 9, window->StateStorage.GetBool(f.id, false) ? 1.0f : 0.0f, 140, Ease::Ease);
+    if (ht > 0) dl->AddRectFilled(min, max, withAlpha(t.fillHover, ht), rounding);
+  }
   f.splitter.Merge(window->DrawList);
 
   // Reserve the card's box in the outer group, then hit-test it.
@@ -94,5 +109,12 @@ bool endCard() {
   }
   return hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !ImGui::IsAnyItemActive();
 }
+
+ImGuiID beginGlassCard(const char* id, CardOptions options) {
+  options.lift = false;
+  return beginCard(id, options);
+}
+
+bool endGlassCard() { return endCard(); }
 
 }  // namespace shiba::ui

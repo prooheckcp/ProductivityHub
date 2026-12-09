@@ -112,7 +112,7 @@ PdfView::~PdfView() = default;
 
 const std::string& PdfView::path() const { return state_->storedPath; }
 
-void PdfView::draw(const char* idStr, float height) {
+void PdfView::draw(const char* idStr, float height, bool roundTop) {
   ImGuiWindow* window = ImGui::GetCurrentWindow();
   if (window->SkipItems) return;
   State& s = *state_;
@@ -122,11 +122,16 @@ void PdfView::draw(const char* idStr, float height) {
   const ImVec2 o = window->DC.CursorPos;
   ImDrawList* dl = window->DrawList;
 
-  // Toolbar (Chromium viewer colours).
-  const ImU32 barBg = hex("#323639"), viewerBg = hex("#525659"), white = IM_COL32(241, 241, 241, 255);
-  dl->AddRectFilled(o, ImVec2(o.x + width, o.y + kBarH), barBg);
+  // Toolbar: a quiet strip on the block's glass (subtle fill + hairline); the
+  // page column below is a slightly deeper well so the white pages stand out.
+  const ImU32 barBg = t.fillSubtle, viewerBg = t.fillPressed, white = t.textPrimary;
+  const float r = std::max(0.0f, t.radiusSm - 1.0f);  // sits inside a radiusSm box with a 1px border
+  dl->AddRectFilled(o, ImVec2(o.x + width, o.y + kBarH), barBg, roundTop ? r : 0.0f, roundTop ? ImDrawFlags_RoundTop : 0);
+  dl->AddRectFilled(ImVec2(o.x, o.y + kBarH), ImVec2(o.x + width, o.y + height), viewerBg, r, ImDrawFlags_RoundBottom);
+  dl->AddLine(ImVec2(o.x, o.y + kBarH - 0.5f), ImVec2(o.x + width, o.y + kBarH - 0.5f), t.hairline);
   const int pageCount = static_cast<int>(s.pageSizes.size());
-  const TextStyle barText{12.5f, 550, white, 1.5f};
+  TextStyle barText{12.5f, 550, t.textSecondary, 1.5f};
+  barText.tabular = true;
   if (s.status == State::Status::Ready)
     drawText(dl, ImVec2(o.x + 14, o.y + (kBarH - 18.75f) * 0.5f),
              std::to_string(s.currentPage) + " / " + std::to_string(pageCount), barText);
@@ -135,7 +140,7 @@ void PdfView::draw(const char* idStr, float height) {
     const bool clicked = ImGui::InvisibleButton(bid, ImVec2(w, kBarH - 12));
     const bool hov = ImGui::IsItemHovered();
     if (hov) {
-      dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 30), 14.0f);
+      dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), t.fillHover, t.radiusSm);
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     }
     const float tw = textSize(label, 15.0f, 500).x;
@@ -147,7 +152,8 @@ void PdfView::draw(const char* idStr, float height) {
   {
     const std::string pct = std::to_string(static_cast<int>(std::round(s.zoom * 100))) + "%";
     const float tw = textSize(pct, 12.5f, 550).x;
-    dl->AddRectFilled(ImVec2(cx - 36, o.y + 9), ImVec2(cx + 36, o.y + kBarH - 9), IM_COL32(0, 0, 0, 60), 3.0f);
+    dl->AddRectFilled(ImVec2(cx - 36, o.y + 9), ImVec2(cx + 36, o.y + kBarH - 9), t.inputBg, t.radiusXs);
+    dl->AddRect(ImVec2(cx - 36, o.y + 9), ImVec2(cx + 36, o.y + kBarH - 9), t.inputBorder, t.radiusXs, 1.0f);
     drawText(dl, ImVec2(cx - tw * 0.5f, o.y + (kBarH - 18.75f) * 0.5f), pct, barText);
   }
   if (barButton("##zin", cx + 42, "+", 28)) s.zoom = std::min(4.0f, s.zoom + 0.25f);
@@ -155,7 +161,7 @@ void PdfView::draw(const char* idStr, float height) {
     ImGui::SetCursorScreenPos(ImVec2(o.x + width - 14 - 28, o.y + 6));
     if (ImGui::InvisibleButton("##fit", ImVec2(28, kBarH - 12))) s.zoom = 1.0f;
     if (ImGui::IsItemHovered()) {
-      dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), IM_COL32(255, 255, 255, 30), 14.0f);
+      dl->AddRectFilled(ImGui::GetItemRectMin(), ImGui::GetItemRectMax(), t.fillHover, t.radiusSm);
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       ImGui::SetTooltip("Fit to width");
     }
@@ -168,7 +174,7 @@ void PdfView::draw(const char* idStr, float height) {
   // Scrolling page column.
   const float bodyH = std::max(40.0f, height - kBarH);
   ImGui::SetCursorScreenPos(ImVec2(o.x, o.y + kBarH));
-  ImGui::PushStyleColor(ImGuiCol_ChildBg, viewerBg);
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, 0);  // the well is drawn above, with rounded corners
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::BeginChild("##pages", ImVec2(width, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_HorizontalScrollbar);
   ImGui::PopStyleVar();
@@ -177,7 +183,7 @@ void PdfView::draw(const char* idStr, float height) {
   if (s.status != State::Status::Ready) {
     const char* msg = s.status == State::Status::Loading ? "Loading\xE2\x80\xA6" : "This PDF could not be opened.";
     const float tw = textSize(msg, 13.0f, 500).x;
-    drawText(cdl, ImVec2(o.x + (width - tw) * 0.5f, o.y + kBarH + bodyH * 0.5f - 10), msg, TextStyle{13.0f, 500, white, 1.5f});
+    drawText(cdl, ImVec2(o.x + (width - tw) * 0.5f, o.y + kBarH + bodyH * 0.5f - 10), msg, TextStyle{13.0f, 500, t.textSecondary, 1.5f});
     ImGui::EndChild();
     ImGui::PopStyleColor();
     ImGui::SetCursorScreenPos(o);
@@ -267,8 +273,9 @@ void PdfView::draw(const char* idStr, float height) {
   for (int i = std::max(0, firstVisible); i >= 0 && i <= lastVisible; ++i) {
     const float ph = std::floor(pageW * s.pageSizes[i].y / std::max(1.0f, s.pageSizes[i].x));
     const ImVec2 a(origin.x + left, origin.y + tops[i]), b(a.x + pageW, a.y + ph);
-    drawShadow(cdl, a, b, 0.0f, Shadow{2.0f, 6.0f, rgba(0, 0, 0, 0.35f)});
-    cdl->AddRectFilled(a, b, IM_COL32_WHITE);
+    drawShadow(cdl, a, b, 2.0f, t.glassShadowNear);
+    drawShadow(cdl, a, b, 2.0f, t.glassShadowFar);
+    cdl->AddRectFilled(a, b, IM_COL32_WHITE, 2.0f);  // paper stays white
     auto it = s.pages.find(i);
     if (it != s.pages.end() && it->second.tex) drawImage(cdl, *it->second.tex, a, b, ImageFit::Fill);
   }

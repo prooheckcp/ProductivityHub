@@ -28,14 +28,16 @@ namespace cg = core::calgrid;
 constexpr float kFont = 12.5f;
 constexpr int kWeight = 550;
 
-// The box every field draws: surface, 1px border (accent while open/focused).
-void fieldBox(ImDrawList* dl, const ImRect& bb, bool focused, float alpha = 1.0f) {
+// The box every field draws: sunken glass, input border (hover darkens it),
+// accent border + 3px focus ring while open.
+void fieldBox(ImDrawList* dl, const ImRect& bb, bool focused, float alpha = 1.0f, float hover = 0.0f) {
   const Tokens& t = tokens();
-  dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.surface, alpha), t.radiusSm);
-  dl->AddRect(bb.Min, bb.Max, withAlpha(focused ? t.accent : t.border, alpha), t.radiusSm, 1.0f);
+  dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.inputBg, alpha), t.radiusMd);
+  const ImU32 border = focused ? t.accentText : detail::lerpColor(t.inputBorder, t.inputBorderHover, hover);
+  dl->AddRect(bb.Min, bb.Max, withAlpha(border, alpha), t.radiusMd, 1.0f);
   if (focused)
-    dl->AddRect(ImVec2(bb.Min.x - 2, bb.Min.y - 2), ImVec2(bb.Max.x + 2, bb.Max.y + 2), setAlpha(t.accent, 0.4f),
-                t.radiusSm + 2, 2.0f);
+    dl->AddRect(ImVec2(bb.Min.x - 2.5f, bb.Min.y - 2.5f), ImVec2(bb.Max.x + 2.5f, bb.Max.y + 2.5f), t.focusRing,
+                t.radiusMd + 2.5f, 3.0f);
 }
 
 bool parseYmd(const std::string& s, int* y, int* m, int* d) {
@@ -108,20 +110,20 @@ bool formSelect(const char* idStr, int* current, const std::vector<std::string>&
   const bool open = ImGui::IsPopupOpen(popupId.c_str());
   const float alpha = disabled ? 0.55f : 1.0f;
   ImDrawList* dl = window->DrawList;
-  fieldBox(dl, bb, open, alpha);
+  fieldBox(dl, bb, open, alpha, detail::interaction(id, hovered, held).hover);
   const std::string label = *current >= 0 && *current < static_cast<int>(items.size()) ? items[static_cast<size_t>(*current)] : "";
   const float chevronX = bb.Max.x - 1 - 10.0f - 12.0f;
   drawText(dl, ImVec2(bb.Min.x + 11.0f, bb.Min.y + 9.0f), ellipsize(label, chevronX - 6 - bb.Min.x - 11.0f, kFont, kWeight),
            TextStyle{kFont, kWeight, withAlpha(t.textPrimary, alpha), 1.5f});
   drawIcon(dl, IconId::ChevronDown, ImVec2(chevronX, bb.Min.y + (kFieldHeight - 12.0f) * 0.5f), 12.0f,
-           withAlpha(t.textSecondary, alpha));
+           withAlpha(t.textTertiary, alpha));
   if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
   bool changed = false;
   detail::PanelStyle ps;
   ps.width = width;
   ps.padding = ImVec2(4, 4);
-  ps.rounding = 8.0f;
+  ps.rounding = 12.0f;
   if (detail::beginPanelPopup(popupId.c_str(), ImVec2(bb.Min.x, bb.Max.y + 4), ps)) {
     const float itemH = kFont * 1.5f + 12.0f;
     const float innerW = width - 2 - 8;
@@ -134,10 +136,12 @@ bool formSelect(const char* idStr, int* current, const std::vector<std::string>&
       const bool h = ImGui::IsItemHovered();
       ImGui::PopID();
       const bool sel = static_cast<int>(i) == *current;
-      if (h || sel) mdl->AddRectFilled(r.Min, r.Max, h ? t.surfaceHover : t.surfaceSunken, 6.0f);
+      if (sel) mdl->AddRectFilled(r.Min, r.Max, detail::styleAlpha(h ? t.accentSoftHover : t.accentSoft), t.radiusSm);
+      else if (h) mdl->AddRectFilled(r.Min, r.Max, detail::styleAlpha(withAlpha(t.fillHover, 1.4f)), t.radiusSm);
       if (h) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-      drawText(mdl, ImVec2(r.Min.x + 8.0f, r.Min.y + 6.0f), ellipsize(items[i], innerW - 16.0f, kFont, kWeight),
-               TextStyle{kFont, kWeight, t.textPrimary, 1.5f});
+      drawText(mdl, ImVec2(r.Min.x + 8.0f, r.Min.y + 6.0f), ellipsize(items[i], innerW - 16.0f - (sel ? 18.0f : 0.0f), kFont, kWeight),
+               TextStyle{kFont, sel ? 600 : kWeight, sel ? t.accentText : t.textPrimary, 1.5f});
+      if (sel) drawIcon(mdl, IconId::Check, ImVec2(r.Max.x - 8.0f - 13.0f, r.Min.y + (itemH - 13.0f) * 0.5f), 13.0f, t.accentText);
       if (clicked) {
         if (*current != static_cast<int>(i)) changed = true;
         *current = static_cast<int>(i);
@@ -170,38 +174,38 @@ bool dateField(const char* idStr, std::string* ymd, float width) {
   }
   const bool open = ImGui::IsPopupOpen(popupId.c_str());
   ImDrawList* dl = window->DrawList;
-  fieldBox(dl, bb, open);
+  fieldBox(dl, bb, open, 1.0f, detail::interaction(id, hovered, held).hover);
   const std::string shown = hasValue ? dateInputDisplay(y, m - 1, d) : dateInputPlaceholder();
   drawText(dl, ImVec2(bb.Min.x + 11.0f, bb.Min.y + 9.0f), ellipsize(shown, width - 22 - 20, kFont, kWeight),
            TextStyle{kFont, kWeight, hasValue ? t.textPrimary : t.textTertiary, 1.5f});
   drawIcon(dl, IconId::Calendar, ImVec2(bb.Max.x - 11.0f - 14.0f, bb.Min.y + (kFieldHeight - 14.0f) * 0.5f), 14.0f,
-           t.textSecondary);
+           t.textTertiary);
   if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
 
   bool changed = false;
   detail::PanelStyle ps;
   ps.width = 236.0f;
   ps.padding = ImVec2(10, 10);
-  ps.rounding = 10.0f;
+  ps.rounding = 12.0f;
   if (detail::beginPanelPopup(popupId.c_str(), ImVec2(bb.Min.x, bb.Max.y + 4), ps)) {
     auto& [py, pm] = g_pickerMonth[id];
     ImDrawList* pdl = ImGui::GetWindowDrawList();
     const ImVec2 p0 = ImGui::GetCursorScreenPos();
     const float innerW = ps.width - 2 - 20;
     const TimeMs monthStart = core::fromLocal(py, pm, 1);
-    drawText(pdl, p0, formatViewTitle(cg::CalendarViewMode::Month, monthStart), TextStyle{13.0f, 650, t.textPrimary, 1.5f});
+    drawText(pdl, p0, formatViewTitle(cg::CalendarViewMode::Month, monthStart), t.type.subheading);
     // ‹ › month steps
     BoxStyle step;
     step.padding = ImVec2(0, 0);
     step.width = 24.0f;
     step.height = 22.0f;
-    step.radius = 6.0f;
+    step.radius = t.radiusXs;
     step.fontSize = 15.0f;
     step.weight = 500;
     step.lineHeight = 1.0f;
     step.text = t.textSecondary;
     step.textHover = t.textPrimary;
-    step.bgHover = t.surfaceHover;
+    step.bgHover = t.fillHover;
     ImGui::SetCursorScreenPos(ImVec2(p0.x + innerW - 50.0f, p0.y - 1.0f));
     if (boxButton("##prev", "‹", step)) {
       if (--pm < 0) {
@@ -222,7 +226,7 @@ bool dateField(const char* idStr, std::string* ymd, float width) {
       const std::string lbl = std::string(cg::kWeekdayLabels[static_cast<size_t>(i)]).substr(0, 2);
       const float w = textWidth(lbl, 10.5f, 600);
       drawText(pdl, ImVec2(std::round(p0.x + cell * static_cast<float>(i) + (cell - w) * 0.5f), gy), lbl,
-               TextStyle{10.5f, 600, t.textTertiary, 1.5f});
+               TextStyle{10.5f, 600, t.textTertiary, 1.5f, false, 0.0f, false, 0.0f, false, 1.0f, 0.3f});
     }
     gy += 20.0f;
     const TimeMs gridStart = cg::monthGridStart(monthStart);
@@ -239,12 +243,16 @@ bool dateField(const char* idStr, std::string* ymd, float width) {
       const ImVec2 c = r.GetCenter();
       ImU32 col = dt.month == pm ? t.textPrimary : t.textTertiary;
       if (selected) {
-        fillAccentGradient(pdl, ImVec2(c.x - 11, c.y - 11), ImVec2(c.x + 11, c.y + 11), 999.0f);
+        fillAccentSheen(pdl, ImVec2(c.x - 11, c.y - 11), ImVec2(c.x + 11, c.y + 11), 11.0f);
         col = t.accentContrast;
       } else if (h.hovered) {
-        pdl->AddCircleFilled(c, 11.0f, t.surfaceHover, 24);
+        pdl->AddCircleFilled(c, 11.0f, t.fillHover, 24);
       }
-      if (!selected && cg::isToday(day, now)) pdl->AddCircle(c, 11.0f, t.accent, 24, 1.0f);
+      const bool isToday = !selected && cg::isToday(day, now);
+      if (isToday) {
+        pdl->AddCircle(c, 10.5f, t.accentText, 24, 1.0f);
+        col = t.accentText;
+      }
       if (h.hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
       const std::string num = std::to_string(dt.day);
       const float w = textWidth(num, 12.0f, 550);

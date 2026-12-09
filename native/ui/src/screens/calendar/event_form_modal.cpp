@@ -12,6 +12,7 @@
 #include "shiba/core/logic/calendar_recurrence.hpp"
 #include "shiba/core/logic/catalogs.hpp"
 #include "shiba/ui/draw.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
 #include "shiba/ui/theme.hpp"
@@ -83,18 +84,20 @@ BoxStyle toggleStyle(bool active, float width) {
   const Tokens& t = tokens();
   BoxStyle s;
   s.padding = ImVec2(10, 7);
-  s.radius = t.radiusSm;
+  s.radius = t.radiusMd;
   s.fontSize = 12.5f;
   s.weight = 600;
   s.width = width;
-  s.border = active ? t.accent : t.border;
-  s.bg = active ? mix(t.accent, t.surface, 0.10f) : t.surface;
-  s.bgHover = active ? s.bg : t.surfaceHover;
-  s.text = active ? t.accent : t.textSecondary;
+  // Selected: accent-soft with an accent hairline; resting: neutral fill.
+  s.border = active ? mix(t.accentText, t.inputBorder, 0.45f) : t.hairline;
+  s.bg = active ? t.accentSoft : t.fillSubtle;
+  s.bgHover = active ? t.accentSoftHover : t.fillPressed;
+  s.text = active ? t.accentText : t.textSecondary;
+  s.textHover = active ? t.accentText : t.textPrimary;
   return s;
 }
 
-void hint(const std::string& s) { text(s, TextStyle{11.5f, 500, tokens().textTertiary, 1.45f, true}); }
+void hint(const std::string& s) { text(s, TextStyle{11.5f, 450, tokens().textTertiary, 1.45f, true}); }
 
 // .form-field label (no trailing gap: callers add it).
 void fieldLabelAt(ImVec2 p, const char* label) {
@@ -400,9 +403,9 @@ void EventFormModal::draw(const std::vector<CalendarCollection>& calendars, cons
           s.radius = t.radiusSm;
           s.fontSize = 11.5f;
           s.weight = 600;
-          s.border = active ? 0 : t.border;
-          s.bg = t.surface;
-          s.bgHover = t.surfaceHover;
+          s.border = active ? 0 : t.hairline;
+          s.bg = t.fillSubtle;
+          s.bgHover = t.fillPressed;
           s.text = active ? t.accentContrast : t.textSecondary;
           s.gradient = active;
           s.height = 11.5f * 1.5f + 12.0f + 2.0f;
@@ -455,8 +458,8 @@ void EventFormModal::draw(const std::vector<CalendarCollection>& calendars, cons
     ImGui::EndGroup();
     const float bottom = ImGui::GetItemRectMax().y + 13.0f;
     split.SetCurrentChannel(dl, 0);
-    dl->AddRectFilled(p, ImVec2(p.x + W, bottom), t.surfaceSunken, t.radiusSm);
-    dl->AddRect(p, ImVec2(p.x + W, bottom), t.border, t.radiusSm, 1.0f);
+    dl->AddRectFilled(p, ImVec2(p.x + W, bottom), t.fillSubtle, t.radiusMd);
+    dl->AddRect(p, ImVec2(p.x + W, bottom), t.hairline, t.radiusMd, 1.0f);
     split.Merge(dl);
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(ImVec2(W, bottom - p.y));
@@ -477,10 +480,11 @@ void EventFormModal::draw(const std::vector<CalendarCollection>& calendars, cons
       s.radius = 999.0f;
       s.fontSize = 11.5f;
       s.weight = 600;
-      s.border = active ? t.accent : t.border;
-      s.bg = active ? mix(t.accent, t.surface, 0.12f) : t.surface;
-      s.bgHover = active ? s.bg : t.surfaceHover;
-      s.text = active ? t.accent : t.textSecondary;
+      s.border = active ? mix(t.accentText, t.inputBorder, 0.45f) : t.hairline;
+      s.bg = active ? t.accentSoft : t.fillSubtle;
+      s.bgHover = active ? t.accentSoftHover : t.fillPressed;
+      s.text = active ? t.accentText : t.textSecondary;
+      s.textHover = active ? t.accentText : t.textPrimary;
       const ImVec2 sz = boxSize(preset.label, s);
       if (x > x0 && x + sz.x > x0 + W) {
         x = x0;
@@ -520,14 +524,13 @@ void EventFormModal::draw(const std::vector<CalendarCollection>& calendars, cons
         const ImVec2 p = w->DC.CursorPos;
         const float h = 12.0f * 1.5f + 8.0f + 2.0f;
         const ImRect li(p, ImVec2(p.x + W, p.y + h));
-        dl->AddRectFilled(li.Min, li.Max, t.surfaceSunken, t.radiusSm);
-        dl->AddRect(li.Min, li.Max, t.border, t.radiusSm, 1.0f);
+        dl->AddRectFilled(li.Min, li.Max, t.fillSubtle, t.radiusSm);
         ImGui::PushID(task.id.c_str());
         const ImRect removeR(ImVec2(li.Max.x - 7.0f - 18.0f, li.GetCenter().y - 9.0f), ImVec2(li.Max.x - 7.0f, li.GetCenter().y + 9.0f));
         const ImRect nameR(ImVec2(p.x + 7.0f, p.y + 5.0f), ImVec2(removeR.Min.x - 6.0f, li.Max.y - 5.0f));
         const Hit nh = hitRect("##open", nameR);
         const bool done = task.status == TaskStatus::Finished;
-        ImU32 col = done ? t.textTertiary : (nh.hovered ? t.accent : t.textPrimary);
+        ImU32 col = done ? t.textTertiary : (nh.hovered ? t.accentText : t.textPrimary);
         float tx = nameR.Min.x;
         if (done) {
           drawIcon(dl, IconId::Check, ImVec2(tx, nameR.GetCenter().y - 5.5f), 11.0f, col);
@@ -546,7 +549,7 @@ void EventFormModal::draw(const std::vector<CalendarCollection>& calendars, cons
         if (nh.pressed && cb.onOpenTask) cb.onOpenTask(task.id);
         const Hit rh = hitRect("##unlink", removeR);
         if (rh.hovered) {
-          dl->AddCircleFilled(removeR.GetCenter(), 9.0f, t.surfaceActive, 20);
+          dl->AddCircleFilled(removeR.GetCenter(), 9.0f, t.dangerSoft, 20);
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         }
         const float xw = textWidth("×", 15.0f, 400);
@@ -578,9 +581,11 @@ void EventFormModal::draw(const std::vector<CalendarCollection>& calendars, cons
                                                          : static_cast<float>(matches.size()) * itemH +
                                                                static_cast<float>(matches.size() - 1) * 3.0f);
       const ImRect box(p, ImVec2(p.x + W, p.y + listH));
-      drawShadow(dl, box.Min, box.Max, t.radiusSm, t.shadowSm);
-      dl->AddRectFilled(box.Min, box.Max, t.surface, t.radiusSm);
-      dl->AddRect(box.Min, box.Max, t.border, t.radiusSm, 1.0f);
+      // An inline popover inside the modal's glass: near-opaque raised tint (no nested blur).
+      drawGlassShadow(dl, box.Min, box.Max, t.radiusMd);
+      dl->AddRectFilled(box.Min, box.Max, t.glassTintRaised, t.radiusMd);
+      drawInnerHighlight(dl, box.Min, box.Max, t.radiusMd, t.glassHighlight);
+      dl->AddRect(box.Min, box.Max, t.glassBorder, t.radiusMd, 1.0f);
       if (matches.empty()) {
         drawText(dl, ImVec2(p.x + 5.0f + 7.0f, p.y + 5.0f + 5.0f), "No matching tasks",
                  TextStyle{11.5f, 400, t.textTertiary, 1.5f});
@@ -593,7 +598,7 @@ void EventFormModal::draw(const std::vector<CalendarCollection>& calendars, cons
         const Hit h = hitRect("##result", r);
         ImGui::PopID();
         if (h.hovered) {
-          dl->AddRectFilled(r.Min, r.Max, t.surfaceHover, 5.0f);
+          dl->AddRectFilled(r.Min, r.Max, withAlpha(t.fillHover, 1.4f), t.radiusSm);
           ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         }
         drawText(dl, ImVec2(r.Min.x + 7.0f, r.Min.y + 5.0f), ellipsize(task->name, r.GetWidth() - 14.0f, 12.0f, 550),
@@ -630,8 +635,11 @@ void EventFormModal::draw(const std::vector<CalendarCollection>& calendars, cons
   {
     const ImVec2 p = w->DC.CursorPos;
     const float h = 12.5f * 1.5f + 16.0f;
-    dl->AddRectFilled(p, ImVec2(p.x + W, p.y + h), effectiveColor, t.radiusSm);
-    dl->AddRectFilled(ImVec2(p.x + 3.0f, p.y), ImVec2(p.x + W, p.y + h), t.surfaceSunken, t.radiusSm, ImDrawFlags_RoundRight);
+    // The block chip look: a soft wash of the colour with a solid leading bar.
+    dl->AddRectFilled(p, ImVec2(p.x + W, p.y + h), setAlpha(effectiveColor, t.dark ? 0.24f : 0.15f), t.radiusSm);
+    dl->PushClipRect(p, ImVec2(p.x + 3.0f, p.y + h), true);
+    dl->AddRectFilled(p, ImVec2(p.x + W, p.y + h), effectiveColor, t.radiusSm, ImDrawFlags_RoundLeft);
+    dl->PopClipRect();
     dl->AddCircleFilled(ImVec2(p.x + 3.0f + 10.0f + 4.0f, p.y + h * 0.5f), 4.0f, effectiveColor, 16);
     const std::string shown = trim(title_).empty() ? std::string("Untitled event") : trim(title_);
     drawText(dl, ImVec2(p.x + 3.0f + 10.0f + 8.0f + 8.0f, p.y + 8.0f), ellipsize(shown, W - 40.0f, 12.5f, 600),

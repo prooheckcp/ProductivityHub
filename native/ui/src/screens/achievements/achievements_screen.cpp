@@ -65,12 +65,17 @@ void achievementCard(const AchievementSummary& a) {
   const bool unlocked = a.unlockedAt.has_value();
   const ImVec2 start = window->DC.CursorPos;
   const float avail = ImGui::GetContentRegionAvail().x;
-  // Icon: 40px, radius md; accent gradient once unlocked, with the check badge.
+  // Locked cards keep their glass at full strength and mute the content instead
+  // (opacity .6 on the whole card would wash the glass out).
+  const int vtx = dl->VtxBuffer.Size;
+  // Icon: 40px, radius md; accent fill once unlocked, with the check badge.
   const ImVec2 icoMax(start.x + 40, start.y + 40);
-  if (unlocked)
-    fillAccentGradient(dl, start, icoMax, t.radiusMd);
-  else
-    dl->AddRectFilled(start, icoMax, t.surfaceSunken, t.radiusMd);
+  if (unlocked) {
+    fillAccentSheen(dl, start, icoMax, t.radiusMd);
+  } else {
+    dl->AddRectFilled(start, icoMax, t.fillSubtle, t.radiusMd);
+    dl->AddRect(start, icoMax, t.hairline, t.radiusMd, 1.0f);
+  }
   drawIcon(dl, categoryIcon(a.category), ImVec2(start.x + 10, start.y + 10), 20.0f, unlocked ? t.accentContrast : t.textTertiary);
   if (unlocked) drawCheckBadge(dl, ImVec2(start.x + 40 + 3 - 8, start.y + 40 + 3 - 8), 16.0f, 10.0f, 2.0f);
 
@@ -80,42 +85,64 @@ void achievementCard(const AchievementSummary& a) {
   ImGui::SetCursorScreenPos(ImVec2(bx, start.y));
   const float savedMax = window->ContentRegionRect.Max.x;
   ImGui::BeginGroup();
-  text(a.title, TextStyle{13.5f, 650, t.textPrimary, 1.5f, true, bw});
-  gap(2);
-  text(a.description, TextStyle{12.0f, 400, t.textSecondary, 1.5f, true, bw});
+  TextStyle ts = t.type.subheading;
+  ts.wrap = true;
+  ts.wrapWidth = bw;
+  text(a.title, ts);
+  gap(space::x0_5);
+  TextStyle ds = t.type.caption;
+  ds.color = t.textSecondary;
+  ds.lineHeight = 1.45f;
+  ds.wrap = true;
+  ds.wrapWidth = bw;
+  text(a.description, ds);
   const std::string reward = rewardFor(a.id);
   if (!reward.empty()) {
-    gap(6);
+    gap(space::x1_5);
     const std::string label = unlocked ? "Unlocked theme: " + reward : "Reward: unlocks the \"" + reward + "\" theme";
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float lh = 11.5f * 1.5f;
-    drawIcon(dl, IconId::Gift, ImVec2(p.x, p.y + (lh - 12.0f) * 0.5f), 12.0f, t.accent);
+    TextStyle rs = t.type.caption;
+    rs.weight = 600;
+    rs.color = t.accentText;
+    rs.wrap = true;
+    rs.wrapWidth = bw - 17.0f;
+    const float lh = lineBox(rs);
+    drawIcon(dl, IconId::Gift, ImVec2(p.x, std::round(p.y + (lh - 12.0f) * 0.5f)), 12.0f, t.accentText);
     ImGui::SetCursorScreenPos(ImVec2(p.x + 17.0f, p.y));
-    text(label, TextStyle{11.5f, 600, t.accent, 1.5f, true, bw - 17.0f});
+    text(label, rs);
   }
   if (!unlocked) {
-    gap(10);
+    gap(space::x3);
     const std::string label = formatAmount(a.category, static_cast<double>(std::min(a.current, a.threshold))) + " / " +
                               formatAmount(a.category, static_cast<double>(a.threshold));
-    const float lw = textSize(label, 11.0f, 600).x;
+    TextStyle ls = t.type.caption;
+    ls.weight = 600;
+    ls.tabular = true;
+    const float lw = textSize(label, ls).x;
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float lh = 11.0f * 1.5f;
-    const float trackW = bw - lw - 8.0f;
-    const float ty = p.y + (lh - 6.0f) * 0.5f;
-    dl->AddRectFilled(ImVec2(p.x, ty), ImVec2(p.x + trackW, ty + 6.0f), t.surfaceSunken, 3.0f);
+    const float lh = lineBox(ls);
+    const float trackW = bw - lw - space::x2;
+    constexpr float kTrackH = 6.0f;
+    const float ty = std::round(p.y + (lh - kTrackH) * 0.5f);
+    dl->AddRectFilled(ImVec2(p.x, ty), ImVec2(p.x + trackW, ty + kTrackH), t.fillSubtle, kTrackH * 0.5f);
     const float pct = std::round(static_cast<float>(a.progress) * 100.0f) / 100.0f;
-    if (pct > 0) fillAccentGradient(dl, ImVec2(p.x, ty), ImVec2(p.x + trackW * pct, ty + 6.0f), 3.0f);
-    drawText(dl, ImVec2(p.x + trackW + 8.0f, p.y), label, TextStyle{11.0f, 600, t.textTertiary});
+    if (pct > 0)
+      fillAccentSheen(dl, ImVec2(p.x, ty), ImVec2(std::max(p.x + kTrackH, p.x + trackW * pct), ty + kTrackH), kTrackH * 0.5f);
+    drawText(dl, ImVec2(std::round(p.x + trackW + space::x2), p.y), label, ls);
     ImGui::Dummy(ImVec2(bw, lh));
   } else {
-    gap(8);
-    text("Unlocked " + localeDate(*a.unlockedAt), TextStyle{11.5f, 400, t.textTertiary});
+    gap(space::x2);
+    text("Unlocked " + localeDate(*a.unlockedAt), t.type.caption);
   }
   ImGui::EndGroup();
   window->ContentRegionRect.Max.x = savedMax;
   const float h = std::max(40.0f, ImGui::GetItemRectMax().y - start.y);
   ImGui::SetCursorScreenPos(start);
   ImGui::Dummy(ImVec2(avail, h));
+  if (!unlocked) {
+    // Muted, not transparent: text and icon at ~62%.
+    for (int v = vtx; v < dl->VtxBuffer.Size; ++v) dl->VtxBuffer[v].col = withAlpha(dl->VtxBuffer[v].col, 0.62f);
+  }
 }
 
 void drawAchievements(const Route&) {
@@ -129,20 +156,35 @@ void drawAchievements(const Route&) {
     for (const AchievementSummary& s : summaries)
       if (s.category == section.key) items.push_back(&s);
     if (items.empty()) continue;
-    // .achievements-section__title: 13px / 650, uppercase, tertiary, margin-bottom 10.
-    std::string title = section.title;
-    std::transform(title.begin(), title.end(), title.begin(), [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
-    text(title, TextStyle{13.0f, 650, t.textTertiary});
-    gap(10);
-    // grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap 14px.
+    // .achievements-section__title: small caps. It sits on the wallpaper, which
+    // can be busy (effect themes), so it gets a small chrome-glass pill.
+    {
+      ImGuiWindow* window = ImGui::GetCurrentWindow();
+      const TextStyle& ls = t.type.label;
+      const ImVec2 ts = textSize(section.title, ls);
+      const ImVec2 p = window->DC.CursorPos;
+      const float padX = space::x2 + space::x0_5, padY = space::x0_5;
+      const ImVec2 mx(std::round(p.x + ts.x + 2 * padX), std::round(p.y + ts.y + 2 * padY));
+      GlassStyle gs;
+      gs.level = GlassLevel::Chrome;
+      gs.rounding = (mx.y - p.y) * 0.5f;
+      gs.shadow = false;
+      glassPanel(window->DrawList, p, mx, gs);
+      TextStyle lt = ls;
+      lt.color = t.textSecondary;
+      drawText(window->DrawList, ImVec2(p.x + padX, p.y + padY), section.title, lt);
+      ImGui::Dummy(ImVec2(mx.x - p.x, mx.y - p.y));
+    }
+    gap(space::x2);
+    // grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap 16px.
     const float avail = ImGui::GetContentRegionAvail().x;
-    const int columns = std::max(1, static_cast<int>(std::floor((avail + 14.0f) / (260.0f + 14.0f))));
+    const int columns = std::max(1, static_cast<int>(std::floor((avail + space::x4) / (260.0f + space::x4))));
     std::vector<stats::GridCell> cells;
-    for (const AchievementSummary* a : items) cells.push_back({[a] { achievementCard(*a); }, a->unlockedAt ? 1.0f : 0.6f});
+    for (const AchievementSummary* a : items) cells.push_back({[a] { achievementCard(*a); }});
     ImGui::PushID(static_cast<int>(section.key));
-    stats::cardGrid("##grid", columns, 14.0f, cells);
+    stats::cardGrid("##grid", columns, space::x4, cells);
     ImGui::PopID();
-    gap(22);
+    gap(space::x6);
   }
 }
 

@@ -63,8 +63,13 @@ struct PullResult {
 PullResult pullRemote(SupabaseClient& client, const std::string& userId);
 // Upserts {user_id, bundle (cloud form), total_tracked_ms}; on success records
 // the backup time under `sync:last-backup-at:<userId>`.
+// The snapshot can be tens of MB, so the upload gets a long timeout; `cancel`
+// aborts it (app quitting).
 std::optional<std::string> pushRemote(SupabaseClient& client, KeyValueStore& kv, const std::string& userId,
-                                      const nlohmann::json& bundle, int64_t nowMs);
+                                      const nlohmann::json& bundle, int64_t nowMs, const std::atomic<bool>* cancel = nullptr);
+inline constexpr long kBackupUploadTimeoutMs = 10 * 60 * 1000;
+// After a failed snapshot upload, wait before trying again: 15 min, doubling, capped at the backup interval.
+inline constexpr int64_t kBackupRetryBaseMs = 15 * 60 * 1000;
 
 std::string lastBackupKey(const std::string& userId);
 int64_t readLastBackupAt(KeyValueStore& kv, const std::string& userId);
@@ -125,6 +130,7 @@ class PushEngine {
 
  private:
   int64_t now() const;
+  FlushReport flushImpl(bool forceLeaderboards, bool allowBackup);
   std::shared_ptr<SupabaseClient> client_;
   std::string userId_;
   SyncDataSource source_;
@@ -135,6 +141,9 @@ class PushEngine {
   std::atomic<bool> busy_{false};
   int64_t lastLeaderboardAt_ = 0;
   std::string lastBackupSignature_;
+  int backupFailures_ = 0;
+  int64_t backupRetryAt_ = 0;  // no snapshot attempt before this time (after failures)
+  std::atomic<bool> cancelUploads_{false};
   SentRows codingRowsSent_;
   SentRows appRowsSent_;
 

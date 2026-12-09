@@ -11,7 +11,9 @@
 #include "calendar_views.hpp"
 #include "calendar_widgets.hpp"
 #include "shiba/core/logic/catalogs.hpp"
+#include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
 #include "shiba/ui/theme.hpp"
@@ -33,8 +35,9 @@ std::string g_newColor = core::kDefaultCalendarColor;
 void sectionTitle(const char* title) {
   ImGuiWindow* w = ImGui::GetCurrentWindow();
   const ImVec2 p = w->DC.CursorPos;
-  const std::string s = upper(title);
-  drawSpacedText(w->DrawList, p, s, TextStyle{11.0f, 700, tokens().textTertiary, 1.5f}, 0.05f);
+  TextStyle ls = tokens().type.label;  // small caps, tracked
+  ls.lineHeight = 1.5f;
+  drawText(w->DrawList, p, title, ls);
   ImGui::Dummy(ImVec2(1, 11.0f * 1.5f));
   gap(7);
 }
@@ -80,7 +83,8 @@ void calendarRow(const CalendarCollection& calendar, bool deletable, const Sideb
   const ImRect row(ImVec2(p.x - 4.0f, p.y), ImVec2(p.x + width + 4.0f, p.y + kRowH + pickerH));
   ImGui::PushID(calendar.id.c_str());
   const bool rowHovered = ImGui::IsWindowHovered() && row.Contains(ImGui::GetIO().MousePos);
-  if (rowHovered) dl->AddRectFilled(row.Min, row.Max, t.surfaceHover, t.radiusSm);
+  const float rowT = tween(ImGui::GetID("##row-hover"), rowHovered ? 1.0f : 0.0f, 120, Ease::Ease);
+  if (rowT > 0.01f) dl->AddRectFilled(row.Min, row.Max, withAlpha(t.fillHover, rowT), t.radiusSm);
 
   const ImU32 color = paletteColor(calendar.color);
   const float cy = p.y + kRowH * 0.5f;
@@ -88,10 +92,12 @@ void calendarRow(const CalendarCollection& calendar, bool deletable, const Sideb
   const ImRect check(ImVec2(p.x, std::round(cy - 7.5f)), ImVec2(p.x + 15.0f, std::round(cy - 7.5f) + 15.0f));
   const Hit ch = hitRect("##check", check);
   if (calendar.visible) {
-    dl->AddRectFilled(check.Min, check.Max, color, 4.0f);
-    drawIcon(dl, IconId::Check, ImVec2(check.Min.x + 2.0f, check.Min.y + 2.0f), 11.0f, IM_COL32_WHITE);
+    dl->AddRectFilled(check.Min, check.Max, color, 4.5f);
+    drawInnerHighlight(dl, check.Min, check.Max, 4.5f, t.glassHighlight);
+    drawIcon(dl, IconId::Check, ImVec2(check.Min.x + 2.0f, check.Min.y + 2.0f), 11.0f, IM_COL32_WHITE);  // on the calendar colour
   } else {
-    dl->AddRect(ImVec2(check.Min.x + 0.75f, check.Min.y + 0.75f), ImVec2(check.Max.x - 0.75f, check.Max.y - 0.75f), color, 3.5f, 1.5f);
+    dl->AddRectFilled(check.Min, check.Max, t.inputBg, 4.5f);
+    dl->AddRect(ImVec2(check.Min.x + 0.75f, check.Min.y + 0.75f), ImVec2(check.Max.x - 0.75f, check.Max.y - 0.75f), color, 4.0f, 1.5f);
   }
   if (ch.hovered) {
     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -123,9 +129,8 @@ void calendarRow(const CalendarCollection& calendar, bool deletable, const Sideb
     const float th = 9.5f * 1.5f + 2.0f + 2.0f;
     const ImVec2 mn(nameX + nw + 6.0f, std::round(cy - th * 0.5f));
     const ImVec2 mx(mn.x + tagW, mn.y + th);
-    dl->AddRectFilled(mn, mx, t.surfaceSunken, 999.0f);
-    dl->AddRect(mn, mx, t.border, 999.0f, 1.0f);
-    drawSpacedText(dl, ImVec2(mn.x + 6.0f, mn.y + 2.0f), tagText, TextStyle{9.5f, 650, t.textTertiary, 1.5f}, 0.03f);
+    dl->AddRectFilled(mn, mx, t.fillSubtle, t.radiusXs);
+    drawSpacedText(dl, ImVec2(mn.x + 6.0f, mn.y + 2.0f), tagText, TextStyle{9.5f, 650, t.textSecondary, 1.5f}, 0.03f);
   }
 
   // Delete: hidden until the row is hovered so the list stays quiet.
@@ -134,7 +139,7 @@ void calendarRow(const CalendarCollection& calendar, bool deletable, const Sideb
     const Hit dh = hitRect("##delete", del);
     if (rowHovered || dh.hovered) {
       if (dh.hovered) {
-        dl->AddCircleFilled(del.GetCenter(), 10.0f, t.surfaceActive, 24);
+        dl->AddRectFilled(del.Min, del.Max, t.dangerSoft, t.radiusXs);
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
         tooltip("Delete calendar");
       }
@@ -165,7 +170,9 @@ void staticRow(const char* id, const char* label, IconId icon, const char* color
   const ImVec2 p = w->DC.CursorPos;
   const float width = ImGui::GetContentRegionAvail().x;
   const ImRect row(ImVec2(p.x - 4.0f, p.y), ImVec2(p.x + width + 4.0f, p.y + kRowH));
-  if (ImGui::IsWindowHovered() && row.Contains(ImGui::GetIO().MousePos)) dl->AddRectFilled(row.Min, row.Max, t.surfaceHover, t.radiusSm);
+  const bool rowHov = ImGui::IsWindowHovered() && row.Contains(ImGui::GetIO().MousePos);
+  const float rowT = tween(ImGui::GetID((std::string(id) + "-hover").c_str()), rowHov ? 1.0f : 0.0f, 120, Ease::Ease);
+  if (rowT > 0.01f) dl->AddRectFilled(row.Min, row.Max, withAlpha(t.fillHover, rowT), t.radiusSm);
   const float cy = p.y + kRowH * 0.5f;
   const ImU32 color = paletteColor(std::string(colorKey));
   const ImRect check(ImVec2(p.x, std::round(cy - 7.5f)), ImVec2(p.x + 15.0f, std::round(cy - 7.5f) + 15.0f));
@@ -173,10 +180,12 @@ void staticRow(const char* id, const char* label, IconId icon, const char* color
   const Hit ch = hitRect("##check", check);
   ImGui::PopID();
   if (on) {
-    dl->AddRectFilled(check.Min, check.Max, color, 4.0f);
-    drawIcon(dl, IconId::Check, ImVec2(check.Min.x + 2.0f, check.Min.y + 2.0f), 11.0f, IM_COL32_WHITE);
+    dl->AddRectFilled(check.Min, check.Max, color, 4.5f);
+    drawInnerHighlight(dl, check.Min, check.Max, 4.5f, t.glassHighlight);
+    drawIcon(dl, IconId::Check, ImVec2(check.Min.x + 2.0f, check.Min.y + 2.0f), 11.0f, IM_COL32_WHITE);  // on the colour
   } else {
-    dl->AddRect(ImVec2(check.Min.x + 0.75f, check.Min.y + 0.75f), ImVec2(check.Max.x - 0.75f, check.Max.y - 0.75f), color, 3.5f, 1.5f);
+    dl->AddRectFilled(check.Min, check.Max, t.inputBg, 4.5f);
+    dl->AddRect(ImVec2(check.Min.x + 0.75f, check.Min.y + 0.75f), ImVec2(check.Max.x - 0.75f, check.Max.y - 0.75f), color, 4.0f, 1.5f);
   }
   if (ch.hovered) {
     ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
@@ -254,8 +263,8 @@ void calendarSidebar(const ImRect& box, const std::vector<CalendarCollection>& c
     ImGui::EndGroup();
     const float bottom = ImGui::GetItemRectMax().y + 9.0f;
     split.SetCurrentChannel(w->DrawList, 0);
-    w->DrawList->AddRectFilled(p, ImVec2(p.x + width, bottom), t.surfaceSunken, t.radiusSm);
-    w->DrawList->AddRect(p, ImVec2(p.x + width, bottom), t.border, t.radiusSm, 1.0f);
+    w->DrawList->AddRectFilled(p, ImVec2(p.x + width, bottom), t.fillSubtle, t.radiusMd);
+    w->DrawList->AddRect(p, ImVec2(p.x + width, bottom), t.hairline, t.radiusMd, 1.0f);
     split.Merge(w->DrawList);
     ImGui::SetCursorScreenPos(p);
     ImGui::Dummy(ImVec2(width, bottom - p.y));
@@ -281,7 +290,8 @@ void calendarSidebar(const ImRect& box, const std::vector<CalendarCollection>& c
     s.weight = 600;
     s.text = t.textSecondary;
     s.textHover = t.textPrimary;
-    s.bgHover = t.surfaceHover;
+    s.bgHover = t.fillHover;
+    s.radius = t.radiusSm;
     s.icon = IconId::Plus;
     s.iconSize = 13.0f;
     s.centered = false;
@@ -315,10 +325,9 @@ void calendarSidebar(const ImRect& box, const std::vector<CalendarCollection>& c
             "Show task deadlines", a.onToggleTasks);
   gap(7);
   text("Alarms and task deadlines are shown here but edited on their own pages. Deadlines are coloured by priority.",
-       TextStyle{11.5f, 400, t.textTertiary, 1.45f, true});
+       TextStyle{11.5f, 400, t.textSecondary, 1.45f, true});
 
   ImGui::EndChild();
-  dl->AddRect(box.Min, box.Max, t.border, t.radiusMd, 1.0f);
 }
 
 }  // namespace shiba::ui::calendar

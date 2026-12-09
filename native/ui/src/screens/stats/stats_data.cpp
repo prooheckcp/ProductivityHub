@@ -20,6 +20,7 @@
 #include "shiba/core/achievements.hpp"
 #include "shiba/core/app_categories.hpp"
 #include "shiba/core/events.hpp"
+#include "shiba/core/ids.hpp"
 #include "shiba/core/logic/stats.hpp"
 #include "shiba/core/main_queue.hpp"
 #include "shiba/core/stores/achievements.hpp"
@@ -27,9 +28,11 @@
 #include "shiba/core/stores/code_sessions.hpp"
 #include "shiba/core/stores/imported_coding.hpp"
 #include "shiba/core/stores/notes.hpp"
+#include "shiba/core/stores/session_log.hpp"
 #include "shiba/core/stores/timers.hpp"
 #include "shiba/core/stores/todo.hpp"
 #include "shiba/core/time_util.hpp"
+#include "shiba/platform/memory.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/services.hpp"
@@ -139,8 +142,13 @@ struct Snapshot {
   std::vector<Task> tasks;
   std::vector<Note> notes;
   uint32_t loaded = 0;
+  // Where each append-mostly log was last read up to (stores/session_log.hpp):
+  // an app switch adds one row, so a reload reads one row, not 75k.
+  core::SessionLogCursor timerSessionsCursor, appUsageCursor, codingCursor, importedCursor;
   // getAppCategory's cache (appCategory.ts), keyed by appCategoryCacheKey.
   std::unordered_map<std::string, Opt<std::string>> categoryCache;
+  // appUsage[0, categoryScanned) are all in categoryCache.
+  size_t categoryScanned = 0;
 };
 
 Snapshot& snapshot() {
@@ -148,24 +156,49 @@ Snapshot& snapshot() {
   return *s;
 }
 
-// Re-reads the lists in `needed` that changed or were never read. Worker thread.
-void ensureLoaded(Snapshot& s, uint32_t needed) {
+// Folds an incremental read into `dst`. True when it was a full read.
+template <class T>
+bool applyLogRead(std::vector<T>& dst, core::SessionLogRead<T>&& read) {
+  if (read.full) {
+    dst = std::move(read.rows);
+    dst.shrink_to_fit();
+    return true;
+  }
+  dst.insert(dst.end(), std::make_move_iterator(read.rows.begin()), std::make_move_iterator(read.rows.end()));
+  return false;
+}
+
+// Re-reads the lists in `needed` that changed or were never read. The session
+// logs only read what was appended since the last read. Worker thread.
+// Returns true when a large log was read in full (worth giving memory back after).
+bool ensureLoaded(Snapshot& s, uint32_t needed) {
   const uint32_t stale = (g_dirty.fetch_and(~needed) & needed) | (needed & ~s.loaded);
-  if (stale == 0) return;
+  if (stale == 0) return false;
   auto db = app().db();
   if (!db) {
     s = Snapshot{};
-    return;
+    return false;
   }
   const auto t0 = Clock::now();
+  bool bigRead = false;
+  size_t appRows = 0;
   if (stale & kTimersBit) {
     s.timers = core::listTimers(*db);
-    s.timerSessions = core::listTimerSessions(*db);
+    applyLogRead(s.timerSessions, core::readTimerSessionsSince(*db, s.timerSessionsCursor));
   }
-  if (stale & kAppUsageBit) s.appUsage = core::listAppUsageSessions(*db);
+  if (stale & kAppUsageBit) {
+    auto read = core::readAppUsageSessionsSince(*db, s.appUsageCursor);
+    appRows = read.rows.size();
+    // Stats never look at a session's id: dropping it saves ~50 bytes a row.
+    for (AppUsageSession& row : read.rows) std::string().swap(row.id);
+    if (applyLogRead(s.appUsage, std::move(read))) {
+      s.categoryScanned = 0;
+      bigRead = appRows > 1000;
+    }
+  }
   if (stale & kCodeBit) {
-    s.coding = core::listCodingSessions(*db);
-    s.imported = core::listImportedCodingDays(*db);
+    applyLogRead(s.coding, core::readCodingSessionsSince(*db, s.codingCursor));
+    applyLogRead(s.imported, core::readImportedCodingDaysSince(*db, s.importedCursor));
   }
   if (stale & kTodoBit) {
     s.projects = core::listProjects(*db);
@@ -175,8 +208,9 @@ void ensureLoaded(Snapshot& s, uint32_t needed) {
   if (stale & kNotesBit) s.notes = core::listNotes(*db);
   s.loaded |= stale;
   if (debugLog())
-    std::fprintf(stderr, "[stats] loaded bits 0x%x in %.1f ms (%zu app sessions, %zu coding sessions)\n", stale,
-                 msSince(t0), s.appUsage.size(), s.coding.size());
+    std::fprintf(stderr, "[stats] loaded bits 0x%x in %.1f ms (%zu app sessions, %zu read; %zu coding sessions)\n", stale,
+                 msSince(t0), s.appUsage.size(), appRows, s.coding.size());
+  return bigRead;
 }
 
 struct LiveSessions {
@@ -256,6 +290,7 @@ struct AppKey {
 };
 
 // Every (app, path) pair the stats can show, not yet in the category cache.
+// Only sessions after s.categoryScanned can hold new pairs.
 std::vector<AppKey> unresolvedApps(const Snapshot& s, const LiveSessions& live) {
   std::set<std::string> seen;
   std::vector<AppKey> out;
@@ -264,7 +299,7 @@ std::vector<AppKey> unresolvedApps(const Snapshot& s, const LiveSessions& live) 
     if (s.categoryCache.count(key) || !seen.insert(key).second) return;
     out.push_back({name, path});
   };
-  for (const AppUsageSession& session : s.appUsage) consider(session.appName, session.appPath);
+  for (size_t i = s.categoryScanned; i < s.appUsage.size(); ++i) consider(s.appUsage[i].appName, s.appUsage[i].appPath);
   if (live.app) consider(live.app->appName, live.app->appPath);
   return out;
 }
@@ -296,7 +331,34 @@ struct Slot {
   std::string valueKey;       // request key + data version of `value`
   std::string inFlightKey;    // non-empty while a job runs
   bool inFlight = false;
+  std::string startedRequest;  // request part of the newest job's key
+  Clock::time_point startedAt;  // when that job was scheduled
 };
+
+// A refresh for the same request after a store published (an app switch adds a
+// session every few seconds, engine flushes come in bursts) starts at most once
+// per kRefreshGap; a frame is booked for when it may. A different request
+// (another range, app, timer) starts at once. Between refreshes the shown
+// result keeps the live session it was computed with.
+constexpr auto kRefreshGap = std::chrono::milliseconds(2000);
+
+template <typename T>
+bool throttled(Slot<T>& slot, const std::string& requestKey) {
+  if (syncMode() || !slot.value || slot.startedRequest != requestKey) return false;
+  const auto due = slot.startedAt + kRefreshGap;
+  const auto now = Clock::now();
+  if (now >= due) return false;
+  requestRedrawIn(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(due - now).count()) + 1);
+  return true;
+}
+
+template <typename T>
+void markStarted(Slot<T>& slot, const std::string& requestKey, const std::string& key) {
+  slot.inFlight = true;
+  slot.inFlightKey = key;
+  slot.startedRequest = requestKey;
+  slot.startedAt = Clock::now();
+}
 
 std::string queryKey(const StatsQuery& q) {
   std::string k = std::to_string(static_cast<int>(q.range));
@@ -311,11 +373,10 @@ std::string queryKey(const StatsQuery& q) {
 // Schedules `compute` (worker) when `slot` is not current for `key`, then
 // returns the newest value. `compute` returns the value to store.
 template <typename T>
-const T* request(Slot<T>& slot, const std::string& key, std::function<T()> compute) {
+const T* request(Slot<T>& slot, const std::string& requestKey, const std::string& key, std::function<T()> compute) {
   ensureSubscribed();
-  if (slot.valueKey != key && !slot.inFlight) {
-    slot.inFlight = true;
-    slot.inFlightKey = key;
+  if (slot.valueKey != key && !slot.inFlight && !throttled(slot, requestKey)) {
+    markStarted(slot, requestKey, key);
     runInBackground([&slot, key, compute = std::move(compute)] {
       auto result = std::make_shared<T>(compute());
       core::MainQueue::instance().post([&slot, key, result] {
@@ -352,18 +413,20 @@ void runInBackground(std::function<void()> job) {
 const StatsBundle* statsFor(const StatsQuery& query) {
   static Slot<StatsBundle> slot;
   constexpr uint32_t bits = kTimersBit | kAppUsageBit | kCodeBit | kTodoBit;
-  const std::string key = queryKey(query) + "#" + std::to_string(versionOf(bits));
+  const std::string requestKey = queryKey(query);
+  const std::string key = requestKey + "#" + std::to_string(versionOf(bits));
   if (slot.valueKey == key || slot.inFlight) return slot.value.get();
+  ensureSubscribed();
+  if (throttled(slot, requestKey)) return slot.value.get();
 
   // Not request(): the category pass may post twice (fast provisional result,
   // then the one with Spotlight categories).
-  ensureSubscribed();
-  slot.inFlight = true;
+  markStarted(slot, requestKey, key);
   const LiveSessions live = captureLive();
   const TimeMs now = core::nowMs();
   runInBackground([key, query, live, now] {
     Snapshot& s = snapshot();
-    ensureLoaded(s, bits);
+    const bool bigRead = ensureLoaded(s, bits);
     const core::StatsSources src = sourcesFrom(s, live, now);
     const bool support = categoryAutoDetectSupported();
 
@@ -397,36 +460,43 @@ const StatsBundle* statsFor(const StatsQuery& query) {
     };
 
     const std::vector<AppKey> missing = unresolvedApps(s, live);
+    const size_t scanned = s.appUsage.size();
     if (!missing.empty() && support && !syncMode()) {
       // Show the curated-map categories now; Spotlight answers follow.
       post(compute(cached), false);
     }
     const auto t0 = Clock::now();
     resolveCategoriesInParallel(s, missing);
+    s.categoryScanned = scanned;
     if (debugLog() && !missing.empty())
       std::fprintf(stderr, "[stats] resolved %zu app categories in %.1f ms\n", missing.size(), msSince(t0));
     post(compute(cached), true);
+    if (bigRead) platform::releaseFreeMemory();
   });
   return slot.value.get();
 }
 
 const AppDetailResult* appDetail(const std::string& appName, AppDetailRange range) {
   static Slot<AppDetailResult> slot;
-  const std::string key = appName + "|" + std::to_string(static_cast<int>(range)) + "#" + std::to_string(versionOf(kAppUsageBit));
+  const std::string requestKey = appName + "|" + std::to_string(static_cast<int>(range));
+  const std::string key = requestKey + "#" + std::to_string(versionOf(kAppUsageBit));
   const LiveSessions live = slot.valueKey == key || slot.inFlight ? LiveSessions{} : captureLive();
   const TimeMs now = core::nowMs();
-  return request<AppDetailResult>(slot, key, [appName, range, live, now] {
+  return request<AppDetailResult>(slot, requestKey, key, [appName, range, live, now] {
     Snapshot& s = snapshot();
-    ensureLoaded(s, kAppUsageBit);
-    return core::getAppDetail(sourcesFrom(s, live, now), appName, range);
+    const bool bigRead = ensureLoaded(s, kAppUsageBit);
+    AppDetailResult out = core::getAppDetail(sourcesFrom(s, live, now), appName, range);
+    if (bigRead) platform::releaseFreeMemory();
+    return out;
   });
 }
 
 const TimerDetailResult* timerDetail(const std::string& timerId, AppDetailRange range) {
   static Slot<TimerDetailResult> slot;
-  const std::string key = timerId + "|" + std::to_string(static_cast<int>(range)) + "#" + std::to_string(versionOf(kTimersBit));
+  const std::string requestKey = timerId + "|" + std::to_string(static_cast<int>(range));
+  const std::string key = requestKey + "#" + std::to_string(versionOf(kTimersBit));
   const TimeMs now = core::nowMs();
-  return request<TimerDetailResult>(slot, key, [timerId, range, now] {
+  return request<TimerDetailResult>(slot, requestKey, key, [timerId, range, now] {
     Snapshot& s = snapshot();
     ensureLoaded(s, kTimersBit);
     return core::getTimerDetail(sourcesFrom(s, LiveSessions{}, now), timerId, range);
@@ -435,10 +505,11 @@ const TimerDetailResult* timerDetail(const std::string& timerId, AppDetailRange 
 
 const LanguageDetailResult* languageDetail(const std::string& language, AppDetailRange range) {
   static Slot<LanguageDetailResult> slot;
-  const std::string key = language + "|" + std::to_string(static_cast<int>(range)) + "#" + std::to_string(versionOf(kCodeBit));
+  const std::string requestKey = language + "|" + std::to_string(static_cast<int>(range));
+  const std::string key = requestKey + "#" + std::to_string(versionOf(kCodeBit));
   const LiveSessions live = slot.valueKey == key || slot.inFlight ? LiveSessions{} : captureLive();
   const TimeMs now = core::nowMs();
-  return request<LanguageDetailResult>(slot, key, [language, range, live, now] {
+  return request<LanguageDetailResult>(slot, requestKey, key, [language, range, live, now] {
     Snapshot& s = snapshot();
     ensureLoaded(s, kCodeBit);
     return core::getLanguageDetail(sourcesFrom(s, live, now), language, range);
@@ -453,7 +524,7 @@ const HomeSummary* homeSummary() {
   const uint32_t bits = kTimersBit | kAppUsageBit | kTodoBit | kNotesBit | kAchievementsBit;
   const std::string key = std::to_string(now / 30000) + "#" + std::to_string(versionOf(bits));
   const LiveSessions live = slot.valueKey == key || slot.inFlight ? LiveSessions{} : captureLive();
-  const HomeSummary* out = request<HomeSummary>(slot, key, [live, now] {
+  const HomeSummary* out = request<HomeSummary>(slot, "home", key, [live, now] {
     Snapshot& s = snapshot();
     // Today's app sessions come from the indexed range query; the full log is
     // only read by Stats.
@@ -475,6 +546,57 @@ const HomeSummary* homeSummary() {
   });
   return out;
 }
+
+// ---- SHIBA_PERF_SIM: reproducible app-switching load (development only) ----------------------
+// SHIBA_PERF_SIM=home|stats appends a fake app session every SHIBA_PERF_SIM_MS
+// (default 3000) to the open database, the way the engine does on a real app
+// switch, and pulls homeSummary() / statsFor(7d) on the UI thread right after
+// each append and once a second (Home's live clock redraws every second). The
+// pulls stand in for the frames a visible window would draw, so the data path
+// can be measured with the window hidden (--hidden). Ignored unless
+// SHIBA_USER_DATA_DIR points at a scratch copy.
+namespace {
+struct PerfSim {
+  PerfSim() {
+    const char* mode = std::getenv("SHIBA_PERF_SIM");
+    const char* dir = std::getenv("SHIBA_USER_DATA_DIR");
+    if (mode == nullptr || *mode == '\0' || dir == nullptr || *dir == '\0') return;
+    const std::string which = mode;
+    const char* msEnv = std::getenv("SHIBA_PERF_SIM_MS");
+    const int intervalMs = msEnv != nullptr && std::atoi(msEnv) > 0 ? std::atoi(msEnv) : 3000;
+    std::thread([which, intervalMs] {
+      std::this_thread::sleep_for(std::chrono::seconds(2));
+      auto pull = [which] {
+        core::MainQueue::instance().post([which] {
+          if (which == "stats") statsFor(StatsQuery{});
+          else homeSummary();
+        });
+      };
+      static const char* kApps[] = {"Safari", "Code", "Slack", "Terminal", "Finder", "Discord"};
+      TimeMs last = core::nowMs();
+      int64_t n = 0, nextAppend = intervalMs;
+      for (int64_t t = 0;; t += 1000) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1000));
+        if (t + 1000 >= nextAppend) {
+          nextAppend += intervalMs;
+          if (auto db = app().db()) {
+            AppUsageSession s;
+            s.id = core::newId();
+            s.appName = kApps[n++ % 6];
+            s.appPath = "/Applications/" + s.appName + ".app";
+            s.startedAt = last;
+            s.endedAt = last = core::nowMs();
+            s.durationMs = s.endedAt - s.startedAt;
+            core::appendAppUsageSession(*db, s);
+          }
+        }
+        pull();
+      }
+    }).detach();
+  }
+};
+const PerfSim g_perfSim;
+}  // namespace
 
 Opt<TimeMs> codeLastHeartbeatAt() {
   // Services exposes the live coding session but not the tracker's

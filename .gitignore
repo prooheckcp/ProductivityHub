@@ -13,3 +13,4 @@ release
 .env.*.local
 native/third_party/
 native/build/
+out.root-owned-stale*

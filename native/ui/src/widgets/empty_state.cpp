@@ -26,12 +26,21 @@ void emptyState(const std::string& title, const std::string& description, const 
   const float innerW = avail - 48.0f;
   ImGui::SetCursorScreenPos(ImVec2(start.x + 24.0f, start.y + 56.0f));
   ImGui::BeginGroup();
-  text(title, TextStyle{14.5f, 600, t.textPrimary, 1.5f, true, innerW, false, 0.5f});
+  TextStyle ts = t.type.heading;
+  ts.wrap = true;
+  ts.wrapWidth = innerW;
+  ts.align = 0.5f;
+  text(title, ts);
   if (!description.empty()) {
     gap(6);
     const float descW = std::min(320.0f, innerW);  // max-width: 320px
     ImGui::SetCursorScreenPos(ImVec2(start.x + 24.0f + (innerW - descW) * 0.5f, ImGui::GetCursorScreenPos().y));
-    text(description, TextStyle{13.0f, 400, t.textSecondary, 1.5f, true, descW, false, 0.5f});
+    TextStyle ds = t.type.secondary;
+    ds.lineHeight = 1.5f;
+    ds.wrap = true;
+    ds.wrapWidth = descW;
+    ds.align = 0.5f;
+    text(description, ds);
   }
   if (action) {
     gap(6 + 10);  // gap + .empty-state__action margin-top
@@ -51,8 +60,9 @@ void emptyState(const std::string& title, const std::string& description, const 
   const float bottom = ImGui::GetItemRectMax().y + 56.0f;
   split.SetCurrentChannel(window->DrawList, 0);
   const ImVec2 max(start.x + avail, bottom);
-  window->DrawList->AddRectFilled(start, max, t.surfaceSunken, t.radiusLg);
-  detail::drawDashedRoundedRect(window->DrawList, start, max, t.radiusLg, t.border, 1.0f, 3.0f, 3.0f);
+  // Quiet sunken well: a faint fill and a soft dashed outline.
+  window->DrawList->AddRectFilled(start, max, t.fillSubtle, t.radiusLg);
+  detail::drawDashedRoundedRect(window->DrawList, start, max, t.radiusLg, t.border, 1.0f, 4.0f, 4.0f);
   split.Merge(window->DrawList);
   ImGui::PopID();
   ImGui::SetCursorScreenPos(start);

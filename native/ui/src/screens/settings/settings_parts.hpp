@@ -41,8 +41,5 @@ void wakaTimeCardUnmounted();
 
 // Applies `fn` to every vertex colour added to `dl` since `vtxStart` (CSS filter).
 void filterVertexColors(ImDrawList* dl, int vtxStart, ImU32 (*fn)(ImU32));
-// Masks the corners of [min, max] to `rounding` by painting `background` over
-// them (overflow: hidden on a solid parent).
-void maskCorners(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, ImU32 background);
 
 }  // namespace shiba::ui::settings

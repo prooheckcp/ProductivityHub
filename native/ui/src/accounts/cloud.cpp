@@ -26,6 +26,7 @@
 #include "shiba/core/logic/leaderboard.hpp"
 #include "shiba/core/main_queue.hpp"
 #include "shiba/core/paths.hpp"
+#include "shiba/platform/memory.hpp"
 #include "shiba/core/stores/achievements.hpp"
 #include "shiba/core/stores/app_usage.hpp"
 #include "shiba/core/stores/calendar.hpp"
@@ -327,6 +328,7 @@ std::shared_ptr<net::PushEngine> makePushEngine(const std::string& userId) {
     if (!db) return out;
     for (const auto& r : core::buildAppLeaderboardRows(userId, core::listAppUsageSessions(*db), core::nowMs()))
       out.push_back({r.category, r.item, r.allTimeMs, r.todayMs, r.todayDate, r.weekMs, r.weekKey});
+    platform::releaseFreeMemory();  // the full session list was just freed; hand the pages back
     return out;
   };
   // An empty signature equals the engine's initial "last uploaded" value, so a

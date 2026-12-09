@@ -319,8 +319,6 @@ BlockOp markdownBlockView(NoteBlock& block, BlockUi& u, float width, float* heig
     is.fontSize = 13.5f;
     is.lineHeight = 1.6f;
     is.padding = ImVec2(8, 8);
-    is.borderColor = t.accent;
-    is.focusOutline = false;
     is.multiline = true;
     is.placeholder = "Write Markdown\xE2\x80\xA6 (Shift+Enter to save)";
     is.width = width;
@@ -352,7 +350,8 @@ BlockOp markdownBlockView(NoteBlock& block, BlockUi& u, float width, float* heig
   const float mh = std::max(20.0f, rich::markdownHeight(block.text, width - 16, ms));
   const ImVec2 b(o.x + width, o.y + mh + 12);
   const bool hov = hoverRect(o, b);
-  if (hov) dl->AddRectFilled(o, b, t.surfaceHover, t.radiusSm);
+  const float hovT = tween(ImGui::GetID("##md-hover"), hov ? 1.0f : 0.0f, 120, Ease::Ease);
+  if (hovT > 0.01f) dl->AddRectFilled(o, b, withAlpha(t.fillHover, hovT), t.radiusSm);
   ImGui::SetCursorScreenPos(ImVec2(o.x + 8, o.y + 6));
   rich::markdown("##md-view", block.text, ms);
   if (hov) {
@@ -406,13 +405,14 @@ BlockOp tableBlockView(NoteBlock& block, float width, float* height) {
     for (int c = 0; c < colCount && c < static_cast<int>(rows[r].size()); ++c) {
       ImGui::PushID(c);
       const ImVec2 a(to.x + kGutter + c * kColW, y), b(a.x + kColW + 1, y + kCellH + 1);
-      if (r == 0) dl->AddRectFilled(a, b, t.surfaceSunken);
+      if (r == 0) dl->AddRectFilled(a, b, t.fillSubtle);
       dl->AddRect(a, b, t.border, 0.0f, 1.0f);
       if (r == 0 && colCount > 1) {
         const bool thHov = hoverRect(a, b) || hoverRect(ImVec2(b.x - 2 - 16, a.y - 8), ImVec2(b.x - 2, a.y + 8));
         if (thHov) {
           const ImVec2 cp(b.x - 1 - 2 - 16, a.y - 8);
-          dl->AddCircleFilled(ImVec2(cp.x + 8, cp.y + 8), 8, t.surface, 20);
+          dl->AddCircleFilled(ImVec2(cp.x + 8, cp.y + 8), 8, t.glassTintRaised, 20);
+          dl->AddCircle(ImVec2(cp.x + 8, cp.y + 8), 8, t.border, 20, 1.0f);
           if (smallIconButton("##rm-col", cp, 16, IconId::Close, 10, 1.0f, 0, 0, 8.0f)) removeCol = c;
         }
       }
@@ -429,7 +429,7 @@ BlockOp tableBlockView(NoteBlock& block, float width, float* height) {
       ImGui::SetCursorScreenPos(ImVec2(a.x + 1, a.y + 1));
       const rich::InputResult res = rich::input("##cell", &rows[r][c], is);
       if (res.changed) op.changed = true;
-      if (res.active) dl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), t.accent, 0.0f, 2.0f);
+      if (res.active) dl->AddRect(ImVec2(a.x + 1, a.y + 1), ImVec2(b.x - 1, b.y - 1), t.accentText, 0.0f, 2.0f);
       ImGui::PopID();
     }
     ImGui::PopID();
@@ -452,7 +452,7 @@ BlockOp tableBlockView(NoteBlock& block, float width, float* height) {
     const bool hov = ImGui::IsItemHovered();
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     ImDrawList* pdl = ImGui::GetWindowDrawList();
-    pdl->AddRectFilled(a, b, hov ? t.surfaceHover : t.surfaceSunken, 6.0f);
+    pdl->AddRectFilled(a, b, hov ? t.fillHover : t.fillSubtle, t.radiusXs);
     const ImU32 c = danger ? t.danger : (hov ? t.textPrimary : t.textSecondary);
     drawIcon(pdl, icon, ImVec2(a.x + 9, a.y + (bh - iconSize) * 0.5f), iconSize, c);
     drawText(pdl, ImVec2(a.x + 9 + iconSize + 3, a.y + 4), label, TextStyle{11.5f, 600, c, 1.5f});
@@ -498,7 +498,7 @@ BlockOp imageBlockView(const NoteBlock& block, float width, float* height) {
     drawImage(dl, *tex, o, ImVec2(o.x + size.x, o.y + size.y), ImageFit::Fill, t.radiusSm);
   } else if (rich::imageMissing(block.path)) {
     size = ImVec2(std::min(width, 160.0f), 100);
-    dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), t.surfaceSunken, t.radiusSm);
+    dl->AddRectFilled(o, ImVec2(o.x + size.x, o.y + size.y), t.fillSubtle, t.radiusSm);
     drawIcon(dl, IconId::Image, ImVec2(o.x + size.x * 0.5f - 12, o.y + 38), 24.0f, t.textTertiary);
   }
   BlockOp op;
@@ -543,8 +543,8 @@ BlockOp drawingBlockView(NoteBlock& block, BlockUi& u, float width, float* heigh
   const float barH = 23.25f + 12;
   const ImVec2 end(o.x + width, o.y + 1 + barH + 1 + canvasH + 1);
   // toolbar background + border-bottom
-  dl->AddRectFilled(o, ImVec2(end.x, o.y + 1 + barH), t.surfaceSunken, t.radiusSm, ImDrawFlags_RoundTop);
-  dl->AddLine(ImVec2(o.x, o.y + 1 + barH), ImVec2(end.x, o.y + 1 + barH), t.border, 1.0f);
+  dl->AddRectFilled(o, ImVec2(end.x, o.y + 1 + barH), t.fillSubtle, t.radiusSm, ImDrawFlags_RoundTop);
+  dl->AddLine(ImVec2(o.x, o.y + 1 + barH), ImVec2(end.x, o.y + 1 + barH), t.hairline, 1.0f);
   float x = o.x + 1 + 8;
   const float cy = o.y + 1 + barH * 0.5f;
   for (int i = 0; i < 5; ++i) {
@@ -554,17 +554,14 @@ BlockOp drawingBlockView(NoteBlock& block, BlockUi& u, float width, float* heigh
     if (ImGui::InvisibleButton("##swatch", ImVec2(18, 18))) u.drawColor = i;
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     const ImVec2 c(p.x + 9, p.y + 9);
-    if (u.drawColor == i) {
-      dl->AddCircleFilled(c, 13, t.accent, 28);
-      dl->AddCircleFilled(c, 11, t.surface, 28);
-    }
-    dl->AddCircleFilled(c, 9, hex(kDrawColors[i]), 28);
-    dl->AddCircle(c, 9.0f, rgba(0, 0, 0, 0.15f), 28, 1.0f);
+    if (u.drawColor == i) dl->AddCircle(c, 12.0f, t.accentText, 28, 2.0f);
+    dl->AddCircleFilled(c, 9, hex(kDrawColors[i]), 28);  // pen colours are data
+    dl->AddCircle(c, 9.0f, t.border, 28, 1.0f);
     ImGui::PopID();
     x += 18 + 6;
   }
   auto divider = [&] {
-    dl->AddLine(ImVec2(x + 2 + 0.5f, cy - 9), ImVec2(x + 2 + 0.5f, cy + 9), t.border, 1.0f);
+    dl->AddLine(ImVec2(x + 2 + 0.5f, cy - 9), ImVec2(x + 2 + 0.5f, cy + 9), t.hairline, 1.0f);
     x += 2 + 1 + 2 + 6;
   };
   divider();
@@ -574,8 +571,10 @@ BlockOp drawingBlockView(NoteBlock& block, BlockUi& u, float width, float* heigh
     ImGui::SetCursorScreenPos(p);
     if (ImGui::InvisibleButton("##size", ImVec2(22, 22))) u.drawSize = i;
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    if (u.drawSize == i) dl->AddRectFilled(p, ImVec2(p.x + 22, p.y + 22), t.surfaceHover, 6.0f);
-    dl->AddCircleFilled(ImVec2(p.x + 11, p.y + 11), (kDrawSizes[i] + 2) * 0.5f, t.textSecondary, 16);
+    if (u.drawSize == i) dl->AddRectFilled(p, ImVec2(p.x + 22, p.y + 22), t.accentSoft, t.radiusXs);
+    else if (ImGui::IsItemHovered()) dl->AddRectFilled(p, ImVec2(p.x + 22, p.y + 22), t.fillHover, t.radiusXs);
+    dl->AddCircleFilled(ImVec2(p.x + 11, p.y + 11), (kDrawSizes[i] + 2) * 0.5f,
+                        u.drawSize == i ? t.accentText : t.textSecondary, 16);
     ImGui::PopID();
     x += 22 + 6;
   }
@@ -590,7 +589,7 @@ BlockOp drawingBlockView(NoteBlock& block, BlockUi& u, float width, float* heigh
     const bool hov = !disabled && ImGui::IsItemHovered();
     if (hov) {
       ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-      if (!danger) dl->AddRectFilled(a, b, t.surfaceHover, 5.0f);
+      dl->AddRectFilled(a, b, danger ? t.dangerSoft : t.fillHover, t.radiusXs);
     }
     const float alpha = disabled ? 0.4f : 1.0f;
     const ImU32 c = danger ? t.danger : (hov ? t.textPrimary : t.textSecondary);
@@ -611,7 +610,7 @@ BlockOp drawingBlockView(NoteBlock& block, BlockUi& u, float width, float* heigh
 
   // Canvas: white, crosshair; strokes are in canvas CSS pixels.
   const ImVec2 ca(o.x + 1, o.y + 1 + barH + 1), cb(end.x - 1, end.y - 1);
-  dl->AddRectFilled(ca, cb, IM_COL32_WHITE, t.radiusSm, ImDrawFlags_RoundBottom);
+  dl->AddRectFilled(ca, cb, IM_COL32_WHITE, t.radiusSm, ImDrawFlags_RoundBottom);  // the canvas is paper
   ImGui::SetCursorScreenPos(ca);
   ImGui::InvisibleButton("##canvas", ImVec2(std::max(1.0f, cb.x - ca.x), canvasH));
   if (ImGui::IsItemHovered() || ImGui::IsItemActive()) ImGui::SetMouseCursor(ImGuiMouseCursor_Arrow);
@@ -658,7 +657,7 @@ BlockOp pdfBlockView(const NoteBlock& block, BlockUi& u, float width, float* hei
   const ImVec2 o = ImGui::GetCursorScreenPos();
   BlockOp op;
   const ImVec2 barB(o.x + width, o.y + 1 + kBarH);
-  dl->AddRectFilled(o, barB, t.surfaceSunken, t.radiusSm, u.pdfExpanded ? ImDrawFlags_RoundTop : ImDrawFlags_RoundAll);
+  dl->AddRectFilled(o, barB, t.fillSubtle, t.radiusSm, u.pdfExpanded ? ImDrawFlags_RoundTop : ImDrawFlags_RoundAll);
   float x = o.x + 1 + 10;
   const float cy = o.y + 1 + kBarH * 0.5f;
   {
@@ -681,18 +680,18 @@ BlockOp pdfBlockView(const NoteBlock& block, BlockUi& u, float width, float* hei
     const bool hov = ImGui::IsItemHovered();
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     tooltip("Click to preview");
-    drawText(dl, p, ellipsize(block.name, nameW, 12.5f, 600), TextStyle{12.5f, 600, hov ? t.accent : t.textPrimary, 1.5f});
+    drawText(dl, p, ellipsize(block.name, nameW, 12.5f, 600), TextStyle{12.5f, 600, hov ? t.accentText : t.textPrimary, 1.5f});
   }
   if (textButton("##open", ImVec2(openX, cy - 17.25f * 0.5f), "Open externally", t.textSecondary, t.textPrimary, nullptr))
     rich::openExternally(block.path);
   if (smallIconButton("##delete", ImVec2(delX, cy - 8.625f), 13, IconId::Trash, 13, 1.0f, t.danger, t.danger, 0.0f, 0x01000000))
     return removeOp();
-  dl->AddLine(ImVec2(o.x, barB.y), ImVec2(barB.x, barB.y), t.border, 1.0f);
+  dl->AddLine(ImVec2(o.x, barB.y), ImVec2(barB.x, barB.y), t.hairline, 1.0f);
   float y = barB.y + 1;
   if (u.pdfExpanded) {
     if (!u.pdf || u.pdf->path() != block.path) u.pdf = std::make_unique<rich::PdfView>(block.path);
     ImGui::SetCursorScreenPos(ImVec2(o.x + 1, y));
-    withWidth(width - 2, [&] { u.pdf->draw("##pdf", 460.0f); });
+    withWidth(width - 2, [&] { u.pdf->draw("##pdf", 460.0f, false); });
     y += 460;
   } else {
     u.pdf.reset();  // the iframe is only mounted while expanded
@@ -711,7 +710,7 @@ BlockOp audioBlockView(const NoteBlock& block, BlockUi& u, float width, float* h
   const ImVec2 o = ImGui::GetCursorScreenPos();
   BlockOp op;
   const ImVec2 barB(o.x + width, o.y + 1 + kBarH);
-  dl->AddRectFilled(o, barB, t.surfaceSunken, t.radiusSm, ImDrawFlags_RoundTop);
+  dl->AddRectFilled(o, barB, t.fillSubtle, t.radiusSm, ImDrawFlags_RoundTop);
   const float cy = o.y + 1 + kBarH * 0.5f;
   const float delX = barB.x - 1 - 10 - 13;
   const float nx = o.x + 1 + 10;
@@ -721,7 +720,7 @@ BlockOp audioBlockView(const NoteBlock& block, BlockUi& u, float width, float* h
     if (u.audio) u.audio->stop();
     return removeOp();
   }
-  dl->AddLine(ImVec2(o.x, barB.y), ImVec2(barB.x, barB.y), t.border, 1.0f);
+  dl->AddLine(ImVec2(o.x, barB.y), ImVec2(barB.x, barB.y), t.hairline, 1.0f);
   if (!u.audio || u.audio->path() != block.path) u.audio = std::make_unique<rich::AudioPlayer>(block.path);
   const float py = barB.y + 1 + 8;
   ImGui::SetCursorScreenPos(ImVec2(o.x + 1 + 10, py));
@@ -808,8 +807,12 @@ bool toolbarButton(const char* label, IconId icon, ImVec2 pos, float* outW) {
   if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 b(pos.x + w, pos.y + h);
-  dl->AddRectFilled(pos, b, hov ? t.surfaceHover : t.surfaceSunken, 7.0f);
-  dl->AddRect(pos, b, t.border, 7.0f, 1.0f);
+  // Secondary-button look: control glass, inner highlight, input border; eased hover/press.
+  const detail::Interaction ia = detail::interaction(ImGui::GetItemID(), hov, ImGui::IsItemActive());
+  dl->AddRectFilled(pos, b, detail::lerpColor(t.controlBg, t.controlBgHover, ia.hover), t.radiusMd);
+  if (ia.press > 0.01f) dl->AddRectFilled(pos, b, withAlpha(t.fillPressed, ia.press), t.radiusMd);
+  drawInnerHighlight(dl, pos, b, t.radiusMd, t.glassHighlight);
+  dl->AddRect(pos, b, t.inputBorder, t.radiusMd, 1.0f);
   const ImU32 c = hov ? t.textPrimary : t.textSecondary;
   drawIcon(dl, icon, ImVec2(pos.x + 12, pos.y + (h - 14) * 0.5f), 14.0f, c);
   drawText(dl, ImVec2(pos.x + 12 + 14 + 5, pos.y + 7), label, TextStyle{12.0f, 600, c, 1.5f});
@@ -880,16 +883,19 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
     const bool hov = ImGui::IsItemHovered();
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     tooltip("Note color");
-    pdl->AddRectFilled(a, b, hov ? t.surfaceHover : t.surfaceSunken, 8.0f);
-    pdl->AddRect(a, b, t.border, 8.0f, 1.0f);
+    const detail::Interaction ia = detail::interaction(ImGui::GetID("##color-btn"), hov, ImGui::GetActiveID() == ImGui::GetID("##color-btn"));
+    pdl->AddRectFilled(a, b, detail::lerpColor(t.controlBg, t.controlBgHover, ia.hover), t.radiusMd);
+    if (ia.press > 0.01f) pdl->AddRectFilled(a, b, withAlpha(t.fillPressed, ia.press), t.radiusMd);
+    drawInnerHighlight(pdl, a, b, t.radiusMd, t.glassHighlight);
+    pdl->AddRect(a, b, ImGui::IsPopupOpen("##color-pop") ? t.accentText : t.inputBorder, t.radiusMd, 1.0f);
     drawIcon(pdl, IconId::Palette, ImVec2(a.x + 10, a.y + 8), 15.0f, hov ? t.textPrimary : t.textSecondary);
     const ImVec2 dc(a.x + 10 + 15 + 6 + 7, a.y + btnH * 0.5f);
-    pdl->AddCircleFilled(dc, 7, g_ed.color ? hex(*g_ed.color) : t.surface, 24);
-    pdl->AddCircle(dc, 7.0f, rgba(0, 0, 0, 0.18f), 24, 1.0f);
+    pdl->AddCircleFilled(dc, 7, g_ed.color ? hex(*g_ed.color) : t.inputBg, 24);
+    pdl->AddCircle(dc, 7.0f, t.inputBorderHover, 24, 1.0f);
     detail::PanelStyle ps;
     ps.width = 200;
     ps.padding = ImVec2(11, 11);
-    ps.rounding = 10;
+    ps.rounding = 12;
     if (detail::beginPanelPopup("##color-pop", ImVec2(b.x - 200, b.y + 6), ps)) {
       std::optional<std::string> picked;
       if (colorSwatchGrid(g_ed.color, true, 8.0f, &picked)) {
@@ -905,9 +911,13 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
     const bool dh = ImGui::IsItemHovered();
     if (dh) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     tooltip("Delete note");
-    pdl->AddRectFilled(da, db, dh ? t.danger : t.surfaceSunken, 8.0f);
-    pdl->AddRect(da, db, dh ? t.danger : t.border, 8.0f, 1.0f);
-    drawIcon(pdl, IconId::Trash, ImVec2(da.x + 10, da.y + 8), 15.0f, dh ? IM_COL32_WHITE : t.textSecondary);
+    const detail::Interaction di = detail::interaction(ImGui::GetID("##delete-note"), dh, ImGui::GetActiveID() == ImGui::GetID("##delete-note"));
+    pdl->AddRectFilled(da, db, t.controlBg, t.radiusMd);
+    if (di.hover > 0.01f) pdl->AddRectFilled(da, db, withAlpha(t.dangerSoft, di.hover), t.radiusMd);
+    if (di.press > 0.01f) pdl->AddRectFilled(da, db, withAlpha(t.dangerSoft, di.press), t.radiusMd);
+    drawInnerHighlight(pdl, da, db, t.radiusMd, t.glassHighlight);
+    pdl->AddRect(da, db, detail::lerpColor(t.inputBorder, setAlpha(t.danger, 0.45f), di.hover), t.radiusMd, 1.0f);
+    drawIcon(pdl, IconId::Trash, ImVec2(da.x + 10, da.y + 8), 15.0f, dh ? t.danger : t.textSecondary);
   }
   float y = o.y + headerH + 12;
 
@@ -947,13 +957,21 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
   const float vh = ImGui::GetMainViewport()->Size.y;
   const float boxH = std::clamp(g_ed.contentH + 28 + 2, 320.0f, std::max(320.0f, std::floor(vh * 0.66f)));
   const ImVec2 ba(o.x, y), bb(o.x + width, y + boxH);
-  pdl->AddRectFilled(ba, bb, g_ed.color ? hex(*g_ed.color) : t.surface, t.radiusSm);
-  pdl->AddRect(ba, bb, t.border, t.radiusSm, 1.0f);
+  // The page: a glass card; a note colour (user data) washes over it, lighter
+  // on dark chrome so the light text stays readable.
+  glassPanel(pdl, ba, bb);
+  if (g_ed.color) {
+    pdl->AddRectFilled(ba, bb, setAlpha(hex(*g_ed.color), t.dark ? 0.22f : 0.62f), t.radiusLg);
+    pdl->AddRect(ba, bb, t.glassBorder, t.radiusLg, 1.0f);
+  }
   ImGui::SetCursorScreenPos(ba);
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(15, 15));
   ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10.0f);
   ImGui::BeginChild("##blocks", ImVec2(width, boxH), ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoBackground);
   ImGui::PopStyleVar(2);
+  // ImGui clips a child flush with its top and bottom edges, so blocks scrolled
+  // past the card would show over its rounded rim; keep them a few pixels inside.
+  ImGui::PushClipRect(ImVec2(ba.x, ba.y + 4.0f), ImVec2(bb.x, bb.y - 4.0f), true);
 
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImVec2 co = ImGui::GetCursorScreenPos();
@@ -987,8 +1005,9 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
   };
 
   if (g_ed.blocks.empty()) {
-    text("This note is empty. Add a block above, or drag an image or PDF here.",
-         TextStyle{13.0f, 400, t.textTertiary, 1.5f, true});
+    TextStyle es = t.type.secondary;
+    es.wrap = true;
+    text("This note is empty. Add a block above, or drag an image or PDF here.", es);
     cy = ImGui::GetCursorScreenPos().y;
   }
   for (size_t i = 0; i < g_ed.blocks.size(); ++i) {
@@ -1019,7 +1038,7 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
     }
     const float gripAlpha = tween(ImGui::GetID("##grip-alpha"), hov ? 1.0f : 0.0f, 120, Ease::Ease);
     if (gripAlpha > 0.01f) {
-      if (gripHov) dl->AddRectFilled(gp, ImVec2(gp.x + 20, gp.y + gh), withAlpha(t.surfaceHover, gripAlpha), 5.0f);
+      if (gripHov) dl->AddRectFilled(gp, ImVec2(gp.x + 20, gp.y + gh), withAlpha(t.fillHover, gripAlpha), t.radiusXs);
       drawIcon(dl, IconId::Grip, ImVec2(gp.x + 3, gp.y + gh * 0.5f - 7), 14.0f,
                withAlpha(gripHov ? t.textPrimary : t.textTertiary, gripAlpha));
     }
@@ -1075,7 +1094,7 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
   for (size_t i = 0; i < rects.size(); ++i) {
     const auto& [a, b] = rects[i];
     if (g_ed.blocks[i].id == g_ed.selectedId)
-      dl->AddRect(a, b, setAlpha(t.accent, 0.55f), t.radiusSm, 2.0f, ImDrawFlags_StrokeOutside);
+      dl->AddRect(a, b, setAlpha(t.accentText, 0.5f), t.radiusSm, 2.0f, ImDrawFlags_StrokeOutside);
     if (dropGap && *dropGap == static_cast<int>(i)) {
       dl->PushClipRect(a, b, true);
       dl->AddRectFilled(a, ImVec2(b.x, a.y + 3), t.accent, t.radiusSm, ImDrawFlags_RoundTop);
@@ -1087,6 +1106,7 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
       dl->PopClipRect();
     }
   }
+  ImGui::PopClipRect();
   ImGui::EndChild();
 
   // The whole editor is a drop zone too (falls back to the end).
@@ -1098,13 +1118,13 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
   if (anyDropOver) {
     // .note-editor--drag-over: outline 2px dashed accent, offset 6px.
     detail::drawDashedRoundedRect(pdl, ImVec2(editorMin.x - 7, editorMin.y - 7), ImVec2(editorMax.x + 7, editorMax.y + 7),
-                                  t.radiusSm + 6, t.accent, 2.0f, 6.0f, 4.0f);
+                                  t.radiusLg + 6, t.accentText, 2.0f, 6.0f, 4.0f);
     if (g_ed.blocks.empty()) {
-      pdl->AddRectFilled(editorMin, editorMax, setAlpha(t.accent, 0.12f), t.radiusSm);
+      pdl->AddRectFilled(editorMin, editorMax, t.accentSoft, t.radiusLg);
       const char* msg = "Drop to add to this note";
       const ImVec2 ts2 = textSize(msg, 14.0f, 700);
       drawText(pdl, ImVec2((editorMin.x + editorMax.x - ts2.x) * 0.5f, (editorMin.y + editorMax.y - 21) * 0.5f), msg,
-               TextStyle{14.0f, 700, t.accent, 1.5f});
+               TextStyle{14.0f, 700, t.accentText, 1.5f});
     }
   }
 

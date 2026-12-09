@@ -5,12 +5,14 @@
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/draw.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/router.hpp"
 #include "shiba/ui/theme.hpp"
 #include "shiba/ui/widgets/button.hpp"
 #include "shiba/ui/widgets/floating_widgets.hpp"
 #include "shiba/ui/widgets/form.hpp"
+#include "shiba/ui/widgets/page_header.hpp"
 #include "shiba/ui/widgets/sidebar.hpp"
 #include "shiba/ui/widgets/toasts.hpp"
 
@@ -29,38 +31,47 @@ void drawAppLayout() {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const ImVec2 size = vp->Size;
   AppContext& ctx = app();
-  drawAppBackground(ImGui::GetBackgroundDrawList(), vp->Pos, ImVec2(vp->Pos.x + size.x, vp->Pos.y + size.y));
-  // (DecorationOverlay: animated scenes arrive with the effect themes, Wave C.)
+  drawBackdrop(ImGui::GetBackgroundDrawList(), vp->Pos, ImVec2(vp->Pos.x + size.x, vp->Pos.y + size.y));
 
   const bool showSidebar = !ctx.sidebarCollapsed && !ctx.wallpaperOnly;
-  const float left = showSidebar ? kSidebarWidth : 0.0f;
-  g_dragRect = showSidebar ? ImRect(0, 0, kSidebarWidth, size.y) : ImRect();
+  // The sidebar floats inset 10px; the content column starts after it.
+  const float left = showSidebar ? kSidebarColumn : 0.0f;
+  g_dragRect = showSidebar ? ImRect(0, 0, kSidebarColumn, size.y) : ImRect();
   if (showSidebar) sidebar(size.y);
 
   if (!ctx.wallpaperOnly) {
-    // .app-layout__content: flex 1, overflow-y auto, padding 32px 40px.
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + left, vp->Pos.y));
-    ImGui::SetNextWindowSize(ImVec2(size.x - left, size.y));
+    // Content: padding 32px 40px (30px beside the floating sidebar, so the
+    // content edge stays where it was).
+    const float padLeft = showSidebar ? 30.0f : 40.0f;
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + left + padLeft - 40.0f, vp->Pos.y));
+    ImGui::SetNextWindowSize(ImVec2(size.x - left - padLeft + 40.0f, size.y));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(40.0f, 32.0f));
     ImGui::Begin("##content", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground);
     ImGui::PopStyleVar();
+    // The wallpaper toggle (below) floats over the top-right corner on Home: keep
+    // the page header's actions (the live clock) clear of it. The pill's left edge
+    // is 50px from the window edge, the content's right edge 40px: 10px overlap
+    // plus a 10px gap.
+    setPageHeaderTrailingInset(currentRoute().path == "/" ? 20.0f : 0.0f);
     drawCurrentScreen();
+    setPageHeaderTrailingInset(0.0f);
     ImGui::End();
   }
 
   // Floating pill to re-open the sidebar; clears the macOS traffic lights.
   if (ctx.sidebarCollapsed && !ctx.wallpaperOnly) {
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 82.0f, vp->Pos.y + 14.0f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4, 4));
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 82.0f - 24.0f, vp->Pos.y + 14.0f - 24.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 24));  // room for the glass shadow
     ImGui::Begin("##sidebar-show", nullptr, kFixed | ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::PopStyleVar();
     ImGui::SetCursorScreenPos(ImVec2(vp->Pos.x + 82.0f, vp->Pos.y + 14.0f));
     IconButtonOptions o;
-    o.size = 30.0f;
-    o.width = 34.0f;
-    o.iconSize = 18.0f;
+    o.size = 32.0f;
+    o.width = 36.0f;
+    o.iconSize = 17.0f;
+    o.rounding = 10.0f;
     o.bordered = true;
     o.tooltip = "Show sidebar";
     ImGui::PushID("show");
@@ -73,25 +84,25 @@ void drawAppLayout() {
   }
 
   // The wallpaper toggle belongs to Home only, and stays while wallpaper mode is on.
+  // A chrome-glass pill at rest .6 opacity (.2 in wallpaper mode), 1 on hover (160ms).
   if (currentRoute().path == "/" || ctx.wallpaperOnly) {
-    const ImVec2 pos(vp->Pos.x + size.x - 16.0f - 32.0f, vp->Pos.y + 14.0f);
-    ImGui::SetNextWindowPos(ImVec2(pos.x - 4, pos.y - 4));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(4, 4));
+    const ImVec2 pos(vp->Pos.x + size.x - 16.0f - 34.0f, vp->Pos.y + 14.0f);
+    ImGui::SetNextWindowPos(ImVec2(pos.x - 24, pos.y - 24));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 24));
     ImGui::Begin("##wallpaper-toggle", nullptr, kFixed | ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::PopStyleVar();
     ImGui::SetCursorScreenPos(pos);
     const ImGuiID id = ImGui::GetID("##wallpaper");
-    const bool hovered = ImGui::IsMouseHoveringRect(pos, ImVec2(pos.x + 32, pos.y + 30), false);
-    // opacity .55 (.16 in wallpaper mode) rising to 1 on hover, 140ms.
-    const float rest = ctx.wallpaperOnly ? 0.16f : 0.55f;
-    const float a = rest + (1.0f - rest) * tween(id, hovered ? 1.0f : 0.0f, 140, Ease::Ease);
+    const bool hovered = ImGui::IsMouseHoveringRect(pos, ImVec2(pos.x + 34, pos.y + 32), false);
+    const float rest = ctx.wallpaperOnly ? 0.2f : 0.6f;
+    const float a = rest + (1.0f - rest) * tween(id, hovered ? 1.0f : 0.0f, 160, Ease::Ease);
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, a);
     IconButtonOptions o;
-    o.size = 30.0f;
-    o.width = 32.0f;
+    o.size = 32.0f;
+    o.width = 34.0f;
     o.iconSize = 16.0f;
-    o.bordered = !ctx.wallpaperOnly || hovered;
-    o.color = ctx.wallpaperOnly && !hovered ? tokens().onBgText : 0;
+    o.rounding = 10.0f;
+    o.bordered = true;
     o.tooltip = ctx.wallpaperOnly ? "Show the interface" : "Hide the interface and just watch the background";
     if (iconButton("##wallpaper", ctx.wallpaperOnly ? IconId::Eye : IconId::EyeOff, o)) {
       ctx.wallpaperOnly = !ctx.wallpaperOnly;

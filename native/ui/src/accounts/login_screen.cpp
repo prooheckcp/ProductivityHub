@@ -1,5 +1,8 @@
 // auth/LoginScreen.tsx + LoginScreen.css. Deliberately theme-independent: a
-// fixed light backdrop and a clean white card, whatever the app theme is.
+// fixed dark backdrop (near-black with indigo/violet glows) and a graphite glass
+// card, whatever the app theme is. The fixed palette below is DESIGN.md's dark
+// tokens with the indigo accent, so the screen matches the rest of the app's
+// look without following the theme.
 #include <imgui_internal.h>
 
 #include <algorithm>
@@ -10,6 +13,7 @@
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/fonts.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/icons.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
@@ -17,15 +21,31 @@
 namespace shiba::ui::accounts {
 namespace {
 
-// .login custom properties
+// .login custom properties: DESIGN.md dark tokens (fixed, not themed).
 const ImU32 kAccent = hex("#6366f1");
 const ImU32 kAccent2 = hex("#8b5cf6");
-const ImU32 kBorder = hex("#e6e6ec");
-const ImU32 kSunken = hex("#f4f4f7");
-const ImU32 kText = hex("#1a1a1f");
-const ImU32 kText2 = hex("#55555f");
-const ImU32 kText3 = hex("#9a9aa4");
-const ImU32 kWhite = IM_COL32_WHITE;
+const ImU32 kAccentText = hex("#a3a6ff");                 // accentText on dark glass
+const ImU32 kBorder = rgba(255, 255, 255, 0.10f);         // border / inputBorder
+const ImU32 kBorderHover = rgba(255, 255, 255, 0.17f);    // inputBorderHover
+const ImU32 kHairline = rgba(255, 255, 255, 0.08f);       // hairline / glassBorder
+const ImU32 kSunken = rgba(255, 255, 255, 0.045f);        // fillSubtle / inputBg
+const ImU32 kHover = rgba(255, 255, 255, 0.07f);          // fillHover
+const ImU32 kText = hex("#ecedee");                       // textPrimary
+const ImU32 kText2 = hex("#a1a1aa");                      // textSecondary
+const ImU32 kText3 = hex("#71717a");                      // textTertiary
+const ImU32 kDanger = hex("#ff6369");                     // danger
+const ImU32 kWhite = IM_COL32_WHITE;                      // label on the accent
+const ImU32 kControl = rgba(36, 37, 44, 0.80f);           // controlBg (dark glass button)
+const ImU32 kPill = hex("#2a2b32");                       // raised segment pill
+const ImU32 kFocusRing = rgba(163, 166, 255, 0.35f);      // focusRing
+constexpr float kControlH = 34.0f;                         // controlH
+constexpr float kRadius = 10.0f;                           // radiusMd
+constexpr float kCardRadius = 20.0f;                       // radiusXl
+
+TextStyle style(float size, int weight, ImU32 color, float lineHeight = 1.5f) {
+  TextStyle s{size, weight, color, lineHeight};
+  return s;
+}
 
 constexpr float kCardMaxW = 400.0f;
 constexpr float kPadTop = 34.0f, kPadX = 30.0f, kPadBottom = 26.0f, kGap = 18.0f;
@@ -99,50 +119,61 @@ void onOAuth(const std::string& provider) {
   });
 }
 
-// .login__social / .login__guest: full-width bordered row, icon + label centred.
+// .login__social / .login__guest: full-width secondary button (dark glass with a
+// hairline, inner highlight and near shadow), icon + label centred.
 bool rowButton(const char* id, std::optional<IconId> icon, float iconSize, const std::string& label, ImU32 color,
                float width, bool disabled) {
-  const float h = 14.0f * 1.5f + 20.0f + 2.0f;  // padding 10px 14px, 14px/1.5, border
-  const ImVec2 pos = ImGui::GetCursorScreenPos();
+  const float h = kControlH + 4.0f;
+  const ImVec2 pos(std::round(ImGui::GetCursorScreenPos().x), std::round(ImGui::GetCursorScreenPos().y));
   BoxState s = boxButton(id, ImVec2(width, h), disabled);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImGuiID hid = ImGui::GetID(id);
-  const float hoverT = tween(hid, s.hovered ? 1.0f : 0.0f, 150, Ease::Ease);
-  const float dy = s.held ? 1.0f : 0.0f;  // :active translateY(1px)
-  const float a = disabled ? 0.6f : 1.0f;
-  const ImVec2 min(pos.x, pos.y + dy), max(pos.x + width, pos.y + h + dy);
-  dl->AddRectFilled(min, max, withAlpha(mix(kSunken, kWhite, hoverT), a), 10.0f);
-  dl->AddRect(min, max, withAlpha(mix(hex("#d7d7df"), kBorder, hoverT), a), 10.0f, 1.0f);
-  const float tw = textSize(label, 14.0f, 600).x;
+  const float hoverT = tween(hid, s.hovered ? 1.0f : 0.0f, 140, Ease::Ease);
+  const float pressT = tween(hid + 1, s.held ? 1.0f : 0.0f, 90, Ease::Ease);
+  const float a = disabled ? 0.45f : 1.0f;
+  const ImVec2 min = pos, max(pos.x + width, pos.y + h);
+  drawShadow(dl, min, max, kRadius, Shadow{1.0f, 2.0f, rgba(0, 0, 0, 0.30f * a)});
+  dl->AddRectFilled(min, max, withAlpha(kControl, a), kRadius);
+  if (hoverT > 0) dl->AddRectFilled(min, max, withAlpha(kHover, hoverT * a), kRadius);
+  if (pressT > 0) dl->AddRectFilled(min, max, withAlpha(rgba(0, 0, 0, 0.18f), pressT * a), kRadius);
+  drawInnerHighlight(dl, min, max, kRadius, rgba(255, 255, 255, 0.07f * a));
+  dl->AddRect(min, max, withAlpha(mix(kBorderHover, kBorder, hoverT), a), kRadius, 1.0f);
+  TextStyle ls = style(13.5f, 550, withAlpha(color, a));
+  const float tw = textSize(label, ls).x;
   const float cw = tw + (icon ? iconSize + 10.0f : 0.0f);
-  float x = pos.x + (width - cw) * 0.5f;
-  const float lineTop = min.y + 11.0f;
+  float x = std::round(pos.x + (width - cw) * 0.5f);
+  const float lineTop = std::round(min.y + (h - lineBox(ls)) * 0.5f);
   if (icon) {
-    drawIcon(dl, *icon, ImVec2(x, lineTop + (21.0f - iconSize) * 0.5f), iconSize, withAlpha(color, a));
+    drawIcon(dl, *icon, ImVec2(x, std::round(lineTop + (lineBox(ls) - iconSize) * 0.5f)), iconSize, withAlpha(color, a));
     x += iconSize + 10.0f;
   }
-  drawText(dl, ImVec2(x, lineTop), label, TextStyle{14.0f, 600, withAlpha(color, a), 1.5f});
+  drawText(dl, ImVec2(x, lineTop), label, ls);
   return s.clicked;
 }
 
-// .login__submit: the .btn box with the login gradient.
+// .login__submit: the primary button (indigo gradient, top sheen, inner
+// highlight; hover brightens, press darkens, no lift).
 bool submitButton(const std::string& label, float width, bool disabled) {
-  const float h = 13.0f * 1.4f + 14.0f + 2.0f;
-  const ImVec2 pos = ImGui::GetCursorScreenPos();
+  const float h = kControlH + 2.0f;
+  const ImVec2 pos(std::round(ImGui::GetCursorScreenPos().x), std::round(ImGui::GetCursorScreenPos().y));
   BoxState s = boxButton("##login-submit", ImVec2(width, h), disabled);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const ImGuiID hid = ImGui::GetID("##login-submit");
-  const float lift = tween(hid, s.hovered && !s.held ? -2.0f : 0.0f, 160, Ease::Spring);
-  const float hoverT = tween(hid + 1, s.hovered ? 1.0f : 0.0f, 160, Ease::Ease);
+  const float hoverT = tween(hid, s.hovered ? 1.0f : 0.0f, 140, Ease::Ease);
+  const float pressT = tween(hid + 1, s.held ? 1.0f : 0.0f, 90, Ease::Ease);
   const float a = disabled ? 0.5f : 1.0f;
-  const ImVec2 min(pos.x, pos.y + lift), max(pos.x + width, pos.y + h + lift);
-  if (hoverT > 0) drawShadow(dl, min, max, 10.0f, Shadow{6.0f, 20.0f, rgba(15, 15, 20, 0.08f * hoverT)});
-  // filter: brightness(1.05) on hover, opacity .88 from .btn--primary:hover.
-  const ImU32 from = mix(IM_COL32_WHITE, kAccent, 0.05f * hoverT), to = mix(IM_COL32_WHITE, kAccent2, 0.05f * hoverT);
-  const float op = a * (1.0f - 0.12f * hoverT);
-  fillGradient(dl, min, max, 10.0f, 135.0f, withAlpha(from, op), withAlpha(to, op));
-  const float tw = textSize(label, 13.0f, 550).x;
-  drawText(dl, ImVec2(pos.x + (width - tw) * 0.5f, min.y + 8.0f), label, TextStyle{13.0f, 550, withAlpha(kWhite, op), 1.4f});
+  const ImVec2 min = pos, max(pos.x + width, pos.y + h);
+  drawShadow(dl, min, max, kRadius, Shadow{1.0f, 2.0f, rgba(0, 0, 0, 0.30f * a)});
+  drawShadow(dl, min, max, kRadius, Shadow{6.0f, 16.0f, withAlpha(setAlpha(kAccent, 0.28f + 0.10f * hoverT), a)});
+  fillGradient(dl, min, max, kRadius, 135.0f, withAlpha(kAccent, a), withAlpha(kAccent2, a));
+  // Faint top sheen + 1px inner highlight.
+  fillGradient(dl, min, ImVec2(max.x, min.y + h * 0.5f), kRadius, 180.0f, rgba(255, 255, 255, 0.16f * a), rgba(255, 255, 255, 0.0f));
+  if (hoverT > 0) dl->AddRectFilled(min, max, rgba(255, 255, 255, 0.10f * hoverT * a), kRadius);
+  if (pressT > 0) dl->AddRectFilled(min, max, rgba(0, 0, 0, 0.12f * pressT * a), kRadius);
+  drawInnerHighlight(dl, min, max, kRadius, rgba(255, 255, 255, 0.30f * a));
+  TextStyle ls = style(13.5f, 600, withAlpha(kWhite, a), 1.4f);
+  const float tw = textSize(label, ls).x;
+  drawText(dl, ImVec2(std::round(pos.x + (width - tw) * 0.5f), std::round(min.y + (h - lineBox(ls)) * 0.5f)), label, ls);
   return s.clicked;
 }
 
@@ -150,15 +181,16 @@ InputStyle loginInputStyle(const char* placeholder, bool password, float rightPa
   InputStyle st;
   st.placeholder = placeholder;
   st.password = password;
-  st.fontSize = 13.0f;  // font: inherit from the 13px label
+  st.fontSize = 13.5f;  // body
   st.fontWeight = 400;
-  st.padding = ImVec2(12.0f, 10.0f);
-  st.radius = 10.0f;
-  st.background = kWhite;
+  st.padding = ImVec2(12.0f, std::floor((kControlH + 2.0f - 2.0f - 13.5f * st.lineHeight) * 0.5f));
+  st.radius = kRadius;
+  st.background = kSunken;
   st.border = kBorder;
-  st.focusBorder = kAccent;
-  st.focusRing = rgba(99, 102, 241, 0.15f);
+  st.focusBorder = setAlpha(kAccentText, 0.7f);
+  st.focusRing = kFocusRing;
   st.textColor = kText;
+  st.placeholderColor = kText3;
   st.rightPad = rightPad;
   return st;
 }
@@ -166,7 +198,7 @@ InputStyle loginInputStyle(const char* placeholder, bool password, float rightPa
 // One .login__field: label, gap 6, input (+ reveal button). Returns true on Enter.
 bool field(const char* label, const char* id, std::string* value, const char* placeholder, bool password, bool reveal,
            float width) {
-  text(label, TextStyle{13.0f, 600, kText2, 1.5f});
+  text(label, style(12.5f, 550, kText2, 1.45f));
   gap(6);
   InputStyle st = loginInputStyle(placeholder, password && !g_login.showPassword, reveal ? 42.0f : 0.0f);
   st.width = width;
@@ -175,12 +207,12 @@ bool field(const char* label, const char* id, std::string* value, const char* pl
   styledInput(id, value, st, &submitted);
   if (reveal) {
     const float h = styledInputHeight(st);
-    const ImVec2 bpos(p.x + width - 6.0f - 30.0f, p.y + (h - 30.0f) * 0.5f);
+    const ImVec2 bpos(std::round(p.x + width - 4.0f - 30.0f), std::round(p.y + (h - 30.0f) * 0.5f));
     const ImVec2 back = ImGui::GetCursorScreenPos();
     ImGui::SetCursorScreenPos(bpos);
     BoxState s = boxButton("##reveal", ImVec2(30, 30));
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    if (s.hovered) dl->AddRectFilled(bpos, ImVec2(bpos.x + 30, bpos.y + 30), kSunken, 7.0f);
+    if (s.hovered) dl->AddRectFilled(bpos, ImVec2(bpos.x + 30, bpos.y + 30), kHover, 8.0f);
     drawIcon(dl, g_login.showPassword ? IconId::EyeOff : IconId::Eye, ImVec2(bpos.x + 6.5f, bpos.y + 6.5f), 17.0f,
              s.hovered ? kText2 : kText3);
     if (s.hovered) {
@@ -205,9 +237,18 @@ void drawLoginScreen() {
   const AuthView& a = auth();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const ImVec2 vmin = vp->Pos, vmax(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y);
-  // background: linear-gradient(140deg, #eef0f6 0%, #e7e9f3 45%, #efe9f6 100%)
-  const GradientStop stops[] = {{hex("#eef0f6"), 0.0f}, {hex("#e7e9f3"), 0.45f}, {hex("#efe9f6"), 1.0f}};
-  drawLinearGradient(ImGui::GetBackgroundDrawList(), vmin, vmax, 140.0f, stops);
+  // A near-black base with deep indigo / violet / sky glows (a static aurora).
+  {
+    ImDrawList* bg = ImGui::GetBackgroundDrawList();
+    const GradientStop stops[] = {{hex("#0b0b13"), 0.0f}, {hex("#0a0a10"), 0.45f}, {hex("#0d0a15"), 1.0f}};
+    drawLinearGradient(bg, vmin, vmax, 140.0f, stops);
+    const GradientStop indigo[] = {{rgba(84, 87, 232, 0.30f), 0.0f}, {rgba(84, 87, 232, 0.0f), 0.55f}};
+    const GradientStop violet[] = {{rgba(139, 63, 224, 0.26f), 0.0f}, {rgba(139, 63, 224, 0.0f), 0.5f}};
+    const GradientStop sky[] = {{rgba(30, 120, 200, 0.16f), 0.0f}, {rgba(30, 120, 200, 0.0f), 0.45f}};
+    drawRadialGradient(bg, vmin, vmax, ImVec2(0.12f, 0.10f), indigo);
+    drawRadialGradient(bg, vmin, vmax, ImVec2(0.92f, 0.88f), violet);
+    drawRadialGradient(bg, vmin, vmax, ImVec2(0.85f, 0.12f), sky);
+  }
 
   ImGui::SetNextWindowPos(vmin);
   ImGui::SetNextWindowSize(vp->Size);
@@ -221,8 +262,8 @@ void drawLoginScreen() {
   const float innerW = cardW - 2 * kPadX - 2;
   // align-items/justify-content: center, padding 32px; scrolls when taller.
   const float scrollY = ImGui::GetScrollY();
-  const float cardX = vmin.x + (vp->Size.x - cardW) * 0.5f;
-  const float cardY = vmin.y + std::max(32.0f, (vp->Size.y - g_login.lastCardH) * 0.5f) - scrollY;
+  const float cardX = std::round(vmin.x + (vp->Size.x - cardW) * 0.5f);
+  const float cardY = std::round(vmin.y + std::max(32.0f, (vp->Size.y - g_login.lastCardH) * 0.5f) - scrollY);
   ImDrawList* dl = ImGui::GetWindowDrawList();
   ImDrawListSplitter split;
   split.Split(dl, 2);
@@ -253,17 +294,21 @@ void drawLoginScreen() {
 
   if (a.supabaseEnabled) {
     gap(kGap);
-    // ---- .login__tabs: sunken track, sliding white pill ----
+    // ---- .login__tabs: sunken track, sliding raised pill ----
     {
-      const ImVec2 p = ImGui::GetCursorScreenPos();
-      const float tabH = 16.0f + 14.0f * 1.5f;
+      const ImVec2 p(std::round(ImGui::GetCursorScreenPos().x), std::round(ImGui::GetCursorScreenPos().y));
+      const float tabH = 32.0f;
       const ImVec2 tmax(p.x + innerW, p.y + tabH + 8);
-      dl->AddRectFilled(p, tmax, kSunken, 11.0f);
-      const float tabW = (innerW - 8) / 2.0f;
-      const float pos = tween(ImGui::GetID("##login-tabs"), g_login.mode == Mode::SignUp ? 1.0f : 0.0f, 260, Ease::EaseInOut);
-      const ImVec2 imin(p.x + 4 + tabW * pos, p.y + 4), imax(imin.x + tabW, p.y + 4 + tabH);
-      drawShadow(dl, imin, imax, 8.0f, Shadow{1.0f, 3.0f, rgba(0, 0, 0, 0.1f)});
-      dl->AddRectFilled(imin, imax, kWhite, 8.0f);
+      // DESIGN.md "tabs": sunken track, raised pill sliding between tabs.
+      dl->AddRectFilled(p, tmax, kSunken, 12.0f);
+      dl->AddRect(p, tmax, kHairline, 12.0f, 1.0f);
+      const float tabW = std::floor((innerW - 8) / 2.0f);
+      const float pos = tween(ImGui::GetID("##login-tabs"), g_login.mode == Mode::SignUp ? 1.0f : 0.0f, 220, Ease::Spring);
+      const ImVec2 imin(std::round(p.x + 4 + tabW * pos), p.y + 4), imax(imin.x + tabW, p.y + 4 + tabH);
+      drawShadow(dl, imin, imax, 8.0f, Shadow{1.0f, 2.0f, rgba(0, 0, 0, 0.30f)});
+      drawShadow(dl, imin, imax, 8.0f, Shadow{2.0f, 6.0f, rgba(0, 0, 0, 0.22f)});
+      dl->AddRectFilled(imin, imax, kPill, 8.0f);
+      drawInnerHighlight(dl, imin, imax, 8.0f, rgba(255, 255, 255, 0.08f));
       const char* labels[2] = {"Sign in", "Create account"};
       for (int i = 0; i < 2; ++i) {
         const ImVec2 tp(p.x + 4 + tabW * i, p.y + 4);
@@ -273,8 +318,9 @@ void drawLoginScreen() {
         ImGui::PopID();
         if (s.clicked) switchMode(i == 0 ? Mode::SignIn : Mode::SignUp);
         const bool active = static_cast<int>(g_login.mode) == i;
-        const float tw = textSize(labels[i], 14.0f, 600).x;
-        drawText(dl, ImVec2(tp.x + (tabW - tw) * 0.5f, tp.y + 8), labels[i], TextStyle{14.0f, 600, active ? kText : kText2, 1.5f});
+        const TextStyle ts = style(13.5f, 600, active ? kText : kText2);
+        const float tw = textSize(labels[i], ts).x;
+        drawText(dl, ImVec2(std::round(tp.x + (tabW - tw) * 0.5f), std::round(tp.y + (tabH - lineBox(ts)) * 0.5f)), labels[i], ts);
       }
       ImGui::SetCursorScreenPos(p);
       ImGui::Dummy(ImVec2(innerW, tabH + 8));
@@ -310,11 +356,14 @@ void drawLoginScreen() {
       const std::optional<std::string>& err = g_login.error ? g_login.error : a.authError;
       if (err) {
         gap(14);
-        text(*err, TextStyle{13.0f, 400, hex("#d13438"), 1.5f, true});
+        TextStyle es = style(13.0f, 450, kDanger);
+        es.wrap = true;
+        text(*err, es);
       }
       if (g_login.notice) {
         gap(14);
-        TextStyle ns{13.0f, 400, kText2, 1.5f, true};
+        TextStyle ns = style(13.0f, 400, kText2);
+        ns.wrap = true;
         ns.align = 0.5f;
         text(*g_login.notice, ns);
       }
@@ -326,13 +375,15 @@ void drawLoginScreen() {
 
     // ---- .login__divider ----
     {
-      const ImVec2 p = ImGui::GetCursorScreenPos();
-      const float lh = 12.0f * 1.5f;
-      const float tw = textSize("or", 12.0f, 400).x;
-      const float lineW = (innerW - tw - 24.0f) * 0.5f;
-      dl->AddRectFilled(ImVec2(p.x, p.y + lh * 0.5f), ImVec2(p.x + lineW, p.y + lh * 0.5f + 1), kBorder);
-      dl->AddRectFilled(ImVec2(p.x + innerW - lineW, p.y + lh * 0.5f), ImVec2(p.x + innerW, p.y + lh * 0.5f + 1), kBorder);
-      drawText(dl, ImVec2(p.x + lineW + 12.0f, p.y), "or", TextStyle{12.0f, 400, kText3, 1.5f});
+      const ImVec2 p(std::round(ImGui::GetCursorScreenPos().x), std::round(ImGui::GetCursorScreenPos().y));
+      const TextStyle os = style(12.0f, 400, kText3);
+      const float lh = lineBox(os);
+      const float tw = textSize("or", os).x;
+      const float lineW = std::floor((innerW - tw - 24.0f) * 0.5f);
+      const float ly = std::round(p.y + lh * 0.5f);
+      dl->AddRectFilled(ImVec2(p.x, ly), ImVec2(p.x + lineW, ly + 1), kHairline);
+      dl->AddRectFilled(ImVec2(p.x + innerW - lineW, ly), ImVec2(p.x + innerW, ly + 1), kHairline);
+      drawText(dl, ImVec2(std::round(p.x + (innerW - tw) * 0.5f), p.y), "or", os);
       ImGui::Dummy(ImVec2(innerW, lh));
     }
     gap(kGap);
@@ -343,7 +394,8 @@ void drawLoginScreen() {
     if (rowButton("##github", IconId::GitHub, 18.0f, "Continue with GitHub", kText, innerW, g_login.busy)) onOAuth("github");
   } else {
     gap(kGap);
-    TextStyle ns{13.0f, 400, kText2, 1.5f, true};
+    TextStyle ns = style(13.0f, 400, kText2);
+    ns.wrap = true;
     ns.align = 0.5f;
     text("Account sync isn’t configured in this build. You can still use everything offline as a guest.", ns);
   }
@@ -359,7 +411,8 @@ void drawLoginScreen() {
       continueAsGuest();
     }
     gap(kGap);
-    TextStyle hs{11.0f, 400, kText3, 1.5f, true};
+    TextStyle hs = style(12.0f, 400, kText3);
+    hs.wrap = true;
     hs.align = 0.5f;
     text("Guest data stays on this computer and is never uploaded.", hs);
   }
@@ -377,13 +430,15 @@ void drawLoginScreen() {
     requestRedraw();
   }
 
-  // .login__card: white, 1px border, radius 20, two shadows.
+  // .login__card: graphite glass (over a fixed backdrop, so a dense tint),
+  // hairline border, inner top highlight, radius 20, deep layered shadows.
   split.SetCurrentChannel(dl, 0);
   const ImVec2 cmin(cardX, cardY), cmax(cardX + cardW, cardY + cardH);
-  drawShadow(dl, cmin, cmax, 20.0f, Shadow{20.0f, 60.0f, rgba(30, 30, 60, 0.14f)});
-  drawShadow(dl, cmin, cmax, 20.0f, Shadow{2.0f, 6.0f, rgba(30, 30, 60, 0.06f)});
-  dl->AddRectFilled(cmin, cmax, kWhite, 20.0f);
-  dl->AddRect(cmin, cmax, kBorder, 20.0f, 1.0f);
+  drawShadow(dl, cmin, cmax, kCardRadius, Shadow{24.0f, 64.0f, rgba(0, 0, 0, 0.55f)});
+  drawShadow(dl, cmin, cmax, kCardRadius, Shadow{1.0f, 2.0f, rgba(0, 0, 0, 0.32f)});
+  dl->AddRectFilled(cmin, cmax, rgba(20, 21, 27, 0.86f), kCardRadius);
+  drawInnerHighlight(dl, cmin, cmax, kCardRadius, rgba(255, 255, 255, 0.08f));
+  dl->AddRect(cmin, cmax, kHairline, kCardRadius, 1.0f);
   split.Merge(dl);
 
   // Page height for scrolling: padding 32 below the card.

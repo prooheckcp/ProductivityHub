@@ -1,6 +1,8 @@
 #include "shiba/net/sync.hpp"
 
+#include <algorithm>
 #include <chrono>
+#include <cstdio>
 
 #include "shiba/core/time_util.hpp"
 
@@ -137,10 +139,10 @@ PullResult pullRemote(SupabaseClient& client, const std::string& userId) {
 }
 
 std::optional<std::string> pushRemote(SupabaseClient& client, KeyValueStore& kv, const std::string& userId,
-                                      const nlohmann::json& bundle, int64_t nowMs) {
+                                      const nlohmann::json& bundle, int64_t nowMs, const std::atomic<bool>* cancel) {
   // Machine-only settings never leave this device.
   nlohmann::json row = {{"user_id", userId}, {"bundle", toCloudBundle(bundle)}, {"total_tracked_ms", computeTotalTrackedMs(bundle)}};
-  RestResult r = client.upsert("user_data", row, "user_id");
+  RestResult r = client.upsert("user_data", row, "user_id", kBackupUploadTimeoutMs, cancel);
   if (r.error) return restErrorText(*r.error);
   writeLastBackupAt(kv, userId, nowMs);
   return std::nullopt;
@@ -162,7 +164,9 @@ PushEngine::~PushEngine() { stop(); }
 
 int64_t PushEngine::now() const { return options_.now ? options_.now() : core::nowMs(); }
 
-FlushReport PushEngine::flush(bool forceLeaderboards) {
+FlushReport PushEngine::flush(bool forceLeaderboards) { return flushImpl(forceLeaderboards, true); }
+
+FlushReport PushEngine::flushImpl(bool forceLeaderboards, bool allowBackup) {
   FlushReport report;
   // A snapshot upload can outlast a tick; never run two flushes at once.
   if (stopped_.load()) return report;
@@ -175,7 +179,9 @@ FlushReport PushEngine::flush(bool forceLeaderboards) {
 
   const int64_t t = now();
   report.leaderboardsDue = forceLeaderboards || t - lastLeaderboardAt_ >= options_.leaderboardIntervalMs;
-  report.backupDue = t - readLastBackupAt(*kv_, userId_) >= options_.backupIntervalMs;
+  // A failed upload used to stay "due" and re-send the whole snapshot every tick
+  // (16 MB a minute for a long-time user); failures now back off.
+  report.backupDue = allowBackup && t >= backupRetryAt_ && t - readLastBackupAt(*kv_, userId_) >= options_.backupIntervalMs;
   if (!report.leaderboardsDue && !report.backupDue) return report;
 
   try {
@@ -207,12 +213,17 @@ FlushReport PushEngine::flush(bool forceLeaderboards) {
       }
       if (source_.bundle && sig != lastBackupSignature_) {
         if (!bundle) bundle = source_.bundle();
-        auto err = pushRemote(*client_, *kv_, userId_, *bundle, t);
+        auto err = pushRemote(*client_, *kv_, userId_, *bundle, t, &cancelUploads_);
         if (err) {
           if (!report.error) report.error = err;
+          ++backupFailures_;
+          const int shift = std::min(backupFailures_ - 1, 8);
+          backupRetryAt_ = t + std::min<int64_t>(kBackupRetryBaseMs << shift, options_.backupIntervalMs);
         } else {
           lastBackupSignature_ = sig;
           report.backupUploaded = true;
+          backupFailures_ = 0;
+          backupRetryAt_ = 0;
         }
       }
     }
@@ -227,6 +238,7 @@ FlushReport PushEngine::flush(bool forceLeaderboards) {
 void PushEngine::start() {
   if (thread_.joinable()) return;
   stopped_.store(false);
+  cancelUploads_.store(false);
   {
     std::lock_guard<std::mutex> lock(threadMutex_);
     threadStop_ = false;
@@ -234,7 +246,9 @@ void PushEngine::start() {
   }
   thread_ = std::thread([this] {
     // Flush once on start so the leaderboards are current right after login.
-    flush(true);
+    const FlushReport first = flush(true);
+    if (first.error) std::fprintf(stderr, "[sync] push failed (backup due: %d): %s\n", first.backupDue ? 1 : 0, first.error->c_str());
+    else if (first.backupUploaded) std::fprintf(stderr, "[sync] snapshot backed up\n");
     std::unique_lock<std::mutex> lock(threadMutex_);
     for (;;) {
       bool woke = cv_.wait_for(lock, std::chrono::milliseconds(options_.tickMs), [this] { return threadStop_ || forcePending_; });
@@ -242,7 +256,9 @@ void PushEngine::start() {
       bool force = woke && forcePending_;
       forcePending_ = false;
       lock.unlock();
-      flush(force);
+      const FlushReport r = flush(force);
+      if (r.error) std::fprintf(stderr, "[sync] push failed (backup due: %d): %s\n", r.backupDue ? 1 : 0, r.error->c_str());
+      else if (r.backupUploaded) std::fprintf(stderr, "[sync] snapshot backed up\n");
       lock.lock();
     }
   });
@@ -250,6 +266,7 @@ void PushEngine::start() {
 
 void PushEngine::stop() {
   stopped_.store(true);
+  cancelUploads_.store(true);  // don't hold up quitting behind a snapshot upload
   {
     std::lock_guard<std::mutex> lock(threadMutex_);
     threadStop_ = true;
@@ -270,7 +287,8 @@ void PushEngine::onWindowHidden() {
   }
 }
 
-void PushEngine::onQuit() { flush(true); }
+// Quitting sends the small leaderboard rows only; the snapshot waits for the next launch.
+void PushEngine::onQuit() { flushImpl(true, false); }
 
 // ---- Login reconcile ----
 

@@ -13,10 +13,12 @@
 
 #include "../accounts/accounts.hpp"
 #include "../accounts/styled_controls.hpp"
+#include "../widgets/util.hpp"
 #include "shiba/core/logic/catalogs.hpp"
 #include "shiba/core/main_queue.hpp"
 #include "shiba/net/http.hpp"
 #include "shiba/net/profile.hpp"
+#include "shiba/ui/backgrounds.hpp"
 #include "shiba/ui/widgets.hpp"
 #include "shiba/ui/services.hpp"
 
@@ -195,43 +197,25 @@ void pickAvatarFile() {
 
 float centeredX(float innerLeft, float innerW, float w) { return innerLeft + (innerW - w) * 0.5f; }
 
-// .welcome__btn: padding .6rem 1.4rem, radius 12, 15.2px/650; --cta adds min-width
-// 8.5rem and an accent glow.
-bool flowButton(const char* id, const std::string& label, bool primary, bool disabled, float x) {
-  const Tokens& t = tokens();
-  const float fs = 15.2f, padX = 22.4f, padY = 9.6f;
-  const float tw = textSize(label, fs, 650).x;
-  float w = tw + 2 * padX + 2;
-  if (primary) w = std::max(w, 136.0f);
-  const float h = fs * 1.4f + 2 * padY + 2;
-  ImGui::SetCursorScreenPos(ImVec2(x, ImGui::GetCursorScreenPos().y));
-  const ImVec2 p = ImGui::GetCursorScreenPos();
-  BoxState s = boxButton(id, ImVec2(w, h), disabled);
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  const ImGuiID hid = ImGui::GetID(id);
-  const float lift = tween(hid, s.hovered && !s.held ? -2.0f : 0.0f, 160, Ease::Spring);
-  const float hoverT = tween(hid + 1, s.hovered ? 1.0f : 0.0f, 160, Ease::Ease);
-  const float a = disabled ? 0.5f : 1.0f;
-  const ImVec2 min(p.x, p.y + lift), max(p.x + w, p.y + h + lift);
-  if (primary) {
-    // box-shadow 0 6px 18px accent 45% -> 0 10px 24px accent 55% on hover
-    drawShadow(dl, min, max, 12.0f,
-               Shadow{6.0f + 4.0f * hoverT, 18.0f + 6.0f * hoverT, withAlpha(t.accent, (0.45f + 0.10f * hoverT) * a)});
-    const float op = a * (1.0f - 0.12f * hoverT);
-    fillGradient(dl, min, max, 12.0f, 135.0f, withAlpha(t.accent, op), withAlpha(t.accent2, op));
-    drawText(dl, ImVec2(p.x + (w - tw) * 0.5f, min.y + 1 + padY), label, TextStyle{fs, 650, withAlpha(t.accentContrast, op), 1.4f});
-  } else {
-    if (hoverT > 0) drawShadow(dl, min, max, 12.0f, Shadow{6.0f, 20.0f, rgba(15, 15, 20, 0.08f * hoverT * a)});
-    dl->AddRectFilled(min, max, withAlpha(mix(t.surfaceHover, t.surface, hoverT), a), 12.0f);
-    dl->AddRect(min, max, withAlpha(t.border, a), 12.0f, 1.0f);
-    drawText(dl, ImVec2(p.x + (w - tw) * 0.5f, min.y + 1 + padY), label, TextStyle{fs, 650, withAlpha(t.textPrimary, a), 1.4f});
-  }
-  return s.clicked;
+// .welcome__btn: the kit's button (primary = accent with sheen, secondary =
+// glass); the call to action keeps its min-width of 8.5rem.
+ButtonOptions flowButtonOptions(bool primary, bool disabled) {
+  ButtonOptions o;
+  o.variant = primary ? ButtonVariant::Primary : ButtonVariant::Secondary;
+  o.disabled = disabled;
+  return o;
 }
 
 float flowButtonWidth(const std::string& label, bool primary) {
-  float w = textSize(label, 15.2f, 650).x + 2 * 22.4f + 2;
+  const float w = buttonSize(label, flowButtonOptions(primary, false)).x;
   return primary ? std::max(w, 136.0f) : w;
+}
+
+bool flowButton(const char* id, const std::string& label, bool primary, bool disabled, float x) {
+  ButtonOptions o = flowButtonOptions(primary, disabled);
+  o.width = flowButtonWidth(label, primary);
+  ImGui::SetCursorScreenPos(ImVec2(std::round(x), ImGui::GetCursorScreenPos().y));
+  return button(label + id, o);
 }
 
 void centeredText(const std::string& s, const TextStyle& base, float innerW, float maxW = 0) {
@@ -259,8 +243,11 @@ void centeredText(const std::string& s, const TextStyle& base, float innerW, flo
 void drawStepBody(float left, float innerW) {
   const Tokens& t = tokens();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  const TextStyle titleSt{18.4f, 700, t.textPrimary, 1.5f};
-  const TextStyle helpSt{13.6f, 400, t.textSecondary, 1.5f};
+  TextStyle titleSt = t.type.stat;  // step titles: the stat size, proportional figures
+  titleSt.tabular = false;
+  titleSt.lineHeight = 1.35f;
+  TextStyle helpSt = t.type.secondary;
+  helpSt.lineHeight = 1.5f;
   const float helpMax = 255.0f;  // max-width: 34ch
   constexpr float kGapBody = 8.0f;
 
@@ -273,7 +260,7 @@ void drawStepBody(float left, float innerW) {
       // grid: repeat(auto-fit, minmax(9rem, 1fr)), gap .5rem
       const int cols = std::max(1, static_cast<int>((innerW + 8) / (144 + 8)));
       const float cw = (innerW - 8 * (cols - 1)) / cols;
-      const float ch = 14.72f * 1.5f + 2 * 11.2f + 4;
+      const float ch = t.controlH + 8.0f;
       const auto& langs = languages();
       const ImVec2 origin = ImGui::GetCursorScreenPos();
       for (size_t i = 0; i < langs.size(); ++i) {
@@ -285,18 +272,23 @@ void drawStepBody(float left, float innerW) {
         const ImGuiID hid = ImGui::GetID("##lang");
         ImGui::PopID();
         const bool active = app().language() == langs[i].code;
-        const float hoverT = tween(hid, s.hovered ? 1.0f : 0.0f, 160, Ease::Spring);
-        const ImVec2 min(p.x, p.y - 2 * hoverT), max(p.x + cw, p.y + ch - 2 * hoverT);
-        if (hoverT > 0) drawShadow(dl, min, max, 8.0f, Shadow{6.0f, 20.0f, rgba(15, 15, 20, 0.08f * hoverT)});
-        if (active) {
-          // box-shadow: 0 0 0 3px accent 18%
-          dl->AddRect(ImVec2(min.x - 3, min.y - 3), ImVec2(max.x + 3, max.y + 3), withAlpha(t.accent, 0.18f), 11.0f, 3.0f);
-        }
-        const ImU32 bg = active ? mix(t.accent, t.surface, 0.14f) : mix(t.surfaceHover, t.surface, hoverT);
-        dl->AddRectFilled(min, max, bg, 8.0f);
-        dl->AddRect(min, max, active ? t.accent : t.border, 8.0f, 2.0f);  // stroked inside (ImGui 1.92.8)
+        const detail::Interaction in = detail::interaction(hid, s.hovered, s.held);
+        const float selT = tween(detail::subId(hid, "sel"), active ? 1.0f : 0.0f, 160, Ease::Ease);
+        const ImVec2 min(std::round(p.x), std::round(p.y)), max(std::round(p.x + cw), std::round(p.y + ch));
+        const float r = t.radiusMd;
+        // Option card: fillSubtle at rest, hover pill, accentSoft + accent ring when chosen.
+        dl->AddRectFilled(min, max, t.fillSubtle, r);
+        if (in.hover > 0) dl->AddRectFilled(min, max, withAlpha(t.fillHover, in.hover), r);
+        if (selT > 0) dl->AddRectFilled(min, max, withAlpha(t.accentSoft, selT), r);
+        if (in.press > 0) dl->AddRectFilled(min, max, withAlpha(t.fillPressed, in.press), r);
+        if (selT > 0)
+          dl->AddRect(ImVec2(min.x - 1.5f, min.y - 1.5f), ImVec2(max.x + 1.5f, max.y + 1.5f), withAlpha(t.focusRing, selT), r + 1.5f, 3.0f);
+        dl->AddRect(min, max, detail::lerpColor(t.hairline, setAlpha(t.accentText, 0.75f), selT), r, 1.0f + 0.5f * selT);
         // (The flag emoji needs a colour-emoji font; the native name stands alone.)
-        drawText(dl, ImVec2(min.x + 2 + 13.6f, min.y + 2 + 11.2f), langs[i].nativeName, TextStyle{14.72f, 600, t.textPrimary, 1.5f});
+        TextStyle ns = t.type.subheading;
+        ns.color = detail::lerpColor(t.textPrimary, detail::lerpColor(t.accentText, t.textPrimary, t.dark ? 0.7f : 0.0f), selT);
+        drawText(dl, ImVec2(min.x + 14.0f, std::round(min.y + (ch - lineBox(ns)) * 0.5f)), langs[i].nativeName, ns);
+        if (active) drawIcon(dl, IconId::Check, ImVec2(max.x - 12.0f - 14.0f, std::round(min.y + (ch - 14.0f) * 0.5f)), 14.0f, detail::lerpColor(t.accentText, t.textPrimary, t.dark ? 0.7f : 0.0f));
         if (s.clicked) app().setLanguage(std::string(langs[i].code));
       }
       const int rows = (static_cast<int>(langs.size()) + cols - 1) / cols;
@@ -313,9 +305,9 @@ void drawStepBody(float left, float innerW) {
       const float bw = buttonSize(shuffle).x;
       InputStyle st;
       st.placeholder = trc("welcome.usernamePlaceholder");
-      st.fontSize = 14.0f;
-      st.padding = ImVec2(12.8f, 9.6f);
-      st.radius = 8.0f;
+      st.fontSize = t.type.body.size;
+      st.padding = ImVec2(12.0f, std::floor((t.controlH - 2 - st.fontSize * st.lineHeight) * 0.5f));
+      st.radius = t.radiusMd;
       st.maxLength = 32;
       st.autoFocus = true;
       st.width = innerW - bw - 8;
@@ -325,7 +317,7 @@ void drawStepBody(float left, float innerW) {
       if (enter) goNext();
       const float ih = styledInputHeight(st);
       const float bh = buttonSize(shuffle).y;
-      ImGui::SetCursorScreenPos(ImVec2(p.x + innerW - bw, p.y + (ih - bh) * 0.5f));
+      ImGui::SetCursorScreenPos(ImVec2(p.x + innerW - bw, std::round(p.y + (ih - bh) * 0.5f)));
       if (button(shuffle + "##shuffle")) g_w.username = core::randomUsername();
       ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + ih));
       ImGui::Dummy(ImVec2(innerW, 0));
@@ -341,7 +333,8 @@ void drawStepBody(float left, float innerW) {
         const ImVec2 min(centeredX(left, innerW, 84), p.y), max(min.x + 84, p.y + 84);
         auto tex = g_w.avatarPreview ? g_w.avatarPreview : avatarTemplate(g_w.avatarIndex);
         if (tex) drawImage(dl, *tex, min, max, ImageFit::Cover, 42.0f);
-        dl->AddCircle(ImVec2(min.x + 42, min.y + 42), 42.0f, t.accent, 64, 3.0f);
+        dl->AddCircle(ImVec2(min.x + 42, min.y + 42), 44.5f, t.focusRing, 64, 3.0f);
+        dl->AddCircle(ImVec2(min.x + 42, min.y + 42), 42.0f, setAlpha(t.accentText, 0.9f), 64, 2.0f);
         ImGui::Dummy(ImVec2(innerW, 84));
       }
       gap(4 + kGapBody + 4);
@@ -358,7 +351,12 @@ void drawStepBody(float left, float innerW) {
           ImGui::PopID();
           const ImVec2 min(bp.x, bp.y + lift), max(bp.x + 48, bp.y + 48 + lift);
           if (auto tex = avatarTemplate(i)) drawImage(dl, *tex, min, max, ImageFit::Cover, 24.0f);
-          if (!g_w.avatarPreview && i == g_w.avatarIndex) dl->AddCircle(ImVec2(min.x + 24, min.y + 24), 24.0f, t.accent, 48, 2.0f);
+          if (!g_w.avatarPreview && i == g_w.avatarIndex) {
+            dl->AddCircle(ImVec2(min.x + 24, min.y + 24), 26.5f, t.focusRing, 48, 3.0f);
+            dl->AddCircle(ImVec2(min.x + 24, min.y + 24), 24.0f, setAlpha(t.accentText, 0.9f), 48, 2.0f);
+          } else {
+            dl->AddCircle(ImVec2(min.x + 24, min.y + 24), 24.0f, t.hairline, 48, 1.0f);
+          }
           if (s.clicked) {
             g_w.avatarIndex = i;
             g_w.avatarFileBytes.reset();
@@ -395,9 +393,9 @@ void drawStepBody(float left, float innerW) {
       std::string value = g_w.country.value_or("");
       SelectStyle ss;
       ss.width = std::min(272.0f, innerW);
-      ss.fontSize = 14.4f;
-      ss.padding = ImVec2(11.2f, 8.0f);
-      ss.radius = 8.0f;
+      ss.fontSize = t.type.body.size;
+      ss.padding = ImVec2(12.0f, (t.controlH - 2 - ss.fontSize * 1.2f) * 0.5f);
+      ss.radius = t.radiusMd;
       ImGui::SetCursorScreenPos(ImVec2(centeredX(left, innerW, ss.width), ImGui::GetCursorScreenPos().y));
       if (nativeSelect("##welcome-country", &value, opts, ss)) g_w.country = value.empty() ? std::nullopt : std::optional(value);
       if (g_w.countryDetected && g_w.country) {
@@ -413,9 +411,12 @@ void drawStepBody(float left, float innerW) {
       centeredText(tr("welcome.customizeHelp"), helpSt, innerW, helpMax);
       auto fieldLabel = [&](const std::string& s) {
         gap(kGapBody + 12);
-        std::string upper = s;
-        for (char& c : upper) c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
-        centeredText(upper, TextStyle{12.48f, 650, t.textTertiary, 1.5f}, innerW);
+        // Small-caps label (type.label: uppercase, tracked, tertiary).
+        TextStyle ls = t.type.label;
+        ls.lineHeight = 1.5f;
+        const float lw = textSize(s, ls).x;
+        drawText(dl, ImVec2(std::round(centeredX(left, innerW, lw)), ImGui::GetCursorScreenPos().y), s, ls);
+        ImGui::Dummy(ImVec2(innerW, lineBox(ls)));
       };
       fieldLabel(tr("welcome.customizeTheme"));
       gap(kGapBody);
@@ -439,19 +440,22 @@ void drawStepBody(float left, float innerW) {
           ImGui::PopID();
           const Gradient& g = *themes[i];
           const bool active = g.id == app().settings().backgroundGradient;
-          const float lift = tween(hid, s.hovered ? -3.0f : active ? -2.0f : 0.0f, 160, Ease::Spring);
+          const float lift = tween(hid, s.hovered ? -2.0f : 0.0f, 160, Ease::Spring);
           const float hoverT = tween(hid + 1, s.hovered ? 1.0f : 0.0f, 160, Ease::Ease);
           const ImVec2 min(p.x, p.y + lift), max(p.x + 44, p.y + 44 + lift);
-          if (hoverT > 0) drawShadow(dl, min, max, 12.0f, Shadow{6.0f, 20.0f, rgba(15, 15, 20, 0.08f * hoverT)});
-          const int vtx = dl->VtxBuffer.Size;
-          drawBackground(dl, min, max, g.background);
-          (void)vtx;
-          // Rounded clip of the gradient: mask the corners with a ring.
-          // (ImGui 1.92.8 strokes AddRect inside the given box.)
-          dl->AddRect(ImVec2(min.x - 6, min.y - 6), ImVec2(max.x + 6, max.y + 6), t.surface, 18.0f, 6.0f);
-          dl->AddRect(min, max, rgba(0, 0, 0, 0.08f), 12.0f, 1.0f);
-          if (active) dl->AddRect(min, max, t.textPrimary, 12.0f, 2.0f);
-          if (active) drawIcon(dl, IconId::Check, ImVec2(min.x + 15, min.y + 15), 14.0f, g.contrast);
+          // Swatch: the theme's gradient clipped to a rounded box, hairline edge,
+          // selected = accent ring + focus ring (no solid mask, so it sits on glass).
+          const float r = t.radiusMd;
+          drawGlassShadow(dl, min, max, r, 0.7f + 0.3f * hoverT, hoverT);
+          const ClipMark mark = clipMark(dl);
+          drawThemeSwatch(dl, min, max, g);
+          clipToRoundedRect(dl, mark, min, max, r);
+          drawInnerHighlight(dl, min, max, r, t.glassHighlight);
+          dl->AddRect(min, max, active ? setAlpha(t.accentText, 0.9f) : t.border, r, active ? 2.0f : 1.0f);
+          if (active) {
+            dl->AddRect(ImVec2(min.x - 1.5f, min.y - 1.5f), ImVec2(max.x + 1.5f, max.y + 1.5f), t.focusRing, r + 1.5f, 3.0f);
+            drawIcon(dl, IconId::Check, ImVec2(min.x + 15, min.y + 15), 14.0f, luminance(g.contrast) > 0.45f ? g.contrast : t.textPrimary);
+          }
           if (s.hovered) tooltip(g.name.c_str());
           if (s.clicked) app().setBackgroundGradient(g.id);
         }
@@ -461,10 +465,10 @@ void drawStepBody(float left, float innerW) {
       fieldLabel(tr("welcome.customizeFont"));
       gap(kGapBody);
       {
-        const float fs = 13.6f;
+        TextStyle fontSt = t.type.button;
         std::vector<float> widths;
-        for (FontChoice f : kFontChoices) widths.push_back(textSize(fontLabel(f), fs, 550).x + 2 * 12.8f + 2);
-        const float h = fs * 1.5f + 2 * 7.2f + 2;
+        for (FontChoice f : kFontChoices) widths.push_back(std::round(textSize(fontLabel(f), fontSt).x + 2 * 12.8f + 2));
+        const float h = t.controlHSm + 4.0f;
         // flex-wrap with centring: lay out rows greedily.
         std::vector<std::vector<int>> rows(1);
         float rowW = 0;
@@ -482,20 +486,26 @@ void drawStepBody(float left, float innerW) {
         for (const auto& row : rows) {
           float w = 0;
           for (size_t k = 0; k < row.size(); ++k) w += widths[row[k]] + (k ? 6.4f : 0);
-          float x = centeredX(left, innerW, w);
+          float x = std::round(centeredX(left, innerW, w));
           for (int i : row) {
             ImGui::SetCursorScreenPos(ImVec2(x, y));
             ImGui::PushID(i);
             BoxState s = boxButton("##font", ImVec2(widths[i], h));
             ImGui::PopID();
             const bool active = app().settings().font == kFontChoices[i];
+            const ImGuiID fid = ImGui::GetID(i + 9300);
+            const detail::Interaction in = detail::interaction(fid, s.hovered, s.held);
+            const float selT = tween(detail::subId(fid, "sel"), active ? 1.0f : 0.0f, 160, Ease::Ease);
             const ImVec2 min(x, y), max(x + widths[i], y + h);
-            ImU32 bg = s.hovered ? t.surfaceHover : t.surface;
-            if (active) bg = mix(t.accent, t.surface, 0.10f);
-            dl->AddRectFilled(min, max, bg, 8.0f);
-            dl->AddRect(min, max, active ? t.accent : t.border, 8.0f, 1.0f);
-            drawText(dl, ImVec2(x + 1 + 12.8f, y + 1 + 7.2f), fontLabel(kFontChoices[i]),
-                     TextStyle{fs, 550, active ? t.accent : t.textSecondary, 1.5f});
+            const float r = h * 0.5f;
+            dl->AddRectFilled(min, max, t.fillSubtle, r);
+            if (in.hover > 0) dl->AddRectFilled(min, max, withAlpha(t.fillHover, in.hover), r);
+            if (selT > 0) dl->AddRectFilled(min, max, withAlpha(t.accentSoftHover, selT), r);
+            if (in.press > 0) dl->AddRectFilled(min, max, withAlpha(t.fillPressed, in.press), r);
+            dl->AddRect(min, max, detail::lerpColor(t.hairline, setAlpha(t.accentText, 0.35f), selT), r, 1.0f);
+            TextStyle fs2 = fontSt;
+            fs2.color = detail::lerpColor(detail::lerpColor(t.textSecondary, t.textPrimary, in.hover), detail::lerpColor(t.accentText, t.textPrimary, t.dark ? 0.7f : 0.0f), selT);
+            drawText(dl, ImVec2(std::round(x + 1 + 12.8f), std::round(y + (h - lineBox(fs2)) * 0.5f)), fontLabel(kFontChoices[i]), fs2);
             if (s.clicked) app().setFont(kFontChoices[i]);
             x += widths[i] + 6.4f;
           }
@@ -525,7 +535,8 @@ void drawWelcomeScreen() {
   const Tokens& t = tokens();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   const ImVec2 vmin = vp->Pos, vmax(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y);
-  drawAppBackground(ImGui::GetBackgroundDrawList(), vmin, vmax);
+  // Through the glass system, so the card below has a blurred backdrop to sample.
+  drawBackdrop(ImGui::GetBackgroundDrawList(), vmin, vmax);
 
   ImGui::SetNextWindowPos(vmin);
   ImGui::SetNextWindowSize(vp->Size);
@@ -545,8 +556,8 @@ void drawWelcomeScreen() {
   const float cardW = std::min(560.0f, vp->Size.x - 40.0f);
   const float innerW = cardW - 64 - 2;
   const float scrollY = ImGui::GetScrollY();
-  const float cardX = vmin.x + (vp->Size.x - cardW) * 0.5f;
-  const float cardY = vmin.y + std::max(32.0f, (vp->Size.y - g_w.lastCardH) * 0.5f) - scrollY + 14.0f * (1 - cardE);
+  const float cardX = std::round(vmin.x + (vp->Size.x - cardW) * 0.5f);
+  const float cardY = std::round(vmin.y + std::max(32.0f, (vp->Size.y - g_w.lastCardH) * 0.5f) - scrollY + 14.0f * (1 - cardE));
   const float left = cardX + 1 + 32;
 
   ImGui::PushStyleVar(ImGuiStyleVar_Alpha, cardE);
@@ -567,36 +578,45 @@ void drawWelcomeScreen() {
                 ImageFit::Contain);
     ImGui::Dummy(ImVec2(innerW, 64));
     gap(8);
-    centeredText(tr("welcome.title"), TextStyle{24.0f, 700, t.textPrimary, 1.5f}, innerW);
-    gap(6.4f);
-    centeredText(tr("welcome.subtitle"), TextStyle{14.4f, 400, t.textSecondary, 1.5f}, innerW);
-    gap(8);
+    TextStyle ts = t.type.title;
+    ts.lineHeight = 1.35f;
+    centeredText(tr("welcome.title"), ts, innerW);
+    gap(space::x1_5);
+    TextStyle ss = t.type.body;
+    ss.color = t.textSecondary;
+    centeredText(tr("welcome.subtitle"), ss, innerW);
+    gap(space::x2);
   }
   constexpr float kCardGap = 5.6f;
   // ---- progress pips ----
   gap(kCardGap + 12);
   {
-    const float pipW = 35.2f, pipH = 5.0f, pg = 6.4f;
+    const float pipW = 36.0f, pipH = 6.0f, pg = space::x1_5;
     const float total = kStepCount * pipW + (kStepCount - 1) * pg;
-    const ImVec2 p = ImGui::GetCursorScreenPos();
-    const float x0 = centeredX(left, innerW, total);
+    const ImVec2 p(ImGui::GetCursorScreenPos().x, std::round(ImGui::GetCursorScreenPos().y));
+    const float x0 = std::round(centeredX(left, innerW, total));
     for (int i = 0; i < kStepCount; ++i) {
       const ImVec2 min(x0 + i * (pipW + pg), p.y), max(min.x + pipW, p.y + pipH);
-      dl->AddRectFilled(min, max, t.surfaceSunken, 3.0f);
+      dl->AddRectFilled(min, max, t.fillPressed, pipH * 0.5f);
       const ImGuiID id = ImGui::GetID(i + 9100);
       const float fill = tween(id, i <= g_w.step ? 1.0f : 0.0f, 480, Ease::Spring);
       if (fill > 0.001f) {
         dl->PushClipRect(min, ImVec2(min.x + pipW * fill, max.y), true);
-        fillAccentGradient(dl, min, max, 3.0f);
+        fillAccentSheen(dl, min, max, pipH * 0.5f);
         dl->PopClipRect();
       }
-      dl->AddRect(min, max, withAlpha(t.border, 0.7f), 3.0f, 1.0f);
     }
     ImGui::Dummy(ImVec2(innerW, pipH));
   }
   gap(kCardGap + 6.4f);
   centeredText(tr("welcome.stepOf", {{"current", std::to_string(g_w.step + 1)}, {"total", std::to_string(kStepCount)}}),
-               TextStyle{12.48f, 400, t.textTertiary, 1.5f}, innerW);
+               [&] {
+                 TextStyle cs = t.type.caption;
+                 cs.lineHeight = 1.5f;
+                 cs.tabular = true;
+                 return cs;
+               }(),
+               innerW);
 
   // ---- body: min-height 16rem, centred column, padding 1rem 0 ----
   gap(kCardGap);
@@ -627,20 +647,22 @@ void drawWelcomeScreen() {
 
   if (g_w.error) {
     gap(kCardGap);
-    centeredText(*g_w.error, TextStyle{13.6f, 400, t.danger, 1.5f}, innerW);
+    TextStyle es = t.type.secondary;
+    es.color = t.danger;
+    centeredText(*g_w.error, es, innerW);
   }
 
   // ---- footer ----
   gap(kCardGap + 12);
   {
     const ImVec2 p = ImGui::GetCursorScreenPos();
-    dl->AddLine(ImVec2(left, p.y), ImVec2(left + innerW, p.y), t.border, 1.0f);
+    dl->AddLine(ImVec2(left, std::round(p.y) + 0.5f), ImVec2(left + innerW, std::round(p.y) + 0.5f), t.hairline, 1.0f);
     ImGui::Dummy(ImVec2(innerW, 1 + 14.4f));
     const float rowY = ImGui::GetCursorScreenPos().y;
     if (g_w.step > 0) {
       if (flowButton("##back", tr("common.back"), false, g_w.saving, left)) goBack();
     } else {
-      ImGui::Dummy(ImVec2(1, 15.2f * 1.4f + 2 * 9.6f + 2));
+      ImGui::Dummy(ImVec2(1, t.controlH));
     }
     const bool last = g_w.step == kStepCount - 1;
     const std::string label = last ? (g_w.saving ? tr("welcome.finishing") : tr("welcome.getStarted")) : tr("common.next");
@@ -661,13 +683,17 @@ void drawWelcomeScreen() {
     requestRedraw();
   }
   split.SetCurrentChannel(dl, 0);
-  // .welcome__card: surface, 1px border, radius-md, shadow-md, scaled in.
+  // .welcome__card: a raised glass panel (radius 20), scaled and faded in.
   const float s = 0.985f + 0.015f * cardE;
   const ImVec2 c((cardX + cardW * 0.5f), cardY + cardH * 0.5f);
-  const ImVec2 cmin(c.x - cardW * 0.5f * s, c.y - cardH * 0.5f * s), cmax(c.x + cardW * 0.5f * s, c.y + cardH * 0.5f * s);
-  drawShadow(dl, cmin, cmax, t.radiusMd, Shadow{t.shadowMd.offsetY, t.shadowMd.blur, withAlpha(t.shadowMd.color, cardE)});
-  dl->AddRectFilled(cmin, cmax, withAlpha(t.surface, cardE), t.radiusMd);
-  dl->AddRect(cmin, cmax, withAlpha(t.border, cardE), t.radiusMd, 1.0f);
+  const ImVec2 cmin(std::round(c.x - cardW * 0.5f * s), std::round(c.y - cardH * 0.5f * s)),
+      cmax(std::round(c.x + cardW * 0.5f * s), std::round(c.y + cardH * 0.5f * s));
+  GlassStyle gs;
+  gs.level = GlassLevel::Raised;
+  gs.rounding = t.radiusXl;
+  gs.opacity = cardE;
+  gs.elevation = 1.0f;
+  glassPanel(dl, cmin, cmax, gs);
   split.Merge(dl);
   ImGui::SetCursorScreenPos(ImVec2(vmin.x, cardY + cardH + 32.0f - 1));
   ImGui::Dummy(ImVec2(1, 1));

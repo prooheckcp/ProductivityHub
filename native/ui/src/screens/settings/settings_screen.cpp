@@ -53,6 +53,7 @@ struct PageState {
   bool confirmingCodeReset = false;
   std::optional<std::string> codeResetStatus;
   float appearanceHeight = 0.0f;  // last frame's card height (mascot placement)
+  float appearanceArtTop = 0.0f;  // last frame's end of the theme swatches, from the card's top
   bool debugApplied = false;
   std::string colorEdit;  // the open colour picker's working value
 };
@@ -98,32 +99,14 @@ std::string localTimeString(TimeMs ms) {
 
 // .settings__data-actions: flex row, gap 10.
 bool actionButton(const std::string& label, const ButtonOptions& o, bool first) {
-  if (!first) ImGui::SameLine(0, 10);
+  if (!first) ImGui::SameLine(0, space::x2);
   return button(label, o);
 }
 
-// .settings__extension-button: accent gradient link, lift on hover.
+// .settings__extension-button: the primary button (a link out).
+constexpr const char* kExtensionLabel = "Get the extension##get-extension";
 void extensionButton() {
-  const Tokens& t = tokens();
-  const char* label = "Get the extension";
-  const ImVec2 ts = textSize(label, 13.0f, 600);
-  const ImVec2 size(ts.x + 28, 13.0f * 1.5f + 14);
-  const ImVec2 p = ImGui::GetCursorScreenPos();
-  accounts::BoxState s = accounts::boxButton("##get-extension", size);
-  if (s.hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-  const ImGuiID id = ImGui::GetID("##get-extension-anim");
-  const float hov = tween(id, s.hovered && !s.held ? 1.0f : 0.0f, 160, Ease::Spring);
-  ImDrawList* dl = ImGui::GetWindowDrawList();
-  const ImVec2 min(p.x, p.y - 2.0f * hov), max(min.x + size.x, min.y + size.y);
-  if (hov > 0) {
-    Shadow md = t.shadowMd;
-    md.color = withAlpha(md.color, hov);
-    drawShadow(dl, min, max, t.radiusSm, md);
-  }
-  const float op = 1.0f - 0.08f * hov;
-  accounts::fillGradient(dl, min, max, t.radiusSm, 135.0f, withAlpha(t.accent, op), withAlpha(t.accent2, op));
-  drawText(dl, ImVec2(min.x + 14, min.y + 7), label, TextStyle{13.0f, 600, withAlpha(t.accentContrast, op), 1.5f});
-  if (s.clicked) accounts::openUrl(core::kCodeTrackerMarketplaceUrl);
+  if (button(kExtensionLabel, ButtonOptions{ButtonVariant::Primary})) accounts::openUrl(core::kCodeTrackerMarketplaceUrl);
 }
 
 // The image painted as a grid mesh so the CSS mask (radial-gradient(120% 120% at
@@ -205,11 +188,10 @@ void languageCard() {
   std::string value = app().settings().language.value_or("");
   accounts::SelectStyle st;
   st.width = std::min(320.0f, ImGui::GetContentRegionAvail().x);  // min(20rem, 100%)
-  st.hoverBackground = tokens().surfaceHover;
   if (accounts::nativeSelect("##language", &value, options, st))
     app().setLanguage(value.empty() ? std::nullopt : std::optional<std::string>(value));
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 void fontPicker() {
@@ -217,28 +199,38 @@ void fontPicker() {
   const float availW = ImGui::GetContentRegionAvail().x;
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   float x = 0, y = 0, rowH = 0;
-  const float h = 13.0f * 1.5f + 16 + 2;  // padding 8px 14px + 1px border
+  // Pills like the chip recipe, control height: fillSubtle at rest, accentSoft +
+  // accentText when selected, hairline outline.
+  const float h = t.controlH;
   ImDrawList* dl = ImGui::GetWindowDrawList();
   for (const auto& f : kFonts) {
-    const float w = textSize(f.label, 13.0f, 550).x + 28 + 2;
+    const bool active = app().settings().font == f.choice;
+    TextStyle ls = t.type.button;
+    ls.weight = active ? 600 : 550;
+    const float w = std::round(textSize(f.label, t.type.button).x + 28 + 2);
     if (x > 0 && x + w > availW) {
       x = 0;
-      y += rowH + 8;
+      y += rowH + space::x2;
     }
     ImGui::SetCursorScreenPos(ImVec2(origin.x + x, origin.y + y));
     ImGui::PushID(static_cast<int>(f.choice));
     const accounts::BoxState s = accounts::boxButton("##font", ImVec2(w, h));
+    const ImGuiID id = ImGui::GetID("##font");
     ImGui::PopID();
-    if (s.hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    const bool active = app().settings().font == f.choice;
+    const detail::Interaction in = detail::interaction(id, s.hovered, s.held);
+    const float selT = tween(detail::subId(id, "sel"), active ? 1.0f : 0.0f, 160, Ease::Ease);
     const ImVec2 min(origin.x + x, origin.y + y), max(min.x + w, min.y + h);
-    ImU32 bg = s.hovered ? t.surfaceHover : t.surface;
-    if (active) bg = mix(t.accent, s.hovered ? t.surfaceHover : t.surface, 0.10f);
-    dl->AddRectFilled(min, max, bg, t.radiusSm);
-    dl->AddRect(min, max, active ? t.accent : t.border, t.radiusSm, 1.0f);
-    drawText(dl, ImVec2(min.x + 15, min.y + 9), f.label, TextStyle{13.0f, 550, active ? t.accent : t.textSecondary, 1.5f});
+    const float r = t.radiusMd;
+    dl->AddRectFilled(min, max, t.fillSubtle, r);
+    if (in.hover > 0) dl->AddRectFilled(min, max, withAlpha(t.fillHover, in.hover), r);
+    if (selT > 0) dl->AddRectFilled(min, max, withAlpha(t.accentSoftHover, selT), r);
+    if (in.press > 0) dl->AddRectFilled(min, max, withAlpha(t.fillPressed, in.press), r);
+    dl->AddRect(min, max, detail::lerpColor(t.hairline, setAlpha(t.accentText, 0.35f), selT), r, 1.0f);
+    ls.color = detail::lerpColor(detail::lerpColor(t.textSecondary, t.textPrimary, in.hover), detail::lerpColor(t.accentText, t.textPrimary, t.dark ? 0.7f : 0.0f), selT);
+    const float tw = textSize(f.label, ls).x;
+    drawText(dl, ImVec2(std::round(min.x + (w - tw) * 0.5f), std::round(min.y + (h - lineBox(ls)) * 0.5f)), f.label, ls);
     if (s.clicked) app().setFont(f.choice);
-    x += w + 8;
+    x += w + space::x2;
     rowH = std::max(rowH, h);
   }
   ImGui::SetCursorScreenPos(origin);
@@ -258,12 +250,17 @@ void textColorPicker() {
   const std::string shown = current.value_or("#17171a");
   const ImVec2 p = ImGui::GetCursorScreenPos();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  // <input type="color">: 36x36, 1px border, radius-md; the browser's inner swatch.
+  // <input type="color">: 36x36 sunken-glass well with the colour as an inner swatch.
   const accounts::BoxState s = accounts::boxButton("##text-color", ImVec2(36, 36));
   if (s.hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-  dl->AddRect(p, ImVec2(p.x + 36, p.y + 36), t.border, t.radiusMd, 1.0f);
-  dl->AddRectFilled(ImVec2(p.x + 5, p.y + 7), ImVec2(p.x + 31, p.y + 29), hex(shown), 2.0f);
-  dl->AddRect(ImVec2(p.x + 5, p.y + 7), ImVec2(p.x + 31, p.y + 29), rgba(119, 119, 119, 1.0f), 2.0f, 1.0f);
+  const bool pickerOpen = ImGui::IsPopupOpen("##text-color-popup");
+  const float hv = tween(ImGui::GetID("##text-color-hover"), s.hovered || pickerOpen ? 1.0f : 0.0f, 140, Ease::Ease);
+  dl->AddRectFilled(p, ImVec2(p.x + 36, p.y + 36), t.inputBg, t.radiusMd);
+  dl->AddRect(p, ImVec2(p.x + 36, p.y + 36), detail::lerpColor(t.inputBorder, t.inputBorderHover, hv), t.radiusMd, 1.0f);
+  if (pickerOpen)
+    dl->AddRect(ImVec2(p.x - 1.5f, p.y - 1.5f), ImVec2(p.x + 37.5f, p.y + 37.5f), t.focusRing, t.radiusMd + 1.5f, 3.0f);
+  dl->AddRectFilled(ImVec2(p.x + 6, p.y + 6), ImVec2(p.x + 30, p.y + 30), hex(shown), t.radiusXs);
+  dl->AddRect(ImVec2(p.x + 6, p.y + 6), ImVec2(p.x + 30, p.y + 30), t.border, t.radiusXs, 1.0f);
   if (s.clicked) {
     g_page.colorEdit = shown;
     ImGui::OpenPopup("##text-color-popup");
@@ -271,7 +268,7 @@ void textColorPicker() {
   detail::PanelStyle ps;
   ps.width = 236;
   ps.padding = ImVec2(12, 12);
-  ps.rounding = t.radiusMd;
+  ps.rounding = 12.0f;
   if (detail::beginPanelPopup("##text-color-popup", ImVec2(p.x, p.y + 40), ps)) {
     const ImU32 c = hex(g_page.colorEdit);
     float col[3] = {static_cast<float>((c >> IM_COL32_R_SHIFT) & 0xFF) / 255.0f,
@@ -279,8 +276,8 @@ void textColorPicker() {
                     static_cast<float>((c >> IM_COL32_B_SHIFT) & 0xFF) / 255.0f};
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(6, 6));
     ImGui::PushStyleVar(ImGuiStyleVar_ItemInnerSpacing, ImVec2(6, 6));
-    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
-    pushFont(12.5f, 500);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, t.radiusXs);
+    pushFont(t.type.caption.size, 500);
     ImGui::SetNextItemWidth(212);
     if (ImGui::ColorPicker3("##picker", col,
                             ImGuiColorEditFlags_NoSidePreview | ImGuiColorEditFlags_DisplayHex |
@@ -294,14 +291,15 @@ void textColorPicker() {
     detail::endPanelPopup();
   }
   // .text-color-picker: align-items center, gap 10.
-  const TextStyle hint{12.5f, 400, t.textSecondary, 1.5f};
+  TextStyle hint = t.type.secondary;
+  hint.tabular = current.has_value();
   const std::string hintText = current ? *current : "Using theme default";
-  drawText(dl, ImVec2(p.x + 36 + 10, p.y + (36 - lineBox(hint)) * 0.5f), hintText, hint);
+  drawText(dl, ImVec2(p.x + 36 + 10, std::round(p.y + (36 - lineBox(hint)) * 0.5f)), hintText, hint);
   if (current) {
     const ButtonOptions o{ButtonVariant::Ghost};
     const ImVec2 bs = buttonSize("Reset##text-color", o);
-    const float bx = p.x + 36 + 10 + textSize(hintText, 12.5f, 400).x + 10;
-    ImGui::SetCursorScreenPos(ImVec2(bx, p.y + (36 - bs.y) * 0.5f));
+    const float bx = std::round(p.x + 36 + 10 + textSize(hintText, hint).x + 10);
+    ImGui::SetCursorScreenPos(ImVec2(bx, std::round(p.y + (36 - bs.y) * 0.5f)));
     if (button("Reset##text-color", o)) app().setTextColor(std::nullopt);
   }
   ImGui::SetCursorScreenPos(p);
@@ -329,8 +327,18 @@ void appearanceCard() {
         const ImVec2 ts = tex->size();
         const float iw = 190.0f, ih = ts.x > 0 ? 190.0f * ts.y / ts.x : 190.0f;
         const ImVec2 cardMax(cardMin.x + cardW, cardMin.y + g_page.appearanceHeight);
-        const ImVec2 imgMax(cardMax.x + 14, cardMax.y + 60);
-        const ImVec2 imgMin(imgMax.x - iw, imgMax.y - ih);
+        ImVec2 imgMax(cardMax.x + 14, cardMax.y + 60);
+        ImVec2 imgMin(imgMax.x - iw, imgMax.y - ih);
+        // The swatch grid above must stay readable (the last row's labels sat
+        // under the art): slide the mascot down until it starts below the grid,
+        // peeking up from the card's bottom edge instead.
+        if (g_page.appearanceArtTop > 0) {
+          const float minTop = cardMin.y + g_page.appearanceArtTop + space::x2;
+          if (imgMin.y < minTop) {
+            imgMax.y += minTop - imgMin.y;
+            imgMin.y = minTop;
+          }
+        }
         drawMaskedMascot(dl, *tex, imgMin, imgMax, cardMin, cardMax, t.radiusLg);
       }
     }
@@ -339,7 +347,7 @@ void appearanceCard() {
   const float top = ImGui::GetCursorScreenPos().y;
   sectionTitle(IconId::Palette, 16.0f, tr("settings.appearance"));
   sectionDescription(
-      "The background theme is applied directly — no dimming or dark overlay — so what you see below is what your "
+      "Every theme comes in dark mode: its colours become deep glows behind the glass. What you see below is what your "
       "workspace will look like.");
 
   const std::vector<const Gradient*> colors = colorGradients(), effects = effectGradients();
@@ -347,6 +355,13 @@ void appearanceCard() {
   auto onChange = [](const std::string& id) { app().setBackgroundGradient(id); };
   gradientPicker("colors", "Background — static colors", current, colors, onChange);
   gradientPicker("effects", "Background — animated themes", current, effects, onChange);
+  {
+    const float artTop = ImGui::GetCursorScreenPos().y - (top - CardOptions{}.padding.y);
+    if (std::abs(artTop - g_page.appearanceArtTop) > 0.5f) {
+      g_page.appearanceArtTop = artTop;
+      requestRedraw();
+    }
+  }
 
   sectionLabel("Font");
   fontPicker();
@@ -362,7 +377,7 @@ void appearanceCard() {
   }
   (void)top;
   (void)bottom;
-  gap(16);
+  gap(space::x4);
 }
 
 void persist(const AppSettings& s) {
@@ -393,7 +408,7 @@ void startupCard() {
     if (mayTouchLoginItem()) platform::setLoginItemEnabled(s.launchAtLogin);
   }
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 void overlayCard() {
@@ -414,7 +429,7 @@ void overlayCard() {
     persist(s);
   }
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 void codeTrackerCard() {
@@ -448,18 +463,19 @@ void codeTrackerCard() {
     if (!afterDescription) gap(14);
     const ImVec2 p = ImGui::GetCursorScreenPos();
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const TextStyle pt{12.5f, 400, t.textSecondary, 1.5f};
-    const float textH = lineBox(pt) + 6 + 13.0f * 1.5f + 14;
+    const TextStyle& pt = t.type.secondary;
+    const ImVec2 bsz = buttonSize(kExtensionLabel, ButtonOptions{ButtonVariant::Primary});
+    const float textH = lineBox(pt) + space::x1_5 + bsz.y;
     const float h = std::max(36.0f, textH);
     if (auto icon = image(ImageId::VscodeExtensionIcon))
       drawImage(dl, *icon, ImVec2(p.x, p.y + (h - 36) * 0.5f), ImVec2(p.x + 36, p.y + (h - 36) * 0.5f + 36),
                 ImageFit::Cover, t.radiusSm);
-    const float tx = p.x + 36 + 14, ty = p.y + (h - textH) * 0.5f;
+    const float tx = p.x + 36 + 14, ty = std::round(p.y + (h - textH) * 0.5f);
     drawText(dl, ImVec2(tx, ty), "Don't have it yet?", pt);
-    ImGui::SetCursorScreenPos(ImVec2(tx, ty + lineBox(pt) + 6));
+    ImGui::SetCursorScreenPos(ImVec2(tx, ty + lineBox(pt) + space::x1_5));
     extensionButton();
     ImGui::SetCursorScreenPos(p);
-    ImGui::Dummy(ImVec2(36 + 14 + textSize("Get the extension", 13.0f, 600).x + 28, h));
+    ImGui::Dummy(ImVec2(36 + 14 + bsz.x, h));
     afterDescription = false;
   }
   if (!afterDescription) gap(14);
@@ -467,7 +483,7 @@ void codeTrackerCard() {
     g_page.confirmingCodeReset = true;
   if (g_page.codeResetStatus) statusLine(*g_page.codeResetStatus);
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 void dataCard() {
@@ -498,7 +514,7 @@ void dataCard() {
     g_page.confirmingImport = true;
   if (g_page.exportStatus) statusLine(*g_page.exportStatus);
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 void handleImportConfirmed() {

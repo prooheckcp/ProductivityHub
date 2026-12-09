@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <cstdint>
 
 #include "infra/text_util.hpp"
 #include "shiba/core/app_categories.hpp"
@@ -7,6 +8,7 @@
 #include "shiba/core/stores/app_usage.hpp"
 #include "shiba/core/stores/code_sessions.hpp"
 #include "shiba/core/stores/imported_coding.hpp"
+#include "shiba/core/stores/session_log.hpp"
 #include "shiba/core/stores/timers.hpp"
 #include "shiba/core/time_util.hpp"
 #include "storage/rows.hpp"
@@ -29,6 +31,72 @@ std::vector<T> readOverlapping(Database& db, TimeMs startMs, TimeMs endMs) {
     out = rows::select<T>(db, "WHERE ended_at > ?1 AND started_at < ?2 ORDER BY seq", [&](Statement& st) {
       st.bind(1, startMs).bind(2, endMs);
     });
+  });
+  return out;
+}
+
+// stores/session_log.hpp: rows appended since `cursor`, or the whole table
+// when anything else changed.
+template <class T>
+SessionLogRead<T> readLogSince(Database& db, SessionLogCursor& cursor) {
+  constexpr bool kHasId = requires(const T& v) { v.id; };
+  static const std::string table = rows::Table<T>::kName;
+  static const size_t seqColumn = rows::splitColumns(rows::Table<T>::kColumns).size();
+  static const std::string countSql = "SELECT COUNT(*), COALESCE(MAX(seq), 0) FROM " + table;
+  static const std::string idSql = "SELECT id FROM " + table + " WHERE seq = ?1";
+  static const std::string rowsSql =
+      "SELECT " + std::string(rows::Table<T>::kColumns) + ", seq FROM " + table + " WHERE seq > ?1 ORDER BY seq";
+  SessionLogRead<T> out;
+  db.read([&] {
+    const uint64_t epoch = db.tableEpoch(table);
+    int64_t count = 0, maxSeq = 0;
+    {
+      auto st = db.prepare(countSql);
+      if (st.step()) {
+        count = st.i64(0);
+        maxSeq = st.i64(1);
+      }
+    }
+    bool append = cursor.dbInstance == db.instanceId() && cursor.epoch == epoch && count >= cursor.count &&
+                  maxSeq >= cursor.lastSeq;
+    if (append && kHasId && cursor.lastSeq > 0) {
+      auto st = db.prepare(idSql);
+      st.bind(1, cursor.lastSeq);
+      append = st.step() && st.str(0) == cursor.lastId;
+    }
+    if (append && count == cursor.count && maxSeq == cursor.lastSeq) return;  // nothing new
+
+    int64_t lastSeq = append ? cursor.lastSeq : 0;
+    auto readAfter = [&](int64_t after, std::vector<T>& into) {
+      auto st = db.prepare(rowsSql);
+      st.bind(1, after);
+      while (st.step()) {
+        into.push_back(rows::Table<T>::read(st));
+        lastSeq = st.i64(static_cast<int>(seqColumn));
+      }
+    };
+    if (append) {
+      readAfter(cursor.lastSeq, out.rows);
+      // A row deleted below the cursor (and not replaced by an append) shows as
+      // a count that does not add up.
+      if (cursor.count + static_cast<int64_t>(out.rows.size()) != count) append = false;
+    }
+    if (!append) {
+      out.rows.clear();
+      out.full = true;
+      lastSeq = 0;
+      readAfter(INT64_MIN, out.rows);
+    }
+    std::string lastId = cursor.lastId;
+    if constexpr (kHasId) {
+      if (!out.rows.empty()) lastId = out.rows.back().id;
+      else if (out.full) lastId.clear();
+    }
+    cursor.dbInstance = db.instanceId();
+    cursor.epoch = epoch;
+    cursor.lastSeq = lastSeq;
+    cursor.count = (out.full ? 0 : cursor.count) + static_cast<int64_t>(out.rows.size());
+    cursor.lastId = std::move(lastId);
   });
   return out;
 }
@@ -190,6 +258,19 @@ bool restoreAppUsageSessions(Database& db, const std::vector<AppUsageSession>& s
     rows::replaceAll(db, sessions);
     db.notify(topics::kAppUsageChanged);
   });
+}
+
+SessionLogRead<AppUsageSession> readAppUsageSessionsSince(Database& db, SessionLogCursor& cursor) {
+  return readLogSince<AppUsageSession>(db, cursor);
+}
+SessionLogRead<CodingSession> readCodingSessionsSince(Database& db, SessionLogCursor& cursor) {
+  return readLogSince<CodingSession>(db, cursor);
+}
+SessionLogRead<TimerSession> readTimerSessionsSince(Database& db, SessionLogCursor& cursor) {
+  return readLogSince<TimerSession>(db, cursor);
+}
+SessionLogRead<ImportedCodingDay> readImportedCodingDaysSince(Database& db, SessionLogCursor& cursor) {
+  return readLogSince<ImportedCodingDay>(db, cursor);
 }
 
 std::vector<AppUsageSession> listAppUsageSessionsInRange(Database& db, TimeMs startMs, TimeMs endMs) {

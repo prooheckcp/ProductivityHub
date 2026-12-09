@@ -6,6 +6,8 @@
 #include <cmath>
 #include <cstdio>
 
+#include "shiba/ui/fonts.hpp"
+
 namespace shiba::ui {
 namespace {
 
@@ -214,34 +216,106 @@ void fillRoundedGradient(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding,
   const int v0 = dl->VtxBuffer.Size;
   dl->AddRectFilled(min, max, IM_COL32_WHITE, rounding, flags);
   const GradientLine line = cssLine(min, max, angleDeg);
-  const ImVec2 p1(line.start.x + line.dir.x * line.length, line.start.y + line.dir.y * line.length);
-  ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, line.start, p1, from, to);
+  // Interpolate all four channels (so translucent stops stay translucent) and
+  // multiply by the shape's own alpha, which is 0 on the anti-aliased fringe.
+  const float invLen = line.length > 0.0f ? 1.0f / line.length : 0.0f;
+  auto ch = [](ImU32 c, int shift) { return static_cast<float>((c >> shift) & 0xFF); };
+  const float fr = ch(from, IM_COL32_R_SHIFT), fg = ch(from, IM_COL32_G_SHIFT), fb = ch(from, IM_COL32_B_SHIFT),
+              fa = ch(from, IM_COL32_A_SHIFT);
+  const float dr = ch(to, IM_COL32_R_SHIFT) - fr, dg = ch(to, IM_COL32_G_SHIFT) - fg, db = ch(to, IM_COL32_B_SHIFT) - fb,
+              da = ch(to, IM_COL32_A_SHIFT) - fa;
+  for (int i = v0; i < dl->VtxBuffer.Size; ++i) {
+    ImDrawVert& v = dl->VtxBuffer[i];
+    const float k = std::clamp(((v.pos.x - line.start.x) * line.dir.x + (v.pos.y - line.start.y) * line.dir.y) * invLen, 0.0f, 1.0f);
+    const float shape = ch(v.col, IM_COL32_A_SHIFT) / 255.0f;
+    v.col = IM_COL32(static_cast<int>(fr + dr * k + 0.5f), static_cast<int>(fg + dg * k + 0.5f), static_cast<int>(fb + db * k + 0.5f),
+                     static_cast<int>((fa + da * k) * shape + 0.5f));
+  }
 }
 
 void drawShadow(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, const Shadow& shadow) {
   const float alpha = static_cast<float>((shadow.color >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;
   if (shadow.blur <= 0.0f || alpha <= 0.0f) return;
   // Blurring a box edge with a Gaussian (sigma = blur / 2) leaves 1 - Phi(d / sigma)
-  // of the colour at distance d outside the edge. Stacked rectangles, each a
-  // little larger, add up to that falloff.
+  // of the colour at distance d outside the edge. The falloff is modelled as
+  // `layers` stacked rounded rectangles, each a little larger (expanding a rounded
+  // rectangle by e gives the rounded rectangle with radius + e), composited with
+  // ordinary alpha blending. Every layer edge is an offset of the base shape, so
+  // the result depends only on the distance d from the base shape: it is drawn as
+  // one mesh of `rings` offset contours with that composite alpha per contour,
+  // interpolated in between (a fan fills the inside). Same look as drawing the
+  // layers, a quarter of the vertices, a tenth of the overdraw.
   const double sigma = shadow.blur / 2.0;
   const int layers = std::clamp(static_cast<int>(shadow.blur), 3, 12);
   const double extent = sigma * 2.5;
   const double step = extent / layers;
   min.y += shadow.offsetY;
   max.y += shadow.offsetY;
-  for (int k = layers - 1; k >= 0; --k) {
+  if (max.x <= min.x || max.y <= min.y) return;
+  float layerAlpha[12], layerEdge[12];
+  for (int k = 0; k < layers; ++k) {
     const double w = normalCdf((k + 1) * step / sigma) - normalCdf(k * step / sigma);
-    const float e = static_cast<float>((k + 0.5) * step);
-    dl->AddRectFilled(ImVec2(min.x - e, min.y - e), ImVec2(max.x + e, max.y + e), setAlpha(shadow.color, alpha * static_cast<float>(w)),
-                      rounding + e);
+    layerAlpha[k] = std::round(std::clamp(alpha * static_cast<float>(w), 0.0f, 1.0f) * 255.0f) / 255.0f;  // as setAlpha()
+    layerEdge[k] = static_cast<float>((k + 0.5) * step);
+  }
+  // Composite alpha at distance d (layer edges anti-aliased over one step).
+  auto alphaAt = [&](float d) {
+    float keep = 1.0f;
+    for (int k = 0; k < layers; ++k)
+      keep *= 1.0f - layerAlpha[k] * std::clamp((layerEdge[k] - d) / static_cast<float>(step) + 0.5f, 0.0f, 1.0f);
+    return 1.0f - keep;
+  };
+  // Base radius as ImGui clamps it (PathRect: at most half the shorter side - 1).
+  float r0 = std::clamp(rounding, 0.0f, std::max(0.0f, std::min(max.x - min.x, max.y - min.y) * 0.5f - 1.0f));
+  if (r0 < 0.5f) r0 = 0.0f;
+  const float outer = static_cast<float>(extent);
+  // Linear interpolation between contours ~9pt apart stays within ~1/255 of the
+  // falloff curve (its curvature is at most 0.24 / sigma^2); corners are
+  // tessellated to within ~0.5pt, where the shadow is faint and soft anyway.
+  const int rings = std::clamp(static_cast<int>(std::ceil(outer / 9.0f)) + 1, 3, 6);
+  const int seg = std::clamp(static_cast<int>(std::ceil((r0 + outer) / 9.0f)) + 1, 2, 7);  // per corner
+  const int per = 4 * (seg + 1);
+  // Corner centres and directions, clockwise from the top-left corner (y down).
+  ImVec2 dir[4 * 8];
+  ImVec2 ctr[4 * 8];
+  const ImVec2 centres[4] = {ImVec2(min.x + r0, min.y + r0), ImVec2(max.x - r0, min.y + r0), ImVec2(max.x - r0, max.y - r0),
+                             ImVec2(min.x + r0, max.y - r0)};
+  for (int c = 0; c < 4; ++c)
+    for (int i = 0; i <= seg; ++i) {
+      const float a = IM_PI * (1.0f + 0.5f * static_cast<float>(c) + 0.5f * static_cast<float>(i) / static_cast<float>(seg));
+      dir[c * (seg + 1) + i] = ImVec2(std::cos(a), std::sin(a));
+      ctr[c * (seg + 1) + i] = centres[c];
+    }
+  const ImVec2 uv = dl->_Data->TexUvWhitePixel;
+  dl->PrimReserve(3 * (per - 2) + 6 * per * (rings - 1), per * rings);
+  const unsigned base = dl->_VtxCurrentIdx;
+  for (int j = 0; j < rings; ++j) {
+    const float d = outer * static_cast<float>(j) / static_cast<float>(rings - 1);
+    const ImU32 col = setAlpha(shadow.color, j == rings - 1 ? 0.0f : alphaAt(d));
+    const float rad = r0 + d;
+    for (int i = 0; i < per; ++i) dl->PrimWriteVtx(ImVec2(ctr[i].x + dir[i].x * rad, ctr[i].y + dir[i].y * rad), uv, col);
+  }
+  for (int i = 1; i + 1 < per; ++i) {
+    dl->PrimWriteIdx(static_cast<ImDrawIdx>(base));
+    dl->PrimWriteIdx(static_cast<ImDrawIdx>(base + i));
+    dl->PrimWriteIdx(static_cast<ImDrawIdx>(base + i + 1));
+  }
+  for (int j = 0; j + 1 < rings; ++j) {
+    const unsigned in = base + static_cast<unsigned>(j * per), out = in + static_cast<unsigned>(per);
+    for (int i = 0; i < per; ++i) {
+      const unsigned i2 = static_cast<unsigned>((i + 1) % per);
+      dl->PrimWriteIdx(static_cast<ImDrawIdx>(in + i));
+      dl->PrimWriteIdx(static_cast<ImDrawIdx>(out + i));
+      dl->PrimWriteIdx(static_cast<ImDrawIdx>(out + i2));
+      dl->PrimWriteIdx(static_cast<ImDrawIdx>(in + i));
+      dl->PrimWriteIdx(static_cast<ImDrawIdx>(out + i2));
+      dl->PrimWriteIdx(static_cast<ImDrawIdx>(in + i2));
+    }
   }
 }
 
 void drawTextWithShadow(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, ImU32 color, std::string_view text,
                         const Shadow& shadow) {
-  const char* b = text.data();
-  const char* e = text.data() + text.size();
   if (shadow.color != 0) {
     const float a = static_cast<float>((shadow.color >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;
     struct Tap {
@@ -250,9 +324,9 @@ void drawTextWithShadow(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, Im
     // A 3px blur spread over a few taps around the offset.
     static constexpr Tap kTaps[] = {{0, 0, 0.34f}, {-1, 0, 0.12f}, {1, 0, 0.12f}, {0, -1, 0.1f}, {0, 1, 0.14f}, {0, 2, 0.06f}};
     for (const Tap& t : kTaps)
-      dl->AddText(font, size, ImVec2(pos.x + t.dx, pos.y + shadow.offsetY + t.dy), setAlpha(shadow.color, a * t.w), b, e);
+      addTextCrisp(dl, font, size, ImVec2(pos.x + t.dx, pos.y + shadow.offsetY + t.dy), setAlpha(shadow.color, a * t.w), text);
   }
-  dl->AddText(font, size, pos, color, b, e);
+  addTextCrisp(dl, font, size, pos, color, text);
 }
 
 void rotateVertices(ImDrawList* dl, int vtxStart, ImVec2 center, float radians) {

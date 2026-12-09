@@ -95,8 +95,13 @@ bool drawToasts() {
   const Tokens& t = tokens();
   const ImGuiViewport* vp = ImGui::GetMainViewport();
   constexpr float kW = 300.0f, kPadX = 14.0f, kPadY = 12.0f, kMargin = 40.0f;
-  const float textH = 10.5f * 1.5f + 1.0f + 13.5f * 1.5f + 1.0f + 11.5f * 1.5f;
-  const float h = std::max(42.0f, textH) + 2 * kPadY + 2.0f;
+  TextStyle kicker = t.type.label;  // "ACHIEVEMENT UNLOCKED": small caps in the accent
+  kicker.color = t.accentText;
+  const TextStyle& titleStyle = t.type.subheading;
+  TextStyle descStyle = t.type.caption;
+  descStyle.color = t.textSecondary;
+  const float textH = lineBox(kicker) + 1.0f + lineBox(titleStyle) + 1.0f + lineBox(descStyle);
+  const float h = std::round(std::max(42.0f, textH) + 2 * kPadY + 2.0f);
   const float listH = g_toasts.size() * h + (g_toasts.size() - 1) * 10.0f;
   // .achievement-toasts: fixed, top 20px, right 20px, column, gap 10px, z-index 1000.
   const ImVec2 origin(vp->Pos.x + vp->Size.x - 20.0f - kW, vp->Pos.y + 20.0f);
@@ -131,26 +136,29 @@ bool drawToasts() {
 
     const int vtx = dl->VtxBuffer.Size;
     const ImVec2 mn = bb.Min, mx = bb.Max;
-    drawShadow(dl, mn, mx, t.radiusMd, Shadow{12.0f, 32.0f, rgba(0, 0, 0, 0.18f)});
-    dl->AddRectFilled(mn, mx, t.surface, t.radiusMd);
-    dl->AddRect(mn, mx, t.border, t.radiusMd);
+    // Floating raised glass card (the toast recipe).
+    GlassStyle gs;
+    gs.level = GlassLevel::Raised;
+    gs.rounding = 14.0f;
+    gs.elevation = 1.0f;
+    glassPanel(dl, mn, mx, gs);
     // Badge: 42px accent tile, category icon 20, trophy dot bottom-right.
-    const ImVec2 badge(mn.x + 1 + kPadX, mn.y + (h - 42.0f) * 0.5f);
-    fillAccentGradient(dl, badge, ImVec2(badge.x + 42, badge.y + 42), 12.0f);
+    const ImVec2 badge(mn.x + 1 + kPadX, std::round(mn.y + (h - 42.0f) * 0.5f));
+    fillAccentSheen(dl, badge, ImVec2(badge.x + 42, badge.y + 42), t.radiusMd + space::x0_5);
     drawIcon(dl, categoryIcon(toast.def.category), ImVec2(badge.x + 11, badge.y + 11), 20.0f, t.accentContrast);
     const ImVec2 trophyC(badge.x + 42 + 3 - 9, badge.y + 42 + 3 - 9);
-    dl->AddCircleFilled(trophyC, 11.0f, t.surface, 24);
-    dl->AddCircleFilled(trophyC, 9.0f, hex("#ffd76a"), 24);
-    drawIcon(dl, IconId::Trophy, ImVec2(trophyC.x - 5.5f, trophyC.y - 5.5f), 11.0f, hex("#7a5b00"));
+    dl->AddCircleFilled(trophyC, 11.0f, ringColor(), 24);
+    dl->AddCircleFilled(trophyC, 9.0f, t.warning, 24);
+    drawIcon(dl, IconId::Trophy, ImVec2(trophyC.x - 5.5f, trophyC.y - 5.5f), 11.0f, onFill(t.warning));
     // Text column.
     const float tx = badge.x + 42 + 12;
     const float tw = mx.x - 1 - kPadX - tx;
-    float ty = mn.y + (h - textH) * 0.5f;
-    drawText(dl, ImVec2(tx, ty), "ACHIEVEMENT UNLOCKED", TextStyle{10.5f, 700, t.accent});
-    ty += 10.5f * 1.5f + 1.0f;
-    drawText(dl, ImVec2(tx, ty), ellipsize(toast.def.title, tw, 13.5f, 650), TextStyle{13.5f, 650, t.textPrimary});
-    ty += 13.5f * 1.5f + 1.0f;
-    drawText(dl, ImVec2(tx, ty), ellipsize(toast.def.description, tw, 11.5f, 400), TextStyle{11.5f, 400, t.textSecondary});
+    float ty = std::round(mn.y + (h - textH) * 0.5f);
+    drawText(dl, ImVec2(tx, ty), "Achievement unlocked", kicker);
+    ty += lineBox(kicker) + 1.0f;
+    drawText(dl, ImVec2(tx, ty), ellipsize(toast.def.title, tw, titleStyle), titleStyle);
+    ty += lineBox(titleStyle) + 1.0f;
+    drawText(dl, ImVec2(tx, ty), ellipsize(toast.def.description, tw, descStyle), descStyle);
 
     if (p < 1.0f) {
       scaleVertices(dl, vtx, ImVec2((mn.x + mx.x) * 0.5f, (mn.y + mx.y) * 0.5f), ImVec2(0.96f + 0.04f * e, 0.96f + 0.04f * e));
@@ -223,11 +231,23 @@ std::string localeDate(TimeMs ms) {
   return std::to_string(lt.month + 1) + "/" + std::to_string(lt.day) + "/" + std::to_string(lt.year);
 }
 
+ImU32 ringColor() {
+  // The cut-out ring around small badges: the glass tint made opaque, so it
+  // reads as "the card" on both chromes.
+  return setAlpha(tokens().glassTint, 1.0f);
+}
+
+ImU32 onFill(ImU32 fill) {
+  // White on darker status fills, ink on light ones (the dark chrome's bright
+  // greens and ambers). Ink = the light chrome's text colour.
+  return luminance(fill) > 0.45f ? IM_COL32(10, 14, 24, 235) : IM_COL32_WHITE;
+}
+
 void drawCheckBadge(ImDrawList* dl, ImVec2 center, float size, float checkSize, float ring) {
   const Tokens& t = tokens();
-  if (ring > 0) dl->AddCircleFilled(center, size * 0.5f, t.surface, 24);
+  if (ring > 0) dl->AddCircleFilled(center, size * 0.5f, ringColor(), 24);
   dl->AddCircleFilled(center, size * 0.5f - ring, t.success, 24);
-  drawIcon(dl, IconId::Check, ImVec2(center.x - checkSize * 0.5f, center.y - checkSize * 0.5f), checkSize, IM_COL32_WHITE);
+  drawIcon(dl, IconId::Check, ImVec2(center.x - checkSize * 0.5f, center.y - checkSize * 0.5f), checkSize, onFill(t.success));
 }
 
 }  // namespace shiba::ui::achievements

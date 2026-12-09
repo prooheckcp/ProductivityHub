@@ -1,0 +1,31 @@
+# Home: quick links open their targets (timer opens its run modal, project, note).
+test "home: quick link 0 (recent timer) opens Time Tracker with the timer"
+route /
+assert item int:0 in ##content
+click int:0 in ##content
+assert route /time-tracker
+wait 4
+assert modal timer-run
+screenshot timer-opened.png
+key Escape
+assert nomodal
+test "home: quick link 1 (recent timer)"
+route /
+click int:1 in ##content
+assert route /time-tracker
+assert modal timer-run
+key Escape
+test "home: quick link 2 (project) opens the project"
+route /
+click int:2 in ##content
+assert routeprefix /todo/
+screenshot project-opened.png
+test "home: quick link 3 (recent note) opens Notes with the note"
+route /
+click int:3 in ##content
+assert route /notes
+screenshot note-opened.png
+test "home: quick link 4 (recent note)"
+route /
+click int:4 in ##content
+assert route /notes

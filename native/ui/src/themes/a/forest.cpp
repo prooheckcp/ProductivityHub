@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "shiba/ui/theme_scenes.hpp"
+#include "themes/common/baked_layer.hpp"
 #include "themes/common/scene_kit.hpp"
 
 namespace shiba::ui {
@@ -86,6 +87,12 @@ struct State {
   FixedStep step;
 } g;
 
+// Reskin: the treeline is static, so it is baked into two textures (back and
+// front, like the TS's two offscreen canvases) and blitted as one quad each,
+// instead of re-tessellating every tree every frame. Kept outside State
+// (textures are not copyable); invalidated on remount.
+BakedLayer g_back, g_front;
+
 float firTrunkH(float h, float frac) { return std::max(10.0f, h * frac); }
 float broadTrunkH(float h, float frac) { return std::max(12.0f, h * std::max(0.4f, frac)); }
 
@@ -151,6 +158,15 @@ void drawTreeline(Painter& c, bool front) {
     const Layer& layer = LAYERS[li];
     const bool isFront = li == LAYERS.size() - 1;
     if (isFront && !front) {
+      // Reskin: soft sun shafts slanting down from the upper right through the
+      // gaps, and a low mist pooled at the foot of the middle row (baked).
+      const ImVec2 o = c.transform().apply(ImVec2(0, 0));
+      for (int i = 0; i < 4; ++i) {
+        const float tx = width * (0.52f + 0.13f * i);
+        lightShaft(c.dl, ImVec2(o.x + tx, o.y), 26.0f + 10 * (i % 2), ImVec2(o.x + tx - width * 0.22f, o.y + height * 0.82f),
+                   90.0f + 30 * (i % 3), rgbaf(255, 248, 210, 0.13f - 0.02f * i));
+      }
+      vband(c.dl, o.x, o.y + height * 0.66f, o.x + width, o.y + height * 0.8f, rgbaf(226, 242, 232, 0), rgbaf(226, 242, 232, 0.2f));
       // A dark, opaque understory painted behind the front row so the trunks
       // stand against forest shadow, never sky. It belongs to the BACK canvas:
       // the animals walk on top of it and behind the near trunks.
@@ -529,7 +545,11 @@ void simulateFrame(float dt) {
 
 void drawForest(const SceneFrame& f) {
   const float width = f.max.x - f.min.x, height = f.max.y - f.min.y;
-  if (f.restarted) g = State{};
+  if (f.restarted) {
+    g = State{};
+    g_back.invalidate();
+    g_front.invalidate();
+  }
   if (f.restarted || width != g.width || height != g.height) build(width, height);
 
   const int steps = g.step.advance(f.dt);
@@ -539,7 +559,7 @@ void drawForest(const SceneFrame& f) {
   // Birds fly before the treeline, so treetops occlude them.
   for (const Bird& b : g.birds) drawBird(c, b);
 
-  drawTreeline(c, false);
+  g_back.draw(f.dl, f.min, width, height, 1.0f, [&](Painter& p) { drawTreeline(p, false); });
 
   // Ground animals walk in front of the far treeline but BEHIND the whole near
   // row. Painted far-to-near amongst themselves.
@@ -548,14 +568,17 @@ void drawForest(const SceneFrame& f) {
   std::stable_sort(order.begin(), order.end(), [](const Critter* a, const Critter* b) { return a->y < b->y; });
   for (const Critter* cr : order) drawCritter(c, *cr);
 
-  drawTreeline(c, true);
+  g_front.draw(f.dl, f.min, width, height, 1.0f, [&](Painter& p) { drawTreeline(p, true); });
 
-  // Fireflies hover in the understory, in front of the near trunks.
+  // Fireflies hover in the understory, in front of the near trunks: a soft
+  // glow sprite with a bright core (eased pulse).
   const ImU32 glowCol = css("#f4f18a");
   for (const Firefly& ff : g.fireflies) {
-    const float glow = 0.25f + 0.75f * std::max(0.0f, std::sin(ff.phase * 1.6f));
-    c.fillCircle(ff.x, ff.y, ff.radius, alphaMul(glowCol, glow * 0.85f));
-    c.fillCircle(ff.x, ff.y, ff.radius * 3.4f, alphaMul(glowCol, glow * 0.18f));
+    const float s = std::max(0.0f, std::sin(ff.phase * 1.6f));
+    const float pulse = 0.25f + 0.75f * s * s * (3 - 2 * s);
+    const ImVec2 p(f.min.x + ff.x, f.min.y + ff.y);
+    glow(f.dl, p, ff.radius * 6.0f, alphaMul(glowCol, pulse * 0.45f));
+    scene::dot(f.dl, p, ff.radius, alphaMul(css("#fffbd0"), pulse * 0.95f));
   }
 
   for (const Leaf& l : g.leaves) drawLeaf(c, l);

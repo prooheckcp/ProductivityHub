@@ -25,6 +25,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <vector>
 
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/theme.hpp"
@@ -53,8 +54,72 @@ struct Runtime {
   std::string activeId;
   double time = 0.0;
   bool userPaused = false;
+  // Scene-frame signal.
+  uint64_t frameCounter = 0;
+  int advancedFrame = -1;  // ImGui frame that last produced a new scene image
+  // Repeat calls within one ImGui frame replay the first call's output.
+  int drawnFrame = -1;
+  ImDrawList* srcDl = nullptr;
+  int srcCmd0 = 0, srcIdx0 = 0;
+  ImVec2 srcMin{0, 0}, srcMax{0, 0};
+  int replayWantedUntil = -1;  // keep a private copy while repeats keep happening
 };
 Runtime g_rt;
+
+// The scene's draw output, unindexed per draw command so it can be appended to
+// any draw list (whatever its current vertex base).
+struct ReplayCmd {
+  ImTextureRef tex;
+  ImVec4 clip;
+  std::vector<ImDrawVert> verts;  // 3 per triangle
+};
+std::vector<ReplayCmd> g_snapshot;
+int g_snapshotFrame = -1;
+
+void collect(const ImDrawList* dl, int cmd0, int idx0, std::vector<ReplayCmd>& out) {
+  out.clear();
+  for (int c = cmd0; c < dl->CmdBuffer.Size; ++c) {
+    const ImDrawCmd& cmd = dl->CmdBuffer[c];
+    if (cmd.UserCallback != nullptr) continue;
+    const int i0 = std::max(static_cast<int>(cmd.IdxOffset), idx0);
+    const int i1 = static_cast<int>(cmd.IdxOffset + cmd.ElemCount);
+    if (i1 <= i0) continue;
+    ReplayCmd rc;
+    rc.tex = cmd.TexRef;
+    rc.clip = cmd.ClipRect;
+    rc.verts.resize(static_cast<size_t>(i1 - i0));
+    for (int i = i0; i < i1; ++i) rc.verts[static_cast<size_t>(i - i0)] = dl->VtxBuffer[cmd.VtxOffset + dl->IdxBuffer[i]];
+    out.push_back(std::move(rc));
+  }
+}
+
+void replay(ImDrawList* dl, const std::vector<ReplayCmd>& cmds, ImVec2 min, ImVec2 max) {
+  const float sx = (max.x - min.x) / std::max(1e-3f, g_rt.srcMax.x - g_rt.srcMin.x);
+  const float sy = (max.y - min.y) / std::max(1e-3f, g_rt.srcMax.y - g_rt.srcMin.y);
+  auto map = [&](ImVec2 p) { return ImVec2(min.x + (p.x - g_rt.srcMin.x) * sx, min.y + (p.y - g_rt.srcMin.y) * sy); };
+  for (const ReplayCmd& rc : cmds) {
+    const ImVec2 c0 = map(ImVec2(rc.clip.x, rc.clip.y)), c1 = map(ImVec2(rc.clip.z, rc.clip.w));
+    dl->PushClipRect(c0, c1, true);
+    dl->PushTexture(rc.tex);
+    constexpr size_t kChunk = 3 * 20000;
+    for (size_t at = 0; at < rc.verts.size(); at += kChunk) {
+      const int n = static_cast<int>(std::min(kChunk, rc.verts.size() - at));
+      dl->PrimReserve(n, n);
+      const unsigned base = dl->_VtxCurrentIdx;
+      for (int i = 0; i < n; ++i) {
+        ImDrawVert v = rc.verts[at + static_cast<size_t>(i)];
+        v.pos = map(v.pos);
+        dl->_VtxWritePtr[i] = v;
+        dl->_IdxWritePtr[i] = static_cast<ImDrawIdx>(base + static_cast<unsigned>(i));
+      }
+      dl->_VtxWritePtr += n;
+      dl->_IdxWritePtr += n;
+      dl->_VtxCurrentIdx += static_cast<unsigned>(n);
+    }
+    dl->PopTexture();
+    dl->PopClipRect();
+  }
+}
 
 bool screenshotMode() {
   static const bool on = [] {
@@ -126,6 +191,12 @@ void setScenesPaused(bool paused) {
 }
 bool scenesPaused() { return g_rt.userPaused; }
 
+uint64_t sceneFrameCounter() { return g_rt.frameCounter; }
+bool sceneDrewThisFrame() {
+  return ImGui::GetCurrentContext() != nullptr && g_rt.advancedFrame == ImGui::GetFrameCount();
+}
+bool sceneActive() { return !g_rt.activeId.empty(); }
+
 bool drawActiveThemeScene(ImDrawList* dl, ImVec2 min, ImVec2 max) {
   const Gradient* g = tokens().gradient;
   if (g == nullptr || g->decoration.empty()) {
@@ -137,6 +208,18 @@ bool drawActiveThemeScene(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     g_rt.activeId.clear();
     return false;
   }
+  const int frameNo = ImGui::GetFrameCount();
+  if (g_rt.drawnFrame == frameNo && g_rt.activeId == g->decoration) {
+    // Second (third...) call this frame: replay, never advance twice.
+    if (g_snapshotFrame != frameNo) {
+      collect(g_rt.srcDl, g_rt.srcCmd0, g_rt.srcIdx0, g_snapshot);
+      g_snapshotFrame = frameNo;
+    }
+    replay(dl, g_snapshot, min, max);
+    g_rt.replayWantedUntil = frameNo + 120;
+    return true;
+  }
+
   const ImGuiIO& io = ImGui::GetIO();
   const bool screenshot = screenshotMode();
   // The screenshot window is hidden and never focused; it always animates.
@@ -164,6 +247,9 @@ bool drawActiveThemeScene(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     f.backgroundMouseDown = pressOnBackground();
   }
 
+  const int cmd0 = dl->CmdBuffer.Size - 1;
+  const int idx0 = dl->IdxBuffer.Size;
+  const bool fresh = f.restarted;
   dl->PushClipRect(min, max, true);
   if (f.restarted && warmupSeconds() > 0.0) {
     // Mount first so the scene builds its state, then pre-run it.
@@ -200,9 +286,26 @@ bool drawActiveThemeScene(ImDrawList* dl, ImVec2 min, ImVec2 max) {
   g_rt.time += dt;
   dl->PopClipRect();
 
-  // Up to 60 fps (SHIBA_SCENE_FPS overrides). Measured on an M-series Mac in
-  // Release: ~10% CPU while a scene animates in a focused, visible window; 30 fps
-  // measured the same because presentation is vsync-paced, so 60 is kept.
+  // Signal + replay bookkeeping.
+  if (dt > 0.0f || fresh) {
+    ++g_rt.frameCounter;
+    g_rt.advancedFrame = frameNo;
+  }
+  g_rt.drawnFrame = frameNo;
+  g_rt.srcDl = dl;
+  g_rt.srcCmd0 = std::max(0, cmd0);
+  g_rt.srcIdx0 = idx0;
+  g_rt.srcMin = min;
+  g_rt.srcMax = max;
+  if (g_rt.replayWantedUntil >= frameNo) {
+    // Repeats happen every frame: copy now, in case the source list goes away.
+    collect(dl, g_rt.srcCmd0, idx0, g_snapshot);
+    g_snapshotFrame = frameNo;
+  }
+
+  // Up to 60 fps (SHIBA_SCENE_FPS overrides). Per-frame cost is dominated by
+  // submitting the whole UI to SDL_Renderer, not by the scene itself (see
+  // app/src/render_draw_data.hpp); measure with SHIBA_BENCH_OFFSCREEN=1.
   if (!paused && !screenshot) requestRedrawIn(sceneFrameIntervalMs());
   return true;
 }

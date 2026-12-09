@@ -9,6 +9,7 @@
 #include "../../widgets/util.hpp"
 #include "settings_parts.hpp"
 #include "shiba/core/achievements.hpp"
+#include "shiba/ui/backgrounds.hpp"
 #include "shiba/ui/widgets.hpp"
 
 namespace shiba::ui::settings {
@@ -17,31 +18,35 @@ namespace shiba::ui::settings {
 
 void sectionTitle(IconId icon, float iconSize, const std::string& title) {
   const Tokens& t = tokens();
-  const TextStyle ts{14.5f, 650, t.textPrimary, 1.5f};
+  const TextStyle& ts = t.type.heading;
   const float lh = lineBox(ts);
   const ImVec2 p = ImGui::GetCursorScreenPos();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  drawIcon(dl, icon, ImVec2(p.x, p.y + (lh - iconSize) * 0.5f), iconSize, t.accent);
-  drawText(dl, ImVec2(p.x + iconSize + 8, p.y), title, ts);
-  ImGui::Dummy(ImVec2(iconSize + 8 + textSize(title, 14.5f, 650).x, lh));
+  drawIcon(dl, icon, ImVec2(p.x, std::round(p.y + (lh - iconSize) * 0.5f)), iconSize, detail::lerpColor(t.accentText, t.textPrimary, t.dark ? 0.5f : 0.0f));
+  drawText(dl, ImVec2(p.x + iconSize + space::x2, p.y), title, ts);
+  ImGui::Dummy(ImVec2(iconSize + space::x2 + textSize(title, ts).x, lh));
 }
 
 void sectionDescription(const std::string& s) {
-  gap(4);
-  TextStyle ts{13.0f, 400, tokens().textSecondary, 1.5f, true};
+  gap(space::x1);
+  TextStyle ts = tokens().type.secondary;
+  ts.wrap = true;
   ts.wrapWidth = std::min(520.0f, ImGui::GetContentRegionAvail().x);
   text(s, ts);
   gap(18);
 }
 
 void sectionLabel(const std::string& s) {
-  text(s, TextStyle{13.0f, 600, tokens().textPrimary, 1.5f});
+  text(s, tokens().type.subheading);
   gap(10);
 }
 
 void statusLine(const std::string& s, ImU32 color) {
-  gap(12);
-  text(s, TextStyle{12.5f, 400, color ? color : tokens().textSecondary, 1.5f, true});
+  gap(space::x3);
+  TextStyle ts = tokens().type.secondary;
+  ts.wrap = true;
+  if (color) ts.color = color;
+  text(s, ts);
 }
 
 bool toggleRow(const char* id, const std::string& label, bool on, bool interactive) {
@@ -49,18 +54,19 @@ bool toggleRow(const char* id, const std::string& label, bool on, bool interacti
   const float w = std::min(320.0f, ImGui::GetContentRegionAvail().x);
   // The label shrinks and wraps beside the fixed 40px switch (flex, space-between).
   const float labelW = std::max(1.0f, w - 8 - 40);
-  TextStyle ls{13.0f, 550, t.textPrimary, 1.5f, true};
+  TextStyle ls = t.type.bodyStrong;
+  ls.wrap = true;
   ls.wrapWidth = labelW;
-  const float labelH = textSize(label, 13.0f, 550, labelW).y;
-  const float lines = std::max(1.0f, std::round(labelH / imguiSize(font(550), 13.0f)));
+  const float labelH = textSize(label, ls.size, ls.weight, labelW).y;
+  const float lines = std::max(1.0f, std::round(labelH / imguiSize(font(ls.weight), ls.size)));
   const float textH = lines * lineBox(ls);
   const float h = std::max(24.0f, textH) + 20.0f;  // padding 10px 4px
   const ImVec2 p = ImGui::GetCursorScreenPos();
   bool clicked = false;
+  accounts::BoxState s{};
+  ImGuiWindow* window = ImGui::GetCurrentWindow();
+  const ImGuiID gid = window->GetID(id);
   if (interactive) {
-    accounts::BoxState s{};
-    ImGuiWindow* window = ImGui::GetCurrentWindow();
-    const ImGuiID gid = window->GetID(id);
     const ImRect bb(p, ImVec2(p.x + w, p.y + h));
     ImGui::ItemSize(bb);
     if (ImGui::ItemAdd(bb, gid)) {
@@ -77,34 +83,35 @@ bool toggleRow(const char* id, const std::string& label, bool on, bool interacti
     ImGuiWindow* win = ImGui::GetCurrentWindow();
     const float savedMax = win->ContentRegionRect.Max.x, savedWork = win->WorkRect.Max.x;
     win->ContentRegionRect.Max.x = win->WorkRect.Max.x = p.x + 4 + labelW;
-    ImGui::SetCursorScreenPos(ImVec2(p.x + 4, p.y + (h - textH) * 0.5f));
+    ImGui::SetCursorScreenPos(ImVec2(p.x + 4, std::round(p.y + (h - textH) * 0.5f)));
     text(label, ls);
     win->ContentRegionRect.Max.x = savedMax;
     win->WorkRect.Max.x = savedWork;
     ImGui::SetCursorScreenPos(after);
   }
-  const ImVec2 smin(p.x + w - 4 - 40, p.y + (h - 24) * 0.5f), smax(smin.x + 40, smin.y + 24);
-  const ImGuiID aid = ImGui::GetID(id);
-  const float onT = tween(aid + 11, on ? 1.0f : 0.0f, 140, Ease::Ease);
-  const float knobT = tween(aid + 12, on ? 1.0f : 0.0f, 160, Ease::Spring);
-  dl->AddRectFilled(smin, smax, t.surfaceSunken, 12.0f);
-  dl->AddRect(smin, smax, withAlpha(t.border, 1.0f - onT), 12.0f, 1.0f);
-  if (onT > 0) accounts::fillGradient(dl, smin, smax, 12.0f, 135.0f, withAlpha(t.accent, onT), withAlpha(t.accent2, onT));
-  const ImVec2 kmin(smin.x + 1 + 2 + 16.0f * knobT, smin.y + 1 + 2), kmax(kmin.x + 18, kmin.y + 18);
-  drawShadow(dl, kmin, kmax, 9.0f, t.shadowSm);
-  dl->AddRectFilled(kmin, kmax, detail::lerpColor(t.surface, IM_COL32_WHITE, onT), 9.0f);
+  // The switch (DESIGN.md "toggle"): 40x24, sunken track, accent-sheen fill when
+  // on, white knob that stretches a little while pressed.
+  const ImVec2 smin(p.x + w - 4 - 40, std::round(p.y + (h - 24) * 0.5f)), smax(smin.x + 40, smin.y + 24);
+  const float onT = tween(detail::subId(gid, "on"), on ? 1.0f : 0.0f, 160, Ease::Ease);
+  const float knobT = tween(detail::subId(gid, "knob"), on ? 1.0f : 0.0f, 180, Ease::Spring);
+  const detail::Interaction in = detail::interaction(gid, s.hovered, s.held);
+  const float r = 12.0f;
+  dl->AddRectFilled(smin, smax, t.fillPressed, r);
+  if (in.hover > 0) dl->AddRectFilled(smin, smax, withAlpha(t.fillHover, in.hover), r);
+  if (onT > 0) fillAccentSheen(dl, smin, smax, r, onT);
+  dl->AddRect(smin, smax, withAlpha(t.inputBorder, 1.0f - 0.6f * onT), r, 1.0f);
+  const float knob = 20.0f, inset = 2.0f, stretch = 3.0f * in.press;
+  const float travel = 40.0f - knob - 2 * inset - stretch;
+  const ImVec2 kmin(smin.x + inset + travel * knobT, smin.y + inset), kmax(kmin.x + knob + stretch, kmin.y + knob);
+  drawShadow(dl, kmin, kmax, knob * 0.5f, t.glassShadowNear);
+  drawShadow(dl, kmin, kmax, knob * 0.5f, Shadow{1.0f, 3.0f, withAlpha(t.glassShadowFar.color, 1.6f)});
+  // The knob is white on every theme (a light control on the track).
+  dl->AddRectFilled(kmin, kmax, t.controlBgHover | IM_COL32_A_MASK, knob * 0.5f);
   return clicked;
 }
 
 void filterVertexColors(ImDrawList* dl, int vtxStart, ImU32 (*fn)(ImU32)) {
   for (int i = vtxStart; i < dl->VtxBuffer.Size; ++i) dl->VtxBuffer[i].col = fn(dl->VtxBuffer[i].col);
-}
-
-void maskCorners(ImDrawList* dl, ImVec2 min, ImVec2 max, float r, ImU32 bg) {
-  // A thick rounded stroke whose inner edge is [min, max] with radius r covers
-  // the square corners. ImGui 1.92.8 strokes AddRect inside the given box.
-  const float th = r * 0.42f + 1.0f;
-  dl->AddRect(ImVec2(min.x - th, min.y - th), ImVec2(max.x + th, max.y + th), bg, r + th, th);
 }
 
 // ---- GradientPicker ------------------------------------------------------------
@@ -153,7 +160,7 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
   const Tokens& t = tokens();
   ImGui::PushID(idStr);
   // .gradient-picker__label
-  text(label, TextStyle{13.0f, 600, t.textPrimary, 1.5f});
+  text(label, t.type.subheading);
   gap(10);
   const float availW = ImGui::GetContentRegionAvail().x;
   const int cols = 5;
@@ -162,7 +169,9 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
   const ImVec2 origin = ImGui::GetCursorScreenPos();
   ImDrawList* dl = ImGui::GetWindowDrawList();
   const auto& unlocked = app().unlockedAchievementIds;
-  const TextStyle nameSt{12.0f, 600, t.textPrimary, 1.25f};
+  TextStyle nameSt = t.type.caption;
+  nameSt.weight = 550;
+  nameSt.lineHeight = 1.25f;
 
   struct Tip {
     bool show = false;
@@ -177,9 +186,9 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
       const Gradient& g = *options[i];
       const bool isEffect = g.kind == ThemeKind::Effect;
       const float sh = isEffect ? 68.0f : 60.0f;
-      const float nameH = textSize(displayName(g.name), 12.0f, 600, cw).y;
-      const float lines = std::max(1.0f, std::round(nameH / imguiSize(font(600), 12.0f)));
-      rowH = std::max(rowH, sh + 6 + lines * 12.0f * 1.25f);
+      const float nameH = textSize(displayName(g.name), nameSt.size, nameSt.weight, cw).y;
+      const float lines = std::max(1.0f, std::round(nameH / imguiSize(font(nameSt.weight), nameSt.size)));
+      rowH = std::max(rowH, sh + 6 + lines * lineBox(nameSt));
     }
     for (size_t i = rowStart; i < std::min(options.size(), rowStart + cols); ++i) {
       const Gradient& g = *options[i];
@@ -201,39 +210,51 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
       // :hover translateY(-2px) scale(1.02); locked swatches stay put.
       const float hoverT = tween(hid, s.hovered && isUnlocked ? 1.0f : 0.0f, 140, Ease::Ease);
       const ImVec2 min = p, max(p.x + cw, p.y + sh);
-      const float r = t.radiusLg;
-      const bool raised = hoverT > 0 || isActive;
+      // Swatch (DESIGN.md: hairline, soft shadow, radius 10, selected = accent ring
+      // + focus ring). The painted art is clipped to the rounded box for real, so
+      // the glass card shows around the corners.
+      const float r = t.radiusMd;
       const int vtx0 = dl->VtxBuffer.Size;
-      if (raised) {
-        Shadow md = t.shadowMd;
-        md.color = withAlpha(md.color, isActive ? 1.0f : hoverT);
-        drawShadow(dl, min, max, r, md);
-      } else {
-        drawShadow(dl, min, max, r, t.shadowSm);
-      }
+      drawGlassShadow(dl, min, max, r, isUnlocked ? 0.6f + 0.4f * std::max(hoverT, isActive ? 1.0f : 0.0f) : 0.4f, hoverT);
+      const accounts::ClipMark mark = accounts::clipMark(dl);
       const int vtxFill = dl->VtxBuffer.Size;
-      drawBackground(dl, min, max, g.background);
+      drawThemeSwatch(dl, min, max, g);
       if (hasPreview) paintThemePreview(g.id, dl, min, max);
+      drawThemeGrade(dl, min, max, g, 1.4f);
       if (!isUnlocked) filterVertexColors(dl, vtxFill, lockedFilter);
-      if (!isUnlocked) dl->AddRectFilled(min, max, rgba(0, 0, 0, 0.18f));
-      maskCorners(dl, min, max, r, t.surface);
-      if (isActive) dl->AddRect(min, max, t.textPrimary, r, 2.0f);  // border: 2px (stroked inside)
+      if (!isUnlocked) dl->AddRectFilled(min, max, setAlpha(t.scrim, 0.18f));
+      accounts::clipToRoundedRect(dl, mark, min, max, r);
+      // Inner top highlight + hairline edge so light swatches still read on light glass.
+      drawInnerHighlight(dl, min, max, r, t.glassHighlight);
+      dl->AddRect(min, max, isActive ? setAlpha(t.accentText, 0.9f) : t.border, r, isActive ? 2.0f : 1.0f);
+      if (isActive)
+        dl->AddRect(ImVec2(min.x - 1.5f, min.y - 1.5f), ImVec2(max.x + 1.5f, max.y + 1.5f), t.focusRing, r + 1.5f, 3.0f);
       if (isEffect) {
-        // .gradient-swatch__live: "Animated" pill, top-left 4px.
-        const char* live = "ANIMATED";
-        const float tw = textSize(live, 8.0f, 700).x + 0.32f * 8;
-        const ImVec2 lmin(min.x + 4, min.y + 4), lmax(lmin.x + 6 + 5 + 4 + tw + 6, lmin.y + 4 + 8 * 1.5f);
-        dl->AddRectFilled(lmin, lmax, rgba(0, 0, 0, 0.38f), 999.0f);
-        dl->AddCircleFilled(ImVec2(lmin.x + 6 + 2.5f, (lmin.y + lmax.y) * 0.5f), 2.5f, hex("#4ade80"));
-        drawText(dl, ImVec2(lmin.x + 6 + 5 + 4, lmin.y + 2), live, TextStyle{8.0f, 700, IM_COL32_WHITE, 1.5f});
+        // .gradient-swatch__live: "Animated" pill, top-left 4px (over the art).
+        const char* live = "Animated";
+        TextStyle ls = t.type.label;
+        ls.size = 8.0f;
+        ls.letterSpacing = 0.4f;
+        ls.lineHeight = 1.5f;
+        ls.color = setAlpha(t.dark ? t.textPrimary : t.glassHighlight, 1.0f);
+        const float tw = textSize(live, ls).x;
+        const ImVec2 lmin(min.x + 4, min.y + 4), lmax(std::round(lmin.x + 6 + 5 + 4 + tw + 6), lmin.y + 4 + lineBox(ls));
+        dl->AddRectFilled(lmin, lmax, setAlpha(t.scrim, 0.42f), (lmax.y - lmin.y) * 0.5f);
+        dl->AddCircleFilled(ImVec2(lmin.x + 6 + 2.5f, (lmin.y + lmax.y) * 0.5f), 2.5f, t.dark ? t.success : mix(t.success, t.glassHighlight | IM_COL32_A_MASK, 0.35f));
+        drawText(dl, ImVec2(lmin.x + 6 + 5 + 4, lmin.y + 2), live, ls);
       }
       if (isActive) {
+        // Selected: an accent dot with a check, top-right.
         const ImVec2 c(max.x - 4 - 8, min.y + 4 + 8);
-        dl->AddCircleFilled(c, 8.0f, rgba(255, 255, 255, 0.9f));
-        drawIcon(dl, IconId::Check, ImVec2(c.x - 6, c.y - 6), 12.0f, hex("#17171a"));
+        dl->AddCircleFilled(c, 9.0f, setAlpha(t.glassHighlight, 0.9f), 24);
+        dl->AddCircleFilled(c, 8.0f, t.accent, 24);
+        drawIcon(dl, IconId::Check, ImVec2(c.x - 5.5f, c.y - 5.5f), 11.0f, t.accentContrast);
       }
-      if (!isUnlocked) drawIcon(dl, IconId::Lock, ImVec2((min.x + max.x) * 0.5f - 8, (min.y + max.y) * 0.5f - 8), 16.0f,
-                                rgba(255, 255, 255, 0.9f));
+      if (!isUnlocked) {
+        const ImVec2 c((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
+        dl->AddCircleFilled(c, 13.0f, setAlpha(t.scrim, 0.45f), 24);
+        drawIcon(dl, IconId::Lock, ImVec2(c.x - 7, c.y - 7), 14.0f, setAlpha(t.glassHighlight, 1.0f));
+      }
       if (hoverT > 0) {
         const ImVec2 c((min.x + max.x) * 0.5f, (min.y + max.y) * 0.5f);
         const float sc = 1.0f + 0.02f * hoverT;
@@ -267,33 +288,23 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
   ImGui::Dummy(ImVec2(availW, y - colGap - origin.y));
   gap(20);  // .gradient-picker margin-bottom
 
-  // .gradient-swatch__tooltip: dark bubble above the swatch, arrow down.
+  // .gradient-swatch__tooltip: a raised-glass bubble above the swatch.
   if (tip.show) {
     ImDrawList* fg = ImGui::GetForegroundDrawList();
-    const TextStyle ts{11.0f, 550, IM_COL32_WHITE, 1.4f};
-    const float tw = std::min(180.0f - 20, textSize(tip.text, 11.0f, 550).x);
-    const ImVec2 tsz = textSize(tip.text, 11.0f, 550, tw);
-    const float lines = std::max(1.0f, std::round(tsz.y / imguiSize(font(550), 11.0f)));
-    const float bw = tw + 20, bh = lines * 11.0f * 1.4f + 12;
-    const ImVec2 bmax(tip.anchor.x + bw * 0.5f, tip.anchor.y - 8), bmin(tip.anchor.x - bw * 0.5f, bmax.y - bh);
-    drawShadow(fg, bmin, bmax, 8.0f, t.shadowMd);
-    fg->AddRectFilled(bmin, bmax, hex("#17171a"), 8.0f);
-    fg->AddTriangleFilled(ImVec2(tip.anchor.x - 5, bmax.y), ImVec2(tip.anchor.x + 5, bmax.y), ImVec2(tip.anchor.x, bmax.y + 5),
-                          hex("#17171a"));
-    float ly = bmin.y + 6;
+    TextStyle ts = t.type.caption;
+    ts.color = t.textPrimary;
+    ts.weight = 500;
+    const float lh = lineBox(ts);
+    const float maxW = 180.0f - 20;
     // Manual wrap, centred.
-    std::string remaining = tip.text, line;
     std::vector<std::string> out;
-    std::string word;
-    auto flush = [&] {
-      if (!line.empty()) out.push_back(line);
-      line.clear();
-    };
+    std::string line, word;
+    const std::string& remaining = tip.text;
     for (size_t i = 0; i <= remaining.size(); ++i) {
       if (i == remaining.size() || remaining[i] == ' ') {
         const std::string cand = line.empty() ? word : line + " " + word;
-        if (!line.empty() && textSize(cand, 11.0f, 550).x > tw) {
-          flush();
+        if (!line.empty() && textSize(cand, ts).x > maxW) {
+          out.push_back(line);
           line = word;
         } else {
           line = cand;
@@ -303,11 +314,21 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
         word += remaining[i];
       }
     }
-    flush();
+    if (!line.empty()) out.push_back(line);
+    float tw = 0;
+    for (const auto& l : out) tw = std::max(tw, textSize(l, ts).x);
+    const float bw = std::round(tw + 20), bh = std::round(out.size() * lh + 12);
+    const ImVec2 bmax(std::round(tip.anchor.x + bw * 0.5f), std::round(tip.anchor.y - 8)), bmin(bmax.x - bw, bmax.y - bh);
+    GlassStyle gs;
+    gs.level = GlassLevel::Raised;
+    gs.rounding = t.radiusSm;
+    gs.elevation = 0.5f;
+    glassPanel(fg, bmin, bmax, gs);
+    float ly = bmin.y + 6;
     for (const auto& l : out) {
-      const float lw = textSize(l, 11.0f, 550).x;
-      drawText(fg, ImVec2(tip.anchor.x - lw * 0.5f, ly), l, ts);
-      ly += 11.0f * 1.4f;
+      const float lw = textSize(l, ts).x;
+      drawText(fg, ImVec2(std::round((bmin.x + bmax.x - lw) * 0.5f), ly), l, ts);
+      ly += lh;
     }
   }
   ImGui::PopID();

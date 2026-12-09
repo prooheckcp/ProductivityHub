@@ -1,0 +1,139 @@
+# Sidebar: every link and sub-link, chevrons, brand, collapse/show, wallpaper, user chip.
+test "nav: To-Do"
+click "/todo"
+assert route /todo
+test "nav: Notes"
+click "/notes"
+assert route /notes
+test "nav: Calendar (opens first child)"
+click "/calendar"
+assert route /calendar/month
+test "nav: Calendar > Week"
+click "/calendar>/calendar/week"
+assert route /calendar/week
+test "nav: Calendar > Day"
+click "/calendar>/calendar/day"
+assert route /calendar/day
+test "nav: Calendar > Schedule"
+click "/calendar>/calendar/agenda"
+assert route /calendar/agenda
+test "nav: Calendar > Month"
+click "/calendar>/calendar/month"
+assert route /calendar/month
+test "nav: Alarms & Timers (opens Time Tracker)"
+click "/clock"
+assert route /time-tracker
+test "nav: Clock > Alarms"
+click "/clock>/clock/alarms"
+assert route /clock/alarms
+test "nav: Clock > Timers"
+click "/clock>/clock/timers"
+assert route /clock/timers
+test "nav: Clock > Time Tracker"
+click "/clock>/time-tracker"
+assert route /time-tracker
+test "nav: Stats (opens Timers)"
+click "/stats"
+assert route /stats/timers
+test "nav: Stats > Apps"
+click "/stats>/stats/apps"
+assert route /stats/apps
+test "nav: Stats > To-Do"
+click "/stats>/stats/todo"
+assert route /stats/todo
+test "nav: Stats > Code"
+click "/stats>/stats/code"
+assert route /stats/code
+test "nav: Stats > Timers"
+click "/stats>/stats/timers"
+assert route /stats/timers
+test "nav: Achievements"
+click "/achievements"
+assert route /achievements
+test "nav: Leaderboards (opens Code)"
+click "/leaderboard"
+assert route /leaderboard/code
+test "nav: Leaderboards > Dev tools"
+click "/leaderboard>/leaderboard/devtools"
+assert route /leaderboard/devtools
+test "nav: Leaderboards > Games"
+click "/leaderboard>/leaderboard/games"
+assert route /leaderboard/games
+test "nav: Leaderboards > Code"
+click "/leaderboard>/leaderboard/code"
+assert route /leaderboard/code
+test "nav: Settings"
+click "/settings"
+assert route /settings
+test "nav: Home"
+click "/"
+assert route /
+test "nav: brand goes home"
+click "/todo"
+click "##brand"
+assert route /
+test "chevron: collapse Stats without navigating"
+assert item "/stats>/stats/apps"
+click "/stats" at -17 c
+assert route /
+assert noitem "/stats>/stats/apps"
+test "chevron: expand Stats again"
+click "/stats" at -17 c
+assert item "/stats>/stats/apps"
+assert route /
+test "chevron: collapse the active section"
+click "/calendar"
+assert item "/calendar>/calendar/week"
+click "/calendar" at -17 c
+assert noitem "/calendar>/calendar/week"
+assert route /calendar/month
+test "sidebar: hide"
+click "btn" in ##sidebar
+assert sidebar collapsed
+assert window ##sidebar-show
+screenshot sidebar-hidden.png
+test "sidebar: show again"
+click "##show-sidebar"
+assert sidebar expanded
+assert nowindow ##sidebar-show
+test "wallpaper: hide interface (home only)"
+click "/"
+click "##wallpaper"
+assert wallpaper on
+assert nowindow ##sidebar
+screenshot wallpaper-on.png
+test "wallpaper: show interface"
+click "##wallpaper"
+assert wallpaper off
+assert window ##sidebar
+test "wallpaper: toggle absent off Home"
+click "/todo"
+assert noitem "##wallpaper"
+test "user chip: opens menu"
+click "##user-chip"
+assert popup
+dump user-chip-menu
+screenshot user-chip-menu.png
+test "user chip: Escape closes menu"
+key Escape
+assert nopopup
+test "user chip: click outside closes menu"
+click "##user-chip"
+assert popup
+clickat 700 700
+assert nopopup
+test "user chip: clicking the chip again closes the menu; reopens after"
+click "##user-chip"
+assert popup
+click "##user-chip"
+assert nopopup
+click "##user-chip"
+assert popup
+key Escape
+assert nopopup
+test "user chip: Account settings item opens Settings"
+route /
+click "##user-chip"
+click "##account"
+assert nopopup
+assert route /settings

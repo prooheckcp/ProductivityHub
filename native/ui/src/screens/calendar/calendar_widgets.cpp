@@ -4,9 +4,11 @@
 #include <cmath>
 #include <cstring>
 
+#include "../../widgets/util.hpp"
 #include "shiba/core/logic/catalogs.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/fonts.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/theme.hpp"
 
 namespace shiba::ui::calendar {
@@ -134,13 +136,19 @@ bool boxButton(const char* idStr, std::string_view label, const BoxStyle& s) {
   const Tokens& t = tokens();
   ImDrawList* dl = window->DrawList;
   const float alpha = s.disabled ? 0.5f : 1.0f;
+  // Hover/press ease (120-180ms) instead of snapping between colours.
+  const detail::Interaction ia = detail::interaction(id, hovered, held);
   if (s.gradient) {
-    fillRoundedGradient(dl, bb.Min, bb.Max, s.radius, 135.0f, withAlpha(t.accent, alpha), withAlpha(t.accent2, alpha));
+    fillAccentSheen(dl, bb.Min, bb.Max, s.radius, alpha);
+    if (ia.hover > 0.01f) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(IM_COL32(255, 255, 255, 26), ia.hover), s.radius);
   } else {
-    const ImU32 bg = hovered && s.bgHover ? s.bgHover : s.bg;
+    ImU32 bg = s.bg;
+    if (s.bgHover) bg = detail::lerpColor(s.bg ? s.bg : (s.bgHover & ~IM_COL32_A_MASK), s.bgHover, ia.hover);
     if (bg) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(bg, alpha), s.radius);
   }
-  const ImU32 border = hovered && s.borderHover ? s.borderHover : s.border;
+  if (ia.press > 0.01f) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillPressed, ia.press), s.radius);
+  ImU32 border = s.border;
+  if (s.borderHover) border = detail::lerpColor(s.border ? s.border : (s.borderHover & ~IM_COL32_A_MASK), s.borderHover, ia.hover);
   if (border) dl->AddRect(bb.Min, bb.Max, withAlpha(border, alpha), s.radius, 1.0f);
   const ImU32 col = withAlpha(hovered && s.textHover ? s.textHover : (s.text ? s.text : t.textPrimary), alpha);
   const float tw = label.empty() ? 0.0f : textWidth(label, s.fontSize, s.weight);
@@ -201,8 +209,8 @@ void drawSwatch(ImDrawList* dl, ImVec2 min, float size, ImU32 color, bool active
   const float r = size * 0.5f;
   if (active) {
     // border 2px var(--surface) + box-shadow 0 0 0 2px var(--text-primary)
-    dl->AddCircleFilled(c, r + 2.0f, t.textPrimary, 32);
-    dl->AddCircleFilled(c, r, t.surface, 32);
+    // a ring with a gap around the (slightly smaller) swatch
+    dl->AddCircle(c, r + 1.0f, t.textPrimary, 32, 2.0f);
     dl->AddCircleFilled(c, r - 2.0f, color, 32);
   } else {
     // border 2px transparent (the background shows through it) + 1px inset ring

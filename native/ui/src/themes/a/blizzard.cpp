@@ -278,12 +278,29 @@ void drawScene(Painter& c, float width, float height) {
     c.fill(FAR_CAP);
   }
 
+  // Reskin: atmospheric depth, baked with the valley. A cold glow in the sky
+  // behind the far range, and a haze bank between the two ranges.
+  {
+    const ImVec2 o = c.transform().apply(ImVec2(0, 0));
+    glowEllipse(c.dl, ImVec2(o.x + width * 0.62f, o.y + farBase - height * 0.18f), width * 0.45f, height * 0.28f,
+                rgbaf(170, 196, 236, 0.16f));
+    vband(c.dl, o.x, o.y + farBase - height * 0.12f, o.x + width, o.y + farBase + height * 0.02f, rgbaf(150, 176, 214, 0),
+          rgbaf(150, 176, 214, 0.22f));
+  }
+
   // --- near range: dark rock with bright caps ---
   const float nearBase = horizon + height * 0.05f;
   for (float x = -width * 0.14f; x < width * 1.14f; x += width * 0.24f) {
     const float halfW = width * (0.15f + rng.f() * 0.1f);
     const float apexY = nearBase - height * (0.22f + rng.f() * 0.2f);
     drawMountain(c, rng, x, nearBase, halfW, apexY, NEAR_ROCK, NEAR_SHADE, NEAR_CAP);
+  }
+
+  // mist settling at the foot of the near range
+  {
+    const ImVec2 o = c.transform().apply(ImVec2(0, 0));
+    vband(c.dl, o.x, o.y + nearBase - height * 0.1f, o.x + width, o.y + nearBase, rgbaf(170, 192, 226, 0),
+          rgbaf(170, 192, 226, 0.26f));
   }
 
   // --- the snowfield the foreground props stand on ---
@@ -424,11 +441,18 @@ void drawBlizzard(const SceneFrame& f) {
     c.globalAlpha = 1;
   });
 
-  // faint haze that thickens only slightly during the strongest gusts
-  f.dl->AddRectFilled(f.min, f.max, snow(0.008f + g.gustNorm * 0.03f));
+  // Haze that thickens during the strongest gusts, heavier near the ground
+  // (blowing snow hugs the field).
+  const float haze = 0.008f + g.gustNorm * 0.03f;
+  vband(f.dl, f.min.x, f.min.y, f.max.x, f.max.y, snow(haze * 0.4f), snow(haze * 2.2f));
 
+  // Far flakes are soft dots (one quad each); nearer ones keep the motion streak.
   for (const Flake& p : g.flakes) {
     const float alpha = 0.18f + p.depth * 0.34f;
+    if (p.depth < 0.3f) {
+      scene::dot(f.dl, ImVec2(f.min.x + p.x, f.min.y + p.y), 0.5f + p.depth * 1.6f, snow(alpha), 0.6f);
+      continue;
+    }
     c.strokeLine(p.x, p.y, p.x - p.vx * STREAK, p.y - p.fall * STREAK, snow(alpha), 0.6f + p.depth * 2, LineCap::Round);
   }
 

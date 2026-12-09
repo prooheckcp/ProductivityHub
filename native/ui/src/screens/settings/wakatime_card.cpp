@@ -208,7 +208,11 @@ void applyDebug() {
   }
 }
 
-TextStyle subStyle() { return TextStyle{13.6f, 400, tokens().textSecondary, 1.5f, true}; }
+TextStyle subStyle() {
+  TextStyle s = tokens().type.secondary;
+  s.wrap = true;
+  return s;
+}
 
 }  // namespace
 
@@ -238,26 +242,38 @@ void wakaTimeImportCard() {
   const auto& st = g_wk.state;
   if (st.status == WakaTimeImportStatus::Done && st.summary) {
     const auto& s = *st.summary;
-    text(formatDuration(static_cast<double>(s.totalMs)) + " imported across " + std::to_string(s.days) + " days",
-         TextStyle{18.4f, 700, t.textPrimary, 1.5f, true});
-    gap(8);
+    TextStyle hs = t.type.stat;
+    hs.wrap = true;
+    text(formatDuration(static_cast<double>(s.totalMs)) + " imported across " + std::to_string(s.days) + " days", hs);
+    gap(space::x2);
     text("Covers everything before " + formatDay(s.cutoffDate) + ".", subStyle());
     if (!s.topLanguages.empty()) {
-      gap(12);
+      gap(space::x3);
       for (size_t i = 0; i < s.topLanguages.size(); ++i) {
-        if (i) gap(5.6f);
+        if (i) {
+          // Hairline between rows (list rows sit flush).
+          const ImVec2 lp = ImGui::GetCursorScreenPos();
+          const float lw = ImGui::GetContentRegionAvail().x;
+          gap(3);
+          ImGui::GetWindowDrawList()->AddLine(ImVec2(lp.x, lp.y + 3.5f), ImVec2(lp.x + lw, lp.y + 3.5f), t.hairline);
+          gap(3);
+        }
         const ImVec2 p = ImGui::GetCursorScreenPos();
         const float w = ImGui::GetContentRegionAvail().x;
-        const TextStyle ls{14.4f, 400, t.textSecondary, 1.5f};
+        TextStyle ls = t.type.body;
+        TextStyle vs = t.type.statSmall;
+        vs.size = ls.size;
+        vs.lineHeight = ls.lineHeight;
+        vs.color = t.textSecondary;
         ImDrawList* dl = ImGui::GetWindowDrawList();
         drawText(dl, p, s.topLanguages[i].language, ls);
         const std::string d = formatDuration(static_cast<double>(s.topLanguages[i].ms));
-        drawText(dl, ImVec2(p.x + w - textSize(d, 14.4f, 400).x, p.y), d, ls);
+        drawText(dl, ImVec2(std::round(p.x + w - textSize(d, vs).x), p.y), d, vs);
         ImGui::Dummy(ImVec2(w, lineBox(ls)));
       }
     }
     if (s.skippedMs > 0) {
-      gap(8);
+      gap(space::x2);
       text(formatDuration(static_cast<double>(s.skippedMs)) +
                " was in languages Shiba Track doesn't track, so it was left out.",
            subStyle());
@@ -266,12 +282,13 @@ void wakaTimeImportCard() {
     const ImVec2 p = ImGui::GetCursorScreenPos();
     const float w = ImGui::GetContentRegionAvail().x;
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + 8), t.surfaceHover, 4.0f);
+    // Progress (DESIGN.md "progressBar"): 6px fillSubtle track, accent-sheen fill.
+    dl->AddRectFilled(p, ImVec2(p.x + w, p.y + 6), t.fillSubtle, 3.0f);
     const float pct = st.status == WakaTimeImportStatus::Pending ? std::max(5.0, st.percent) : 5.0;
     const float fw = tween(ImGui::GetID("##wk-bar"), static_cast<float>(pct) / 100.0f * w, 400, Ease::Ease);
-    fillAccentGradient(dl, p, ImVec2(p.x + fw, p.y + 8), 4.0f);
-    ImGui::Dummy(ImVec2(w, 8));
-    gap(8);
+    fillAccentSheen(dl, p, ImVec2(p.x + fw, p.y + 6), 3.0f);
+    ImGui::Dummy(ImVec2(w, 6));
+    gap(10);
     std::string msg = "WakaTime is packing up your history";
     if (st.status == WakaTimeImportStatus::Pending && st.percent > 0)
       msg += " — " + std::to_string(static_cast<int>(std::lround(st.percent))) + "%";
@@ -288,35 +305,44 @@ void wakaTimeImportCard() {
     const ImVec2 bs = buttonSize(label, bo);
     accounts::InputStyle is;
     is.placeholder = "Paste your WakaTime API key";
-    is.fontSize = 14.0f;
-    is.padding = ImVec2(12.0f, 8.8f);
-    is.radius = t.radiusSm;
-    is.width = ImGui::GetContentRegionAvail().x - bs.x - 8;
+    is.fontSize = t.type.body.size;
+    is.padding = ImVec2(12.0f, (t.controlH - 2 - is.fontSize * is.lineHeight) * 0.5f);
+    is.radius = t.radiusMd;
+    is.width = ImGui::GetContentRegionAvail().x - bs.x - space::x2;
     const ImVec2 p = ImGui::GetCursorScreenPos();
     bool enter = false;
     accounts::styledInput("##wakatime-key", &g_wk.apiKey, is, &enter);
     const float ih = accounts::styledInputHeight(is);
-    ImGui::SetCursorScreenPos(ImVec2(p.x + is.width + 8, p.y + (ih - bs.y) * 0.5f));
+    ImGui::SetCursorScreenPos(ImVec2(p.x + is.width + space::x2, std::round(p.y + (ih - bs.y) * 0.5f)));
     if (button(label + "##wk-import", bo) || enter) handleImport();
     ImGui::SetCursorScreenPos(ImVec2(p.x, p.y + ih));
     ImGui::Dummy(ImVec2(1, 0));
-    gap(9.6f);
+    gap(10);
     // .wakatime__link
     const char* link = "Where do I find my API key?";
     const ImVec2 lp = ImGui::GetCursorScreenPos();
-    const ImVec2 lsz(textSize(link, 13.6f, 400).x, 13.6f * 1.5f);
+    TextStyle lks = t.type.secondary;
+    lks.color = t.accentText;
+    lks.weight = 500;
+    const ImVec2 lsz = textSize(link, lks);
     accounts::BoxState ls = accounts::boxButton("##wk-link", lsz);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    drawText(dl, lp, link, TextStyle{13.6f, 400, t.accent, 1.5f});
-    if (ls.hovered) dl->AddLine(ImVec2(lp.x, lp.y + 17.5f), ImVec2(lp.x + lsz.x, lp.y + 17.5f), t.accent, 1.0f);
+    drawText(dl, lp, link, lks);
+    if (ls.hovered) {
+      const float uy = std::round(lp.y + lsz.y * 0.5f + lks.size * 0.45f) + 0.5f;
+      dl->AddLine(ImVec2(lp.x, uy), ImVec2(lp.x + lsz.x, uy), setAlpha(t.accentText, 0.6f), 1.0f);
+    }
     if (ls.clicked) accounts::openUrl(kApiKeyUrl);
     if (st.status == WakaTimeImportStatus::Error) {
-      gap(9.6f);
-      text(st.message, TextStyle{13.6f, 400, t.danger, 1.5f, true});
+      gap(10);
+      TextStyle es = t.type.secondary;
+      es.color = t.danger;
+      es.wrap = true;
+      text(st.message, es);
     }
   }
   endCard();
-  gap(16);
+  gap(space::x4);
 }
 
 // The Settings screen calls this when it notices it was left and came back

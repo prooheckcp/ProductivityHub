@@ -1,5 +1,5 @@
-// components/EmptyState.tsx: dashed, sunken box with a centred title,
-// description and optional action.
+// EmptyState: a quiet sunken well (faint fill, soft dashed outline) with a
+// centred heading, description and optional action.
 #pragma once
 
 #include <functional>

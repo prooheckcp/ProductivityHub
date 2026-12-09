@@ -6,6 +6,7 @@
 #include <cmath>
 #include <vector>
 
+#include "shiba/ui/draw.hpp"
 #include "shiba/ui/theme_scenes.hpp"
 #include "themes/common/scene_kit.hpp"
 
@@ -77,6 +78,7 @@ struct State {
   std::vector<Weed> weeds;
   std::vector<Food> foods;
   FixedStep step;
+  StaticLayer farLayer;  // distant rocks and weeds (depth), baked per size
 } g;
 
 Fish spawnFish() {
@@ -243,23 +245,45 @@ void simulateFrame(float mx, float my) {
 }
 
 // --- rendering ---------------------------------------------------------------
-void drawRays(Painter& c, float elapsed) {
-  // The TS paints these with globalCompositeOperation 'lighter' (additive).
-  // ImDrawList only blends source-over, so the white is made stronger to give
-  // roughly the same brightening over the tank's blues.
-  constexpr float kAdditiveBoost = 2.2f;
-  const int rays = 4;
+// Reskin: soft light and depth. Rays are soft-edged fans (centre bright, edges
+// transparent) instead of hard trapezoids; far rocks and weeds sit in a baked
+// layer tinted toward the water; fish are tinted and ordered by size so small
+// ones read as further away; the surface glows and the deep end fogs over.
+
+constexpr ImU32 kWater = IM_COL32(29, 127, 156, 255);  // the tank's mid blue
+
+void drawRays(ImDrawList* dl, ImVec2 o, float elapsed) {
+  const int rays = 5;
   for (int i = 0; i < rays; i++) {
-    const float sway = std::sin(elapsed * 0.25f + i) * 40;
+    const float sway = std::sin(elapsed * 0.25f + i * 1.3f) * 40;
     const float topX = ((i + 0.5f) / rays) * g.width + sway;
-    const GradientStop2 stops[] = {{0, rgbaf(255, 255, 255, 0.10f * kAdditiveBoost)}, {1, rgbaf(255, 255, 255, 0)}};
+    const float pulse = 0.75f + 0.25f * std::sin(elapsed * 0.4f + i * 2.1f);
+    lightShaft(dl, ImVec2(o.x + topX, o.y), 34.0f + i % 2 * 16, ImVec2(o.x + topX + 90, o.y + g.height * 0.92f),
+               110.0f + i % 3 * 30, rgbaf(255, 255, 255, 0.16f * pulse));
+  }
+}
+
+void drawFar(Painter& c) {
+  // Seeded so a resize keeps the same silhouette.
+  SeededRng rng(0xA9A12u);
+  const float base = g.floorY + 10;
+  // Two ridges of rounded rocks, the far one paler (more water in between).
+  for (int layer = 0; layer < 2; ++layer) {
+    const ImU32 col = layer == 0 ? rgbaf(14, 92, 116, 0.30f) : rgbaf(10, 74, 96, 0.42f);
+    float x = -40;
+    while (x < g.width + 40) {
+      const float w = 60 + rng.f() * 120, h = (layer == 0 ? 50 : 26) + rng.f() * (layer == 0 ? 60 : 34);
+      c.fillEllipse(x + w * 0.5f, base - (layer == 0 ? 18 : 0), w * 0.6f, h, 0, col);
+      x += w * 0.7f;
+    }
+  }
+  // Distant weeds: thin, still, faded.
+  for (int i = 0; i < static_cast<int>(g.width / 70); ++i) {
+    const float x = rng.f() * g.width, h = 40 + rng.f() * 90, lean = (rng.f() - 0.5f) * 30;
     c.beginPath();
-    c.moveTo(topX - 30, 0);
-    c.lineTo(topX + 30, 0);
-    c.lineTo(topX + 130, g.height);
-    c.lineTo(topX + 10, g.height);
-    c.closePath();
-    c.fillLinear(topX, 0, topX + 60, g.height, stops);
+    c.moveTo(x, base);
+    c.quadraticCurveTo(x + lean, base - h * 0.6f, x + lean * 0.4f, base - h);
+    c.stroke(rgbaf(40, 120, 110, 0.28f), 4 + rng.f() * 3, LineCap::Round);
   }
 }
 
@@ -280,11 +304,15 @@ void drawWeed(Painter& c, const Weed& weed, float elapsed) {
     const float bend = std::sin(elapsed * 1.1f + weed.phase + s * 0.6f) * 12 * t;
     c.lineTo(weed.x + bend, g.height - segLen * s);
   }
-  c.stroke(rgbaf(46, 139, 87, 0.5f), weed.width, LineCap::Round);
+  c.stroke(rgbaf(46, 139, 87, 0.6f), weed.width, LineCap::Round);
 }
 
 void drawFish(Painter& c, const Fish& f) {
   const float s = f.size;
+  // Depth: small fish are further away, so more water tints them.
+  const float depth = std::clamp((s - 11.0f) / 11.0f, 0.0f, 1.0f);
+  const float haze = (1.0f - depth) * 0.38f;
+  const ImU32 body = ui::mix(kWater, f.body, haze), fin = ui::mix(kWater, f.fin, haze);
   const float angle = std::atan2(f.vy, f.vx);
   c.save();
   c.translate(f.x, f.y);
@@ -298,7 +326,7 @@ void drawFish(Painter& c, const Fish& f) {
   c.lineTo(-s * 1.5f, -s * 0.55f + wag * s);
   c.lineTo(-s * 1.5f, s * 0.55f + wag * s);
   c.closePath();
-  c.fill(f.fin);
+  c.fill(fin);
 
   // top + bottom fins
   c.beginPath();
@@ -306,10 +334,11 @@ void drawFish(Painter& c, const Fish& f) {
   c.lineTo(-s * 0.5f, -s * 0.95f);
   c.lineTo(s * 0.25f, -s * 0.4f);
   c.closePath();
-  c.fill(f.fin);
+  c.fill(fin);
 
-  // body
-  c.fillEllipse(0, 0, s, s * 0.58f, 0, f.body);
+  // body, with a soft light from above for roundness
+  c.fillEllipse(0, 0, s, s * 0.58f, 0, body);
+  c.fillEllipse(s * 0.08f, -s * 0.2f, s * 0.68f, s * 0.24f, 0, rgbaf(255, 255, 255, 0.16f));
 
   // eye
   c.fillCircle(s * 0.55f, -s * 0.12f, s * 0.16f, css("#ffffff"));
@@ -318,13 +347,12 @@ void drawFish(Painter& c, const Fish& f) {
   c.restore();
 }
 
-void drawBubble(Painter& c, const Bubble& b) {
-  c.beginPath();
-  c.arc(b.x, b.y, b.r, 0, kPi * 2);
-  c.fill(rgbaf(255, 255, 255, 0.12f));
-  c.stroke(rgbaf(255, 255, 255, 0.35f), 1);
+void drawBubble(ImDrawList* dl, ImVec2 o, const Bubble& b) {
+  const ImVec2 p(o.x + b.x, o.y + b.y);
+  scene::dot(dl, p, b.r, rgbaf(255, 255, 255, 0.10f));
+  dl->AddCircle(p, b.r, rgbaf(255, 255, 255, 0.38f), b.r < 3 ? 10 : 14, 1.0f);
   // little highlight
-  c.fillCircle(b.x - b.r * 0.3f, b.y - b.r * 0.3f, b.r * 0.28f, rgbaf(255, 255, 255, 0.5f));
+  scene::dot(dl, ImVec2(p.x - b.r * 0.3f, p.y - b.r * 0.3f), b.r * 0.3f, rgbaf(255, 255, 255, 0.6f));
 }
 
 void drawFood(Painter& c, const Food& f) {
@@ -349,13 +377,25 @@ void drawAquarium(const SceneFrame& f) {
   for (int i = 0; i < steps; ++i) simulateFrame(mx, my);
 
   const float elapsed = static_cast<float>(f.time);
-  Painter c(f.dl, f.min);
-  drawRays(c, elapsed);
+  ImDrawList* dl = f.dl;
+  const ImVec2 o = f.min;
+  Painter c(dl, o);
+  // Surface light, rays, the far layer, then deep-water haze over it.
+  vband(dl, o.x, o.y, o.x + width, o.y + height * 0.22f, rgbaf(220, 250, 255, 0.16f), rgbaf(220, 250, 255, 0));
+  drawRays(dl, o, elapsed);
+  g.farLayer.draw(dl, o, width, height, [&] { drawFar(c); });
+  vband(dl, o.x, o.y + g.floorY - 160, o.x + width, o.y + g.floorY, rgbaf(8, 70, 96, 0), rgbaf(8, 70, 96, 0.22f));
   drawFloor(c);
   for (const Weed& w : g.weeds) drawWeed(c, w, elapsed);
   for (const Food& food : g.foods) drawFood(c, food);
-  for (const Fish& fish : g.fish) drawFish(c, fish);
-  for (const Bubble& b : g.bubbles) drawBubble(c, b);
+  // Far (small) fish first.
+  const Fish* order[32];
+  int n = 0;
+  for (const Fish& fish : g.fish)
+    if (n < 32) order[n++] = &fish;
+  std::sort(order, order + n, [](const Fish* a, const Fish* b) { return a->size < b->size; });
+  for (int i = 0; i < n; ++i) drawFish(c, *order[i]);
+  for (const Bubble& b : g.bubbles) drawBubble(dl, o, b);
 }
 
 SHIBA_THEME_SCENE("aquarium", drawAquarium);

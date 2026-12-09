@@ -32,27 +32,27 @@ void liveClock() {
   static const char* kMonths[] = {"January", "February", "March",     "April",   "May",      "June",
                                   "July",    "August",   "September", "October", "November", "December"};
   const std::string date = std::string(kDays[lt.weekday]) + ", " + kMonths[lt.month] + " " + std::to_string(lt.day);
-  // .live-clock: right-aligned; time 28px / 700, date 12.5px at 75%, both on-bg with the text shadow.
-  const float w = std::max(textSize(time, 28.0f, 700).x, textSize(date, 12.5f).x);
-  ImGui::BeginGroup();
-  const ImVec2 p = ImGui::GetCursorScreenPos();
-  ImGui::Dummy(ImVec2(w, 0));
-  ImGui::SetCursorScreenPos(p);
-  TextStyle ts{28.0f, 700, t.onBgText, 1.5f};
+  // .live-clock: right-aligned, on the wallpaper (onBgText + its shadow). The time
+  // is the page-title style with tabular digits so its width never changes
+  // (no per-second relayout of the header); the date is secondary at 78%.
+  // Both are drawn as single lines: wrapping at exactly the measured width
+  // could break "10:42:07 AM" onto two lines.
+  TextStyle ts = t.type.title;
+  ts.color = t.onBgText;
   ts.shadow = true;
-  ts.align = 1.0f;
-  ts.wrapWidth = w;
-  ts.wrap = true;
-  text(time, ts);
-  gap(2);
-  TextStyle ds{12.5f, 400, t.onBgText, 1.5f};
+  ts.tabular = true;
+  TextStyle ds = t.type.secondary;
+  ds.color = t.onBgText;
   ds.shadow = true;
-  ds.opacity = 0.75f;
-  ds.align = 1.0f;
-  ds.wrap = true;
-  ds.wrapWidth = w;
-  text(date, ds);
-  ImGui::EndGroup();
+  ds.opacity = 0.78f;
+  const float timeW = textSize(time, ts).x, dateW = textSize(date, ds).x;
+  const float w = std::ceil(std::max(timeW, dateW));
+  ImGuiWindow* window = ImGui::GetCurrentWindow();
+  const ImVec2 p = window->DC.CursorPos;
+  const float dateTop = p.y + lineBox(ts) + space::x0_5;
+  drawText(window->DrawList, ImVec2(std::round(p.x + w - timeW), std::round(p.y)), time, ts);
+  drawText(window->DrawList, ImVec2(std::round(p.x + w - dateW), std::round(dateTop)), date, ds);
+  ImGui::Dummy(ImVec2(w, dateTop + lineBox(ds) - p.y));
   requestRedrawIn(static_cast<int>(1000 - now % 1000) + 5);
 }
 
@@ -90,8 +90,12 @@ struct QuickLink {
   std::function<void()> open;
 };
 
+// A quick link is a small glass tile (on the wallpaper, so not nested glass):
+// padding 10px 14px around a 30px thumb and two lines (subheading + caption).
 float quickLinkWidth(const QuickLink& q) {
-  return 14.0f + 30.0f + 10.0f + std::max(textSize(q.title, 13.0f, 600).x, textSize(q.subtitle, 11.5f).x) + 14.0f + 2.0f + 1.0f;
+  const Tokens& t = tokens();
+  return std::ceil(14.0f + 30.0f + 10.0f + std::max(textSize(q.title, t.type.subheading).x, textSize(q.subtitle, t.type.caption).x) +
+                   14.0f + 2.0f + 1.0f);
 }
 
 void quickLinks(const std::vector<QuickLink>& links) {
@@ -100,9 +104,11 @@ void quickLinks(const std::vector<QuickLink>& links) {
   ImDrawList* dl = window->DrawList;
   const ImVec2 start = window->DC.CursorPos;
   const float avail = ImGui::GetContentRegionAvail().x;
-  // padding 10px 14px around a 30px thumb and two lines (13px*1.5 + 1 + 11.5px*1.5).
-  const float textH = 13.0f * 1.5f + 1.0f + 11.5f * 1.5f;
-  const float h = std::max(30.0f, textH) + 20.0f + 2.0f;
+  const TextStyle& titleStyle = t.type.subheading;
+  const TextStyle& subStyle = t.type.caption;
+  const float textH = lineBox(titleStyle) + 1.0f + lineBox(subStyle);
+  const float h = std::round(std::max(30.0f, textH) + 20.0f + 2.0f);
+  const float gapPx = space::x3;
   float x = start.x, y = start.y;
   ImGui::PushID("##quick-links");
   for (size_t i = 0; i < links.size(); ++i) {
@@ -110,7 +116,7 @@ void quickLinks(const std::vector<QuickLink>& links) {
     const float w = std::min(quickLinkWidth(q), avail);
     if (x > start.x && x + w > start.x + avail) {
       x = start.x;
-      y += h + 10.0f;
+      y += h + gapPx;
     }
     const ImRect bb(ImVec2(x, y), ImVec2(x + w, y + h));
     ImGui::SetCursorScreenPos(bb.Min);
@@ -120,20 +126,28 @@ void quickLinks(const std::vector<QuickLink>& links) {
     bool hovered = false, held = false;
     if (ImGui::ButtonBehavior(bb, id, &hovered, &held) && q.open) q.open();
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    drawShadow(dl, bb.Min, bb.Max, t.radiusMd, t.shadowSm);
-    dl->AddRectFilled(bb.Min, bb.Max, hovered ? t.surfaceHover : t.surface, t.radiusMd);
-    dl->AddRect(bb.Min, bb.Max, t.border, t.radiusMd);
-    const ImRect thumb(ImVec2(bb.Min.x + 15.0f, bb.Min.y + (h - 30.0f) * 0.5f),
-                       ImVec2(bb.Min.x + 45.0f, bb.Min.y + (h - 30.0f) * 0.5f + 30.0f));
-    dl->AddRectFilled(thumb.Min, thumb.Max, t.surfaceSunken, t.radiusSm);
+    // Hover: lift 1px, deeper shadow and the neutral hover fill; press darkens.
+    const float hoverT = tween(ImHashStr("hover", 0, id), hovered ? 1.0f : 0.0f, 140, Ease::Ease);
+    const float pressT = tween(ImHashStr("press", 0, id), held ? 1.0f : 0.0f, 90, Ease::EaseOut);
+    const float lift = std::round(-1.0f * hoverT * (1.0f - pressT));
+    const ImVec2 mn(bb.Min.x, bb.Min.y + lift), mx(bb.Max.x, bb.Max.y + lift);
+    GlassStyle gs;
+    gs.rounding = t.radiusMd + space::x0_5;  // 12: a small glass tile
+    gs.elevation = hoverT * 0.6f;
+    glassPanel(dl, mn, mx, gs);
+    if (hoverT > 0) dl->AddRectFilled(mn, mx, withAlpha(t.fillHover, hoverT), gs.rounding);
+    if (pressT > 0) dl->AddRectFilled(mn, mx, withAlpha(t.fillPressed, pressT), gs.rounding);
+    const ImRect thumb(ImVec2(mn.x + 15.0f, std::round(mn.y + (h - 30.0f) * 0.5f)),
+                       ImVec2(mn.x + 45.0f, std::round(mn.y + (h - 30.0f) * 0.5f) + 30.0f));
+    dl->AddRectFilled(thumb.Min, thumb.Max, t.fillSubtle, t.radiusSm);
     q.thumb(dl, thumb);
+    dl->AddRect(thumb.Min, thumb.Max, t.hairline, t.radiusSm, 1.0f);
     const float tx = thumb.Max.x + 10.0f;
-    const float tw = bb.Max.x - 15.0f - tx;
-    const float ty = bb.Min.y + (h - textH) * 0.5f;
-    drawText(dl, ImVec2(tx, ty), ellipsize(q.title, tw, 13.0f, 600), TextStyle{13.0f, 600, t.textPrimary});
-    drawText(dl, ImVec2(tx, ty + 13.0f * 1.5f + 1.0f), ellipsize(q.subtitle, tw, 11.5f, 400),
-             TextStyle{11.5f, 400, t.textTertiary});
-    x += w + 10.0f;
+    const float tw = mx.x - 15.0f - tx;
+    const float ty = std::round(mn.y + (h - textH) * 0.5f);
+    drawText(dl, ImVec2(tx, ty), ellipsize(q.title, tw, titleStyle), titleStyle);
+    drawText(dl, ImVec2(tx, ty + lineBox(titleStyle) + 1.0f), ellipsize(q.subtitle, tw, subStyle), subStyle);
+    x += w + gapPx;
   }
   ImGui::PopID();
   ImGui::SetCursorScreenPos(start);
@@ -146,55 +160,64 @@ void achievementIcon(ImDrawList* dl, ImVec2 p, AchievementCategory category, boo
   const Tokens& t = tokens();
   const ImVec2 mx(p.x + 28, p.y + 28);
   if (unlocked)
-    fillAccentGradient(dl, p, mx, t.radiusSm);
+    fillAccentSheen(dl, p, mx, t.radiusSm);
   else
-    dl->AddRectFilled(p, mx, t.surfaceSunken, t.radiusSm);
+    dl->AddRectFilled(p, mx, t.fillSubtle, t.radiusSm);
   drawIcon(dl, achievements::categoryIcon(category), ImVec2(p.x + 6, p.y + 6), 16.0f,
            unlocked ? t.accentContrast : t.textTertiary);
   if (unlocked) achievements::drawCheckBadge(dl, ImVec2(p.x + 28 + 3 - 7, p.y + 28 + 3 - 7), 14.0f, 9.0f, 0.0f);
 }
 
+// Card title (type.heading) and 12px to the first row.
+void cardTitle(const char* title) {
+  text(title, tokens().type.heading);
+  gap(space::x3);
+}
+
 void recentAchievements(const std::vector<AchievementSummary>& list) {
   const Tokens& t = tokens();
-  text("Recently unlocked", TextStyle{13.0f, 650, t.textPrimary});
-  gap(10);
+  cardTitle("Recently unlocked");
+  const TextStyle& ts = t.type.subheading;
+  const TextStyle& cs = t.type.caption;
   for (size_t i = 0; i < list.size(); ++i) {
-    if (i) gap(10);
+    if (i) gap(space::x3);
     const AchievementSummary& a = list[i];
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     const ImVec2 p = window->DC.CursorPos;
-    const float textH = 12.5f * 1.5f + 1.0f + 11.0f * 1.5f;
+    const float avail = ImGui::GetContentRegionAvail().x;
+    const float textH = lineBox(ts) + lineBox(cs);
     const float rowH = std::max(28.0f, textH);
-    achievementIcon(window->DrawList, ImVec2(p.x, p.y + (rowH - 28.0f) * 0.5f), a.category, true);
-    const float ty = p.y + (rowH - textH) * 0.5f;
-    drawText(window->DrawList, ImVec2(p.x + 38.0f, ty), a.title, TextStyle{12.5f, 600, t.textPrimary});
-    drawText(window->DrawList, ImVec2(p.x + 38.0f, ty + 12.5f * 1.5f + 1.0f), achievements::localeDate(a.unlockedAt.value_or(0)),
-             TextStyle{11.0f, 400, t.textTertiary});
-    ImGui::Dummy(ImVec2(ImGui::GetContentRegionAvail().x, rowH));
+    achievementIcon(window->DrawList, ImVec2(p.x, std::round(p.y + (rowH - 28.0f) * 0.5f)), a.category, true);
+    const float ty = std::round(p.y + (rowH - textH) * 0.5f);
+    drawText(window->DrawList, ImVec2(p.x + 40.0f, ty), ellipsize(a.title, avail - 40.0f, ts), ts);
+    drawText(window->DrawList, ImVec2(p.x + 40.0f, ty + lineBox(ts)), achievements::localeDate(a.unlockedAt.value_or(0)), cs);
+    ImGui::Dummy(ImVec2(avail, rowH));
   }
 }
 
 void closeAchievements(const std::vector<AchievementSummary>& list) {
   const Tokens& t = tokens();
-  text("Almost there", TextStyle{13.0f, 650, t.textPrimary});
-  gap(10);
+  cardTitle("Almost there");
+  const TextStyle& ts = t.type.subheading;
   for (size_t i = 0; i < list.size(); ++i) {
-    if (i) gap(10);
+    if (i) gap(space::x3);
     const AchievementSummary& a = list[i];
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     ImDrawList* dl = window->DrawList;
     const ImVec2 p = window->DC.CursorPos;
     const float avail = ImGui::GetContentRegionAvail().x;
-    const float textH = 12.5f * 1.5f + 5.0f + 5.0f;
+    constexpr float kTrackH = 6.0f;
+    const float textH = lineBox(ts) + space::x1_5 + kTrackH;
     const float rowH = std::max(28.0f, textH);
-    achievementIcon(dl, ImVec2(p.x, p.y + (rowH - 28.0f) * 0.5f), a.category, false);
-    const float tx = p.x + 38.0f;
-    const float ty = p.y + (rowH - textH) * 0.5f;
-    drawText(dl, ImVec2(tx, ty), ellipsize(a.title, avail - 38.0f, 12.5f, 600), TextStyle{12.5f, 600, t.textPrimary});
-    const float trackY = ty + 12.5f * 1.5f + 5.0f;
-    dl->AddRectFilled(ImVec2(tx, trackY), ImVec2(p.x + avail, trackY + 5.0f), t.surfaceSunken, 2.5f);
+    achievementIcon(dl, ImVec2(p.x, std::round(p.y + (rowH - 28.0f) * 0.5f)), a.category, false);
+    const float tx = p.x + 40.0f;
+    const float ty = std::round(p.y + (rowH - textH) * 0.5f);
     const float pct = std::round(static_cast<float>(a.progress) * 100.0f) / 100.0f;
-    if (pct > 0) fillAccentGradient(dl, ImVec2(tx, trackY), ImVec2(tx + (p.x + avail - tx) * pct, trackY + 5.0f), 2.5f);
+    drawText(dl, ImVec2(tx, ty), ellipsize(a.title, avail - 40.0f, ts), ts);
+    const float trackY = ty + lineBox(ts) + space::x1_5;
+    dl->AddRectFilled(ImVec2(tx, trackY), ImVec2(p.x + avail, trackY + kTrackH), t.fillSubtle, kTrackH * 0.5f);
+    if (pct > 0)
+      fillAccentSheen(dl, ImVec2(tx, trackY), ImVec2(std::max(tx + kTrackH, tx + (p.x + avail - tx) * pct), trackY + kTrackH), kTrackH * 0.5f);
     ImGui::Dummy(ImVec2(avail, rowH));
   }
 }
@@ -207,19 +230,20 @@ void drawHome(const Route&) {
 
   pageHeader("What are we doing today?", "", [] { liveClock(); });
 
-  // .home__stats: three equal cards, gap 14, margin-bottom 24.
+  // .home__stats: three equal glass cards, gap 16, margin-bottom 24. Value in the
+  // stat style (tabular), label secondary (the bare stat-tile recipe).
   auto statCard = [&](std::string value, std::string label) {
     return stats::GridCell{[value, label, &t] {
-      text(value, TextStyle{22.0f, 650, t.textPrimary});
-      gap(4);
-      text(label, TextStyle{12.5f, 400, t.textSecondary});
+      text(value, t.type.stat);
+      gap(space::x1);
+      text(label, t.type.secondary);
     }};
   };
-  stats::cardGrid("##home-stats", 3, 14.0f,
+  stats::cardGrid("##home-stats", 3, space::x4,
                   {statCard(formatDuration(summary ? static_cast<double>(summary->timerMsToday) : 0), "Tracked on timers today"),
                    statCard(formatDuration(summary ? static_cast<double>(summary->appMsToday) : 0), "Spent in apps today"),
                    statCard(std::to_string(summary ? summary->tasksCompletedToday : 0), "Tasks completed today")});
-  gap(24);
+  gap(space::x6);
 
   std::vector<QuickLink> links;
   if (summary) {
@@ -236,9 +260,7 @@ void drawHome(const Route&) {
       const RecentProjectLink rp = *summary->recentProject;
       links.push_back({rp.projectName, "Completed \"" + rp.taskName + "\"",
                        [](ImDrawList* dl, ImRect r) {
-                         const ImVec2 c = r.GetCenter();
-                         const float w = textSize("✓", 14.0f).x;
-                         drawText(dl, ImVec2(c.x - w * 0.5f, c.y - 14.0f * 0.75f), "✓", TextStyle{14.0f, 400, tokens().textTertiary});
+                         drawIcon(dl, IconId::Check, ImVec2(r.Min.x + 7, r.Min.y + 7), 16.0f, tokens().success);
                        },
                        [id = rp.projectId] { navigate("/todo/" + id); }});
     }
@@ -246,7 +268,7 @@ void drawHome(const Route&) {
       const std::string id = note.id;
       links.push_back({note.title.empty() ? "Untitled note" : note.title, "Recent note",
                        [](ImDrawList* dl, ImRect r) {
-                         drawIcon(dl, IconId::Note, ImVec2(r.Min.x + 6, r.Min.y + 6), 18.0f, tokens().textTertiary);
+                         drawIcon(dl, IconId::Note, ImVec2(r.Min.x + 7, r.Min.y + 7), 16.0f, tokens().accentText);
                        },
                        [id] { navigate("/notes", {{"openNoteId", id}}); }});
     }
@@ -258,12 +280,12 @@ void drawHome(const Route&) {
   }
 
   if (summary && (!summary->recentAchievements.empty() || !summary->closeAchievements.empty())) {
-    gap(20);
+    gap(space::x5);
     std::vector<stats::GridCell> cells;
     if (!summary->recentAchievements.empty())
       cells.push_back({[summary] { recentAchievements(summary->recentAchievements); }});
     if (!summary->closeAchievements.empty()) cells.push_back({[summary] { closeAchievements(summary->closeAchievements); }});
-    stats::cardGrid("##home-achievements", 2, 14.0f, cells);
+    stats::cardGrid("##home-achievements", 2, space::x4, cells);
   }
 }
 

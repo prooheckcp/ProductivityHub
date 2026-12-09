@@ -125,6 +125,10 @@ class Painter {
 
   ImDrawList* dl;
   float globalAlpha = 1.0f;
+  // Called before each shape is emitted (BakedLayer uses it to flush big
+  // recordings in chunks below the 16-bit index limit).
+  void (*afterEmit)(void*) = nullptr;
+  void* afterEmitUser = nullptr;
 
   // ctx.save() / restore(): transform and globalAlpha.
   void save();
@@ -196,6 +200,60 @@ void shadeLinear(ImDrawList* dl, int vtxStart, ImVec2 p0, ImVec2 p1, std::span<c
 void transformVertices(ImDrawList* dl, int vtxStart, const Xform& xf);
 ImU32 gradientAt(std::span<const GradientStop2> stops, float t);
 
+// ---- Soft light and sprites ----------------------------------------------------------
+//
+// Pre-rendered sprites packed into the font atlas, so each one is a single quad
+// drawn with the same texture as every other shape (no draw-call split, nothing
+// to tessellate). Prefer these to stacks of concentric translucent circles:
+// they look smoother and cost a fraction of the vertices.
+
+// A Gaussian glow (white, alpha exp(-4 r^2) fading to 0 at `radius`), tinted by
+// `col` (its alpha is the peak opacity).
+void glow(ImDrawList* dl, ImVec2 c, float radius, ImU32 col);
+// The same glow stretched to an ellipse, rotated by `rot` radians.
+void glowEllipse(ImDrawList* dl, ImVec2 c, float rx, float ry, ImU32 col, float rot = 0.0f);
+// A filled, anti-aliased disc as one quad (particles: snow, stars, bubbles).
+// Picks a sprite resolution so the edge stays crisp at any size; `soft` (0..1)
+// widens the edge falloff for bokeh-like dots.
+void dot(ImDrawList* dl, ImVec2 c, float radius, ImU32 col, float soft = 0.0f);
+// A rectangle with a vertical colour ramp (atmospheric haze, fog banks, sky
+// tints): `top` at y0 to `bottom` at y1.
+void vband(ImDrawList* dl, float x0, float y0, float x1, float y1, ImU32 top, ImU32 bottom);
+// A soft light shaft: a quad split down its centre line, `col` along the centre
+// fading to transparent at both side edges and to `endFade` of `col` at the far
+// end. Widths are horizontal half-widths at the top and bottom.
+void lightShaft(ImDrawList* dl, ImVec2 top, float topHalf, ImVec2 bottom, float bottomHalf, ImU32 col, float endFade = 0.12f);
+// Bumped whenever the sprites move in the atlas (StaticLayer re-records then).
+int spriteGeneration();
+
+// ---- Owned textures ---------------------------------------------------------------------
+
+// A texture this module creates from CPU pixels (baked layers, the cached app
+// background). Handles the ImGui 1.92 texture lifecycle: the CPU copy is
+// dropped once the backend has uploaded it, and a released texture is freed
+// only after the backend has destroyed it.
+class OwnedTexture {
+ public:
+  OwnedTexture() = default;
+  ~OwnedTexture() { release(); }
+  OwnedTexture(const OwnedTexture&) = delete;
+  OwnedTexture& operator=(const OwnedTexture&) = delete;
+  // Allocates w x h RGBA8 (straight alpha) pixels; fill them, then commit().
+  unsigned char* begin(int w, int h);
+  void commit();
+  void release();
+  bool valid() const;  // committed and not destroyed by the backend
+  ImTextureRef ref() const;
+  int width() const { return w_; }
+  int height() const { return h_; }
+
+ private:
+  ImTextureData* tex_ = nullptr;
+  int w_ = 0, h_ = 0;
+};
+// Frees uploaded CPU copies and destroyed textures; cheap, call once a frame.
+void pumpTextures();
+
 // ---- Cached static geometry -----------------------------------------------------------
 
 // Records shapes that only depend on the scene size (a seeded landscape) once and
@@ -227,6 +285,7 @@ class StaticLayer {
   ImVec4 uvLine_{0, 0, 0, 0};
   ImTextureID texId_ = ImTextureID_Invalid;
   void* texData_ = nullptr;
+  int spriteGen_ = -1;
   int cmd0_ = 0, idx0_ = 0;
   unsigned base0_ = 0;
   bool valid_ = false;

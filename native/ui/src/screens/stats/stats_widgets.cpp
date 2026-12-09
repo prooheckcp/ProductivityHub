@@ -12,7 +12,9 @@
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/text.hpp"
 #include "shiba/ui/theme.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/widgets/card.hpp"
+#include "shiba/ui/widgets/form.hpp"
 
 namespace shiba::ui::stats {
 namespace {
@@ -125,30 +127,43 @@ void dashedHLine(ImDrawList* dl, float x0, float x1, float y, ImU32 col) {
   for (float x = x0; x < x1; x += 6.0f) dl->AddLine(ImVec2(x, y), ImVec2(std::min(x + 3.0f, x1), y), col, 1.0f);
 }
 
-// Recharts' default tooltip: white box, #ccc border, padding 10, the label then
-// "name : value" in the series colour. Follows the mouse (offset 10).
+// The chart tooltip (recharts' Tooltip content): the label, then a colour dot,
+// the series name and the value, on a raised-glass card that follows the mouse
+// (offset 10).
 void chartTooltip(const std::string& label, const std::string& name, const std::string& value, ImU32 color) {
+  const Tokens& t = tokens();
   ImDrawList* dl = ImGui::GetForegroundDrawList();
-  const std::string item = name + " : " + value;
-  const float fs = 14.0f;
-  const float lineH = fs * 1.5f;
-  const float labelW = label.empty() ? 0.0f : textSize(label, fs).x;
-  const float itemW = textSize(item, fs).x;
-  const float w = std::max(labelW, itemW) + 20.0f + 2.0f;
-  const float h = (label.empty() ? 0.0f : lineH) + 4.0f + lineH + 4.0f + 20.0f + 2.0f;
+  TextStyle ls = t.type.caption;
+  TextStyle ns = t.type.secondary;
+  TextStyle vs = t.type.secondary;
+  vs.weight = 600;
+  vs.color = t.textPrimary;
+  vs.tabular = true;
+  const float lineH = lineBox(ns);
+  const float dot = 8.0f, padX = 10.0f, padY = 8.0f;
+  const float labelW = label.empty() ? 0.0f : textSize(label, ls).x;
+  const float nameW = textSize(name, ns).x, valueW = textSize(value, vs).x;
+  const float itemW = dot + space::x1_5 + nameW + space::x3 + valueW;
+  const float w = std::round(std::max(labelW, itemW) + 2 * padX);
+  const float h = std::round((label.empty() ? 0.0f : lineBox(ls) + 2.0f) + lineH + 2 * padY);
   const ImVec2 mouse = ImGui::GetIO().MousePos;
   const ImGuiViewport* vp = ImGui::GetMainViewport();
-  ImVec2 pos(mouse.x + 10.0f, mouse.y + 10.0f);
-  if (pos.x + w > vp->Pos.x + vp->Size.x) pos.x = mouse.x - 10.0f - w;
-  if (pos.y + h > vp->Pos.y + vp->Size.y) pos.y = mouse.y - 10.0f - h;
-  dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), IM_COL32_WHITE);
-  dl->AddRect(pos, ImVec2(pos.x + w, pos.y + h), hex("#cccccc"));
-  float y = pos.y + 11.0f;
+  ImVec2 pos(std::round(mouse.x + 10.0f), std::round(mouse.y + 10.0f));
+  if (pos.x + w > vp->Pos.x + vp->Size.x) pos.x = std::round(mouse.x - 10.0f - w);
+  if (pos.y + h > vp->Pos.y + vp->Size.y) pos.y = std::round(mouse.y - 10.0f - h);
+  GlassStyle gs;
+  gs.level = GlassLevel::Raised;
+  gs.rounding = t.radiusSm;
+  gs.elevation = 0.5f;
+  glassPanel(dl, pos, ImVec2(pos.x + w, pos.y + h), gs);
+  float y = pos.y + padY;
   if (!label.empty()) {
-    drawText(dl, ImVec2(pos.x + 11.0f, y), label, TextStyle{fs, 400, IM_COL32(0, 0, 0, 255)});
-    y += lineH;
+    drawText(dl, ImVec2(pos.x + padX, y), label, ls);
+    y += lineBox(ls) + 2.0f;
   }
-  drawText(dl, ImVec2(pos.x + 11.0f, y + 4.0f), item, TextStyle{fs, 400, color});
+  dl->AddCircleFilled(ImVec2(pos.x + padX + dot * 0.5f, y + lineH * 0.5f), dot * 0.5f, color, 16);
+  drawText(dl, ImVec2(pos.x + padX + dot + space::x1_5, y), name, ns);
+  drawText(dl, ImVec2(pos.x + w - padX - valueW, y), value, vs);
 }
 
 // Text whose baseline ends at `anchor`, rotated by `degrees` around it (an SVG
@@ -159,7 +174,7 @@ void drawRotatedText(ImDrawList* dl, ImVec2 anchor, const std::string& s, float 
   const float w = f->CalcTextSizeA(sz, FLT_MAX, 0.0f, s.c_str()).x;
   const float ascent = f->GetFontBaked(sz)->Ascent;
   const int start = dl->VtxBuffer.Size;
-  dl->AddText(f, sz, ImVec2(anchor.x - w, anchor.y - ascent), color, s.c_str());
+  addTextCrisp(dl, f, sz, ImVec2(anchor.x - w, anchor.y - ascent), color, s);
   rotateVertices(dl, start, anchor, degrees * kPi / 180.0f);
 }
 
@@ -180,9 +195,23 @@ void sectorPath(ImDrawList* dl, ImVec2 c, float inner, float outer, float a0, fl
 // ---- Small pieces -------------------------------------------------------------------------------
 
 ImU32 chartPalette(size_t index) {
-  static const ImU32 palette[8] = {hex("#6366f1"), hex("#06b6d4"), hex("#f97316"), hex("#22c55e"),
-                                   hex("#a855f7"), hex("#f43f5e"), hex("#f59e0b"), hex("#1e293b")};
-  return palette[index % 8];
+  // Derived from the theme: the first series is the UI accent, the rest walk the
+  // hue wheel from the accent's hue at a saturation/value tuned for the chrome
+  // (deeper on light glass, lighter on dark glass). Near-grey accents (white,
+  // dark) start from indigo so the chart still has colour.
+  const Tokens& t = tokens();
+  float h = 0, sat = 0, val = 0;
+  const ImVec4 a = ImGui::ColorConvertU32ToFloat4(t.accentText);
+  ImGui::ColorConvertRGBtoHSV(a.x, a.y, a.z, h, sat, val);
+  const bool grey = sat < 0.22f;
+  if (index == 0 && !grey) return t.accent | IM_COL32_A_MASK;
+  if (grey) h = 0.66f;  // indigo
+  static const float kSteps[8] = {0.0f, 0.47f, 0.12f, 0.62f, 0.30f, 0.82f, 0.20f, 0.54f};
+  const float hue = std::fmod(h + kSteps[index % 8], 1.0f);
+  const float s = t.dark ? 0.52f : 0.66f, v = t.dark ? 0.96f : 0.86f;
+  float r = 0, g = 0, b = 0;
+  ImGui::ColorConvertHSVtoRGB(hue, s, v, r, g, b);
+  return ImGui::ColorConvertFloat4ToU32(ImVec4(r, g, b, 1.0f));
 }
 
 void drawLanguageIcon(ImDrawList* dl, ImVec2 pos, const std::string& language, float size) {
@@ -206,7 +235,7 @@ void drawLanguageIcon(ImDrawList* dl, ImVec2 pos, const std::string& language, f
   const float sz = imguiSize(f, fs);
   const float w = f->CalcTextSizeA(sz, FLT_MAX, 0.0f, b.label).x;
   const float ascent = f->GetFontBaked(sz)->Ascent;
-  dl->AddText(f, sz, ImVec2(pos.x + 12 * k - w * 0.5f, pos.y + 16 * k - ascent), hex(b.fg), b.label);
+  addTextCrisp(dl, f, sz, ImVec2(pos.x + 12 * k - w * 0.5f, pos.y + 16 * k - ascent), hex(b.fg), b.label);
 }
 
 void drawMedal(ImDrawList* dl, ImVec2 center, int index, float size) {
@@ -232,30 +261,102 @@ void drawMedal(ImDrawList* dl, ImVec2 center, int index, float size) {
   ImFont* f = font(700);
   const float sz = imguiSize(f, r * 1.25f);
   const ImVec2 ts = f->CalcTextSizeA(sz, FLT_MAX, 0.0f, n.c_str());
-  dl->AddText(f, sz, ImVec2(disc.x - ts.x * 0.5f, disc.y - ts.y * 0.5f), hex(m[2]), n.c_str());
+  addTextCrisp(dl, f, sz, ImVec2(disc.x - ts.x * 0.5f, disc.y - ts.y * 0.5f), hex(m[2]), n);
 }
 
 void sectionTitle(const std::string& title) {
-  text(title, TextStyle{14.5f, 650, tokens().textPrimary, 1.5f, true});
-  gap(14);
+  TextStyle s = tokens().type.heading;
+  s.wrap = true;
+  text(title, s);
+  gap(space::x3);
 }
 
-void statsNote(const std::string& note) { text(note, TextStyle{13.0f, 400, tokens().textSecondary, 1.6f, true}); }
+void statsNote(const std::string& note) {
+  TextStyle s = tokens().type.secondary;
+  s.lineHeight = 1.6f;
+  s.wrap = true;
+  text(note, s);
+}
 
-void bigNumber(const std::string& value) { text(value, TextStyle{36.0f, 700, tokens().textPrimary, 1.5f}); }
+void bigNumber(const std::string& value) {
+  // type.display (tabular) in the old 1.5 line box so the cards keep their height.
+  TextStyle s = tokens().type.display;
+  s.lineHeight = 1.5f;
+  text(value, s);
+}
 
-// ---- .stats-range ----------------------------------------------------------------------------------
+// ---- Inset panel (a card inside glass: no nested glass) -------------------------------
 
 namespace {
-constexpr float kPillFont = 12.5f, kPillPadY = 6.0f, kPillGap = 3.0f, kPillOuterPad = 4.0f;
+struct InsetFrame {
+  ImVec2 start;
+  float width;
+  ImVec2 padding;
+  ImDrawListSplitter split;
+  float savedContentMaxX, savedWorkMaxX;
+};
+std::vector<InsetFrame> g_insets;
+}  // namespace
+
+void beginInset(const char* idStr, ImVec2 padding) {
+  ImGuiWindow* window = ImGui::GetCurrentWindow();
+  ImGui::PushID(idStr);
+  InsetFrame f;
+  f.start = window->DC.CursorPos;
+  f.width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+  f.padding = padding;
+  f.savedContentMaxX = window->ContentRegionRect.Max.x;
+  f.savedWorkMaxX = window->WorkRect.Max.x;
+  g_insets.push_back(std::move(f));
+  InsetFrame& cf = g_insets.back();
+  cf.split.Split(window->DrawList, 2);
+  cf.split.SetCurrentChannel(window->DrawList, 1);
+  window->ContentRegionRect.Max.x = window->WorkRect.Max.x = cf.start.x + cf.width - padding.x;
+  ImGui::BeginGroup();
+  ImGui::SetCursorScreenPos(ImVec2(cf.start.x + padding.x, cf.start.y + padding.y));
+  ImGui::BeginGroup();
+}
+
+void endInset() {
+  ImGuiWindow* window = ImGui::GetCurrentWindow();
+  InsetFrame& f = g_insets.back();
+  ImGui::EndGroup();
+  const float bottom = ImGui::GetItemRectMax().y + f.padding.y;
+  window->ContentRegionRect.Max.x = f.savedContentMaxX;
+  window->WorkRect.Max.x = f.savedWorkMaxX;
+  const Tokens& t = tokens();
+  f.split.SetCurrentChannel(window->DrawList, 0);
+  const ImVec2 mn = f.start, mx(f.start.x + f.width, bottom);
+  window->DrawList->AddRectFilled(mn, mx, t.fillSubtle, t.radiusMd);
+  window->DrawList->AddRect(mn, mx, t.hairline, t.radiusMd, 1.0f);
+  f.split.Merge(window->DrawList);
+  ImGui::SetCursorScreenPos(mn);
+  ImGui::Dummy(ImVec2(f.width, bottom - mn.y));
+  ImGui::EndGroup();
+  ImGui::PopID();
+  g_insets.pop_back();
+}
+
+// ---- .stats-range ----------------------------------------------------------------------------------
+// A segmented control (DESIGN.md "segmented") that sits on the wallpaper: its
+// track is chrome glass so it reads on busy backgrounds, with a raised pill that
+// slides to the active option.
+
+namespace {
+constexpr float kPillPad = 3.0f, kPillGap = 2.0f;
+TextStyle pillText() {
+  TextStyle s = tokens().type.button;
+  s.weight = 600;
+  return s;
+}
 float optionWidth(const PillOption& o) {
-  if (o.label.empty()) return 15.0f + 20.0f;  // padding 6px 10px around a 15px icon
-  return textSize(o.label, kPillFont, 600).x + 24.0f;
+  if (o.label.empty()) return 15.0f + 20.0f;  // a 15px icon, 10px each side
+  return std::round(textSize(o.label, pillText()).x + 24.0f);
 }
 }  // namespace
 
 float pillGroupWidth(const std::vector<PillOption>& options) {
-  float w = 2 * kPillOuterPad + 2.0f;
+  float w = 2 * kPillPad;
   for (size_t i = 0; i < options.size(); ++i) w += optionWidth(options[i]) + (i ? kPillGap : 0.0f);
   return w;
 }
@@ -264,41 +365,57 @@ int pillGroup(const char* idStr, const std::vector<PillOption>& options, std::ve
   ImGuiWindow* window = ImGui::GetCurrentWindow();
   const Tokens& t = tokens();
   ImGui::PushID(idStr);
-  const float optH = kPillFont * 1.5f + 2 * kPillPadY;
-  const ImVec2 start = window->DC.CursorPos;
-  const ImRect outer(start, ImVec2(start.x + pillGroupWidth(options), start.y + optH + 2 * kPillOuterPad + 2.0f));
+  const float optH = t.controlHSm;
+  const ImVec2 start(std::round(window->DC.CursorPos.x), std::round(window->DC.CursorPos.y));
+  const ImRect outer(start, ImVec2(start.x + pillGroupWidth(options), start.y + optH + 2 * kPillPad));
   ImDrawList* dl = window->DrawList;
-  dl->AddRectFilled(outer.Min, outer.Max, t.surfaceSunken, outer.GetHeight() * 0.5f);
-  dl->AddRect(outer.Min, outer.Max, t.border, outer.GetHeight() * 0.5f);
+  GlassStyle gs;
+  gs.level = GlassLevel::Chrome;
+  gs.rounding = t.radiusMd;
+  glassPanel(dl, outer.Min, outer.Max, gs);
+  // The sliding pill under the active option.
+  std::vector<float> xs, ws;
+  float x = start.x + kPillPad;
+  int active = -1;
+  for (size_t i = 0; i < options.size(); ++i) {
+    xs.push_back(x);
+    ws.push_back(optionWidth(options[i]));
+    if (options[i].active && active < 0) active = static_cast<int>(i);
+    x += ws.back() + kPillGap;
+  }
+  const float y = start.y + kPillPad;
+  const float pillR = t.radiusSm;
+  if (active >= 0) {
+    const ImGuiID pid = ImGui::GetID("##pill");
+    const float px = tween(pid, xs[active] - start.x, 180, Ease::Spring);
+    const float pw = tween(pid + 1, ws[active], 180, Ease::Spring);
+    const ImVec2 pmin(start.x + px, y), pmax(pmin.x + pw, y + optH);
+    drawShadow(dl, pmin, pmax, pillR, t.glassShadowNear);
+    drawShadow(dl, pmin, pmax, pillR, Shadow{1.0f, 3.0f, withAlpha(t.glassShadowFar.color, 1.2f)});
+    dl->AddRectFilled(pmin, pmax, t.controlBgHover, pillR);
+    drawInnerHighlight(dl, pmin, pmax, pillR, t.glassHighlight);
+  }
   int clicked = -1;
-  float x = start.x + 1.0f + kPillOuterPad;
-  const float y = start.y + 1.0f + kPillOuterPad;
   if (rects) rects->clear();
   for (size_t i = 0; i < options.size(); ++i) {
     const PillOption& o = options[i];
-    const float w = optionWidth(o);
-    const ImRect bb(ImVec2(x, y), ImVec2(x + w, y + optH));
+    const float w = ws[i];
+    const ImRect bb(ImVec2(xs[i], y), ImVec2(xs[i] + w, y + optH));
     if (rects) rects->push_back(bb);
     ImGui::SetCursorScreenPos(bb.Min);
     bool hovered = false;
-    if (hitBox(bb, ImGui::GetID(static_cast<int>(i)), &hovered)) clicked = static_cast<int>(i);
-    const ImGuiID animId = ImGui::GetID(static_cast<int>(i) + 1000);
-    const float activeT = tween(animId, o.active ? 1.0f : 0.0f, 140);
-    if (activeT > 0.0f) {
-      ImDrawList* fill = dl;
-      const int vtx = fill->VtxBuffer.Size;
-      fillAccentGradient(fill, bb.Min, bb.Max, optH * 0.5f);
-      if (activeT < 1.0f)
-        for (int v = vtx; v < fill->VtxBuffer.Size; ++v) fill->VtxBuffer[v].col = withAlpha(fill->VtxBuffer[v].col, activeT);
-    }
-    const ImU32 idle = hovered ? t.textPrimary : t.textSecondary;
-    const ImU32 col = mix(t.accentContrast, idle, activeT);
+    const ImGuiID hid = ImGui::GetID(static_cast<int>(i));
+    if (hitBox(bb, hid, &hovered)) clicked = static_cast<int>(i);
+    const float ht = tween(ImGui::GetID(static_cast<int>(i) + 1000), hovered && !o.active ? 1.0f : 0.0f, 140, Ease::Ease);
+    if (ht > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillHover, ht), pillR);
+    const ImU32 col = o.active ? t.textPrimary : mix(t.textPrimary, t.textSecondary, ht);
     if (o.label.empty()) {
-      if (o.icon) drawIcon(dl, *o.icon, ImVec2(bb.Min.x + 10.0f, bb.Min.y + (optH - 15.0f) * 0.5f), 15.0f, col);
+      if (o.icon) drawIcon(dl, *o.icon, ImVec2(bb.Min.x + 10.0f, std::round(bb.Min.y + (optH - 15.0f) * 0.5f)), 15.0f, col);
     } else {
-      drawText(dl, ImVec2(bb.Min.x + 12.0f, bb.Min.y + kPillPadY), o.label, TextStyle{kPillFont, 600, col});
+      TextStyle ts = pillText();
+      ts.color = col;
+      drawText(dl, ImVec2(bb.Min.x + 12.0f, std::round(bb.Min.y + (optH - lineBox(ts)) * 0.5f)), o.label, ts);
     }
-    x += w + kPillGap;
   }
   ImGui::SetCursorScreenPos(start);
   ImGui::Dummy(outer.GetSize());
@@ -365,9 +482,12 @@ bool statsListRow(const char* idStr, const std::string& label, float fraction, c
   if (window->SkipItems) return false;
   const Tokens& t = tokens();
   const ImGuiID id = window->GetID(idStr);
+  TextStyle ls = t.type.secondary;
+  ls.color = t.textPrimary;
+  ls.lineHeight = 1.5f;
   const float avail = ImGui::GetContentRegionAvail().x;
-  const float rowH = std::max(12.5f * 1.5f, o.labelIcon ? o.iconSize : 0.0f);
-  const ImVec2 p = window->DC.CursorPos;
+  const float rowH = std::max(lineBox(ls), o.labelIcon ? o.iconSize : 0.0f);
+  const ImVec2 p(std::round(window->DC.CursorPos.x), std::round(window->DC.CursorPos.y));
   const ImRect row(p, ImVec2(p.x + avail, p.y + rowH));
   const ImRect labelBox(p, ImVec2(p.x + 100.0f, p.y + rowH));
   bool hovered = false, pressed = false;
@@ -375,7 +495,7 @@ bool statsListRow(const char* idStr, const std::string& label, float fraction, c
     pressed = hitBox(row, id, &hovered);
   } else if (o.mode == ListRowOptions::Mode::LabelButton) {
     // The label button is only as wide as its text (text-align left, inside a 100px cell).
-    const float tw = std::min(100.0f, textSize(label, 12.5f).x);
+    const float tw = std::min(100.0f, textSize(label, ls).x);
     ImGui::SetCursorScreenPos(p);
     pressed = hitBox(ImRect(p, ImVec2(p.x + tw, p.y + rowH)), id, &hovered);
     ImGui::SetCursorScreenPos(p);
@@ -385,29 +505,40 @@ bool statsListRow(const char* idStr, const std::string& label, float fraction, c
     ImGui::ItemAdd(row, id);
   }
   ImDrawList* dl = window->DrawList;
-  const ImU32 labelCol = hovered ? t.accent : t.textPrimary;
+  const float hoverT = tween(id + 1, hovered ? 1.0f : 0.0f, 140, Ease::Ease);
+  if (o.mode == ListRowOptions::Mode::RowButton && hoverT > 0) {
+    // Hover pill behind the whole row.
+    dl->AddRectFilled(ImVec2(row.Min.x - 6, row.Min.y - 3), ImVec2(row.Max.x + 6, row.Max.y + 3), withAlpha(t.fillHover, hoverT),
+                      t.radiusSm);
+  }
+  ls.color = mix(t.accentText, t.textPrimary, hoverT);
   float lx = p.x;
   if (o.labelIcon) {
-    o.labelIcon(dl, ImVec2(lx, p.y + (rowH - o.iconSize) * 0.5f), o.iconSize);
-    lx += o.iconSize + 8.0f;
+    o.labelIcon(dl, ImVec2(lx, std::round(p.y + (rowH - o.iconSize) * 0.5f)), o.iconSize);
+    lx += o.iconSize + space::x2;
   }
   const float labelW = labelBox.Max.x - lx;
-  const std::string shown = ellipsize(label, labelW, 12.5f, 400);
-  const float ly = p.y + (rowH - 12.5f * 1.5f) * 0.5f;
-  const float drawnW = drawText(dl, ImVec2(lx, ly), shown, TextStyle{12.5f, 400, labelCol});
+  const std::string shown = ellipsize(label, labelW, ls);
+  const float ly = std::round(p.y + (rowH - lineBox(ls)) * 0.5f);
+  const float drawnW = drawText(dl, ImVec2(lx, ly), shown, ls);
   if (hovered && o.mode == ListRowOptions::Mode::LabelButton) {
-    const float uy = std::round(ly + 12.5f * 1.5f * 0.5f + 12.5f * 0.42f);
-    dl->AddLine(ImVec2(lx, uy), ImVec2(lx + drawnW, uy), labelCol, 1.0f);
+    const float uy = std::round(ly + lineBox(ls) * 0.5f + ls.size * 0.42f) + 0.5f;
+    dl->AddLine(ImVec2(lx, uy), ImVec2(lx + drawnW, uy), setAlpha(t.accentText, 0.6f), 1.0f);
   }
-  // Bar track: 8px, radius 999, sunken; fill: accent gradient.
+  // Bar track: 6px pill, fillSubtle; fill: the accent with its sheen.
+  constexpr float kTrackH = 6.0f;
   const float trackX0 = p.x + 100.0f + 10.0f;
   const float trackX1 = p.x + avail - 64.0f - 10.0f;
-  const float ty = p.y + (rowH - 8.0f) * 0.5f;
-  dl->AddRectFilled(ImVec2(trackX0, ty), ImVec2(trackX1, ty + 8.0f), t.surfaceSunken, 4.0f);
+  const float ty = std::round(p.y + (rowH - kTrackH) * 0.5f);
+  dl->AddRectFilled(ImVec2(trackX0, ty), ImVec2(trackX1, ty + kTrackH), t.fillSubtle, kTrackH * 0.5f);
   const float fw = (trackX1 - trackX0) * std::clamp(fraction, 0.0f, 1.0f);
-  if (fw > 0.5f) fillAccentGradient(dl, ImVec2(trackX0, ty), ImVec2(trackX0 + fw, ty + 8.0f), 4.0f);
-  const float vw = textSize(value, 12.0f, 600).x;
-  drawText(dl, ImVec2(p.x + avail - vw, p.y + (rowH - 18.0f) * 0.5f), value, TextStyle{12.0f, 600, t.textSecondary});
+  if (fw > 0.5f) fillAccentSheen(dl, ImVec2(trackX0, ty), ImVec2(trackX0 + std::max(fw, kTrackH), ty + kTrackH), kTrackH * 0.5f);
+  TextStyle vs = t.type.secondary;
+  vs.weight = 600;
+  vs.tabular = true;
+  vs.lineHeight = 1.5f;
+  const float vw = textSize(value, vs).x;
+  drawText(dl, ImVec2(std::round(p.x + avail - vw), std::round(p.y + (rowH - lineBox(vs)) * 0.5f)), value, vs);
   return pressed;
 }
 
@@ -421,7 +552,7 @@ void leaderboard(const char* idStr, int count, float rowHeight, const std::funct
   ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 8.0f);
   ImGui::BeginChild(idStr, ImVec2(w, h), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
   for (int i = 0; i < count; ++i) {
-    if (i) gap(8);
+    if (i) gap(space::x2);
     ImGui::PushID(i);
     drawRow(i);
     ImGui::PopID();
@@ -436,10 +567,16 @@ bool leaderboardRow(const char* idStr, int index, const std::function<void(ImDra
   const Tokens& t = tokens();
   const ImGuiID id = window->GetID(idStr);
   const float avail = ImGui::GetContentRegionAvail().x;
-  const float rowH = std::max({13.0f * 1.5f, iconSize, 18.0f});
-  const ImVec2 p = window->DC.CursorPos;
+  TextStyle ls = t.type.body;
+  ls.lineHeight = 1.5f;
+  TextStyle vs = t.type.secondary;
+  vs.weight = 600;
+  vs.tabular = true;
+  vs.lineHeight = 1.5f;
+  const float rowH = std::max({lineBox(ls), iconSize, 18.0f});
+  const ImVec2 p(std::round(window->DC.CursorPos.x), std::round(window->DC.CursorPos.y));
   const ImRect row(p, ImVec2(p.x + avail, p.y + rowH));
-  const float valueW = textSize(value, 12.0f, 600).x;
+  const float valueW = textSize(value, vs).x;
   // rank (20) | gap 10 | app button (flex 1) | gap 10 | value
   const ImRect appBox(ImVec2(p.x + 30.0f, p.y), ImVec2(p.x + avail - valueW - 10.0f, p.y + rowH));
   bool hovered = false;
@@ -451,23 +588,26 @@ bool leaderboardRow(const char* idStr, int index, const std::function<void(ImDra
   }
   ImDrawList* dl = window->DrawList;
   if (rowButton) {
-    const float bgT = tween(id + 1, hovered ? 1.0f : 0.0f, 120);
-    if (bgT > 0.0f) dl->AddRectFilled(row.Min, row.Max, withAlpha(t.surfaceHover, bgT), t.radiusSm);
+    const float bgT = tween(id + 1, hovered ? 1.0f : 0.0f, 140, Ease::Ease);
+    if (bgT > 0.0f) dl->AddRectFilled(row.Min, row.Max, withAlpha(t.fillHover, bgT), t.radiusSm);
   }
-  // Rank: medal for the top three, else the number (13px / 700 tertiary, centred in 20px).
+  // Rank: medal for the top three, else the number (tabular, tertiary, centred in 20px).
   if (index < 3) {
     drawMedal(dl, ImVec2(p.x + 10.0f, p.y + rowH * 0.5f), index, 16.0f);
   } else {
+    TextStyle rs = t.type.caption;
+    rs.weight = 650;
+    rs.tabular = true;
+    rs.lineHeight = 1.5f;
     const std::string n = std::to_string(index + 1);
-    const float nw = textSize(n, 13.0f, 700).x;
-    drawText(dl, ImVec2(p.x + 10.0f - nw * 0.5f, p.y + (rowH - 19.5f) * 0.5f), n, TextStyle{13.0f, 700, t.textTertiary});
+    const float nw = textSize(n, rs).x;
+    drawText(dl, ImVec2(std::round(p.x + 10.0f - nw * 0.5f), std::round(p.y + (rowH - lineBox(rs)) * 0.5f)), n, rs);
   }
-  drawIconFn(dl, ImVec2(appBox.Min.x, p.y + (rowH - iconSize) * 0.5f));
+  drawIconFn(dl, ImVec2(appBox.Min.x, std::round(p.y + (rowH - iconSize) * 0.5f)));
   const float lx = appBox.Min.x + iconSize + 10.0f;
-  const ImU32 labelCol = mix(t.accent, t.textPrimary, tween(id + 2, hovered && !rowButton ? 1.0f : 0.0f, 120));
-  drawText(dl, ImVec2(lx, p.y + (rowH - 19.5f) * 0.5f), ellipsize(label, appBox.Max.x - lx, 13.0f, 400),
-           TextStyle{13.0f, 400, labelCol});
-  drawText(dl, ImVec2(row.Max.x - valueW, p.y + (rowH - 18.0f) * 0.5f), value, TextStyle{12.0f, 600, t.textSecondary});
+  ls.color = mix(t.accentText, t.textPrimary, tween(id + 2, hovered && !rowButton ? 1.0f : 0.0f, 140, Ease::Ease));
+  drawText(dl, ImVec2(lx, std::round(p.y + (rowH - lineBox(ls)) * 0.5f)), ellipsize(label, appBox.Max.x - lx, ls), ls);
+  drawText(dl, ImVec2(std::round(row.Max.x - valueW), std::round(p.y + (rowH - lineBox(vs)) * 0.5f)), value, vs);
   return pressed;
 }
 
@@ -493,6 +633,14 @@ std::vector<ChartEntry> chartEntries(const std::vector<AppDetailBucket>& entries
 
 namespace {
 
+// Legend labels: caption size in the secondary colour.
+TextStyle legendStyle() {
+  TextStyle s = tokens().type.caption;
+  s.color = tokens().textSecondary;
+  s.lineHeight = 1.5f;
+  return s;
+}
+
 // The icon a tick / legend item carries, or false when there is none to draw.
 bool tickIcon(const ChartEntry& e, ChartTicks ticks, std::shared_ptr<Texture>* tex) {
   if (ticks == ChartTicks::AppIcons) {
@@ -505,10 +653,8 @@ bool tickIcon(const ChartEntry& e, ChartTicks ticks, std::shared_ptr<Texture>* t
 std::optional<std::string> pieChart(const char* idStr, const std::vector<ChartEntry>& shown, const std::vector<double>& minutes,
                                     const ChartOptions& o) {
   ImGuiWindow* window = ImGui::GetCurrentWindow();
-  const Tokens& t = tokens();
   const float width = ImGui::GetContentRegionAvail().x;
   const ImVec2 start = window->DC.CursorPos;
-  constexpr float kHeight = 260.0f;
   ImDrawList* dl = window->DrawList;
 
   // Legend (.stats-chart__legend): centred wrapping rows, gap 10px 16px, margin-top 8.
@@ -521,7 +667,7 @@ std::optional<std::string> pieChart(const char* idStr, const std::vector<ChartEn
   for (const ChartEntry& e : shown) {
     Item it{};
     it.icon = tickIcon(e, o.ticks, &it.tex);
-    it.w = 8.0f + 6.0f + (it.icon ? 14.0f + 6.0f : 0.0f) + textSize(e.label, 12.0f).x;
+    it.w = 8.0f + 6.0f + (it.icon ? 14.0f + 6.0f : 0.0f) + textSize(e.label, legendStyle()).x;
     items.push_back(it);
   }
   std::vector<std::pair<size_t, size_t>> rows;  // [begin, end)
@@ -542,6 +688,10 @@ std::optional<std::string> pieChart(const char* idStr, const std::vector<ChartEn
   }
   const float itemH = 18.0f;
   const float legendH = 8.0f + rows.size() * itemH + (rows.empty() ? 0 : (rows.size() - 1) * 10.0f);
+  // 260px (the ResponsiveContainer height) unless the legend wraps onto so many
+  // rows that it would run into the pie: then the chart grows to fit both
+  // (5px margins, the 180px pie, a 10px gap, the legend).
+  const float kHeight = std::max(260.0f, 5.0f + 180.0f + 10.0f + legendH + 5.0f);
   // The SVG surface clips (svg:not(:root) { overflow: hidden }); the HTML legend sits on top.
   dl->PushClipRect(start, ImVec2(start.x + width, start.y + kHeight), true);
   // Pie: innerRadius 50, outerRadius 90, paddingAngle 2, from 0° counter-clockwise.
@@ -568,7 +718,7 @@ std::optional<std::string> pieChart(const char* idStr, const std::vector<ChartEn
     if (a1 - a0 <= 0.0f) continue;
     {
       // Fill as convex quads (PathFillConcave mis-triangulates thin arcs); no AA
-      // so the quads leave no seams. The white outline below smooths the edges.
+      // so the quads leave no seams. An outline in the slice colour smooths the edges.
       const ImDrawFlags saved = dl->Flags;
       dl->Flags &= ~ImDrawFlags_AAFill;
       const int steps = std::max(2, static_cast<int>(std::ceil((a1 - a0) / 3.0f)));
@@ -579,7 +729,7 @@ std::optional<std::string> pieChart(const char* idStr, const std::vector<ChartEn
       dl->Flags = saved;
     }
     sectorPath(dl, c, 50.0f, 90.0f, a0, a1);
-    dl->PathStroke(IM_COL32_WHITE, 1.0f, ImDrawFlags_Closed);
+    dl->PathStroke(chartPalette(i), 1.0f, ImDrawFlags_Closed);
     if (windowHovered && mr >= 50.0f && mr <= 90.0f && mouseAngle >= a0 && mouseAngle <= a1) hoveredSlice = static_cast<int>(i);
   }
 
@@ -600,7 +750,7 @@ std::optional<std::string> pieChart(const char* idStr, const std::vector<ChartEn
           drawImage(dl, *items[i].tex, ip, ImVec2(ip.x + 14, ip.y + 14), ImageFit::Contain, 3.0f);
         x += 20.0f;
       }
-      drawText(dl, ImVec2(x, ly), shown[i].label, TextStyle{12.0f, 400, t.textSecondary});
+      drawText(dl, ImVec2(std::round(x), std::round(ly)), shown[i].label, legendStyle());
       x += items[i].w - (14.0f + (items[i].icon ? 20.0f : 0.0f)) + 16.0f;
     }
     ly += itemH + 10.0f;
@@ -638,9 +788,11 @@ std::optional<std::string> statsChart(const char* idStr, const std::vector<Chart
     ImGui::ItemSize(bb);
     ImGui::ItemAdd(bb, 0);
     const std::string msg = "No data in this range yet.";
-    const float w = textSize(msg, 13.0f).x;
-    drawText(window->DrawList, ImVec2(start.x + (width - w) * 0.5f, start.y + (240.0f - 19.5f) * 0.5f), msg,
-             TextStyle{13.0f, 400, t.textTertiary});
+    TextStyle ms = t.type.secondary;
+    ms.color = t.textTertiary;
+    const ImVec2 sz = textSize(msg, ms);
+    drawText(window->DrawList, ImVec2(std::round(start.x + (width - sz.x) * 0.5f), std::round(start.y + (240.0f - sz.y) * 0.5f)),
+             msg, ms);
     return std::nullopt;
   }
   std::vector<double> minutes;
@@ -654,9 +806,15 @@ std::optional<std::string> statsChart(const char* idStr, const std::vector<Chart
   const float marginBottom = language ? 24.0f : 48.0f;
   const float xAxisH = language ? 50.0f : 92.0f;
   constexpr float kYAxisW = 56.0f, kTop = 6.0f;
-  const ImU32 axisCol = hex("#666666");
-  const float x0 = start.x + kYAxisW, x1 = start.x + width;
-  const float yTop = start.y + kTop, yBottom = start.y + height - marginBottom - xAxisH;
+  // Axis text and lines from the tokens (they read on light and dark glass).
+  TextStyle axisSt = t.type.caption;
+  axisSt.size = t.type.label.size;
+  axisSt.tabular = true;
+  axisSt.lineHeight = 1.5f;
+  const ImU32 axisCol = t.textTertiary;
+  const ImU32 axisLine = t.border;
+  const float x0 = std::round(start.x + kYAxisW), x1 = std::round(start.x + width);
+  const float yTop = std::round(start.y + kTop), yBottom = std::round(start.y + height - marginBottom - xAxisH);
   ImDrawList* dl = window->DrawList;
 
   double maxMin = 0;
@@ -674,50 +832,63 @@ std::optional<std::string> statsChart(const char* idStr, const std::vector<Chart
   if (windowHovered && mouse.x >= x0 && mouse.x < x1 && mouse.y >= yTop && mouse.y <= yBottom)
     hoveredBand = std::clamp(static_cast<int>((mouse.x - x0) / band), 0, static_cast<int>(n) - 1);
   if (hoveredBand >= 0)
-    dl->AddRectFilled(ImVec2(x0 + band * hoveredBand, yTop), ImVec2(x0 + band * (hoveredBand + 1), yBottom), hex("#cccccc"));
+    dl->AddRectFilled(ImVec2(x0 + band * hoveredBand, yTop), ImVec2(x0 + band * (hoveredBand + 1), yBottom), t.fillHover,
+                      t.radiusXs);
 
   // <CartesianGrid strokeDasharray="3 3" vertical={false}/> and the Y axis.
   for (double tv : ticks) {
     const float y = std::round(yOf(tv)) + 0.5f;
-    dashedHLine(dl, x0, x1, y, t.border);
-    dl->AddLine(ImVec2(x0 - 6.0f, y), ImVec2(x0, y), axisCol);
+    dashedHLine(dl, x0, x1, y, t.hairline);
+    dl->AddLine(ImVec2(x0 - 6.0f, y), ImVec2(x0, y), axisLine);
     const std::string label = formatMinutes(tv);
-    const float lw = textSize(label, 11.0f).x;
-    drawText(dl, ImVec2(x0 - 8.0f - lw, y - 11.0f * 1.5f * 0.5f), label, TextStyle{11.0f, 400, axisCol});
+    TextStyle ls = axisSt;
+    ls.color = axisCol;
+    const float lw = textSize(label, ls).x;
+    drawText(dl, ImVec2(std::round(x0 - 8.0f - lw), std::round(y - lineBox(ls) * 0.5f)), label, ls);
   }
-  dl->AddLine(ImVec2(x0 - 0.5f, yTop), ImVec2(x0 - 0.5f, yBottom), axisCol);
+  dl->AddLine(ImVec2(x0 - 0.5f, yTop), ImVec2(x0 - 0.5f, yBottom), axisLine);
 
-  // Bars: fill #6366f1, radius [4,4,0,0], barCategoryGap 10%.
+  // Bars: the theme accent with its sheen, radius [4,4,0,0], barCategoryGap 10%.
+  // The hovered bar brightens; the others ease back a touch while one is hovered.
   std::optional<std::string> clicked;
   int hoveredBar = -1;
+  const ImGuiID chartId = window->GetID(idStr);
   for (size_t i = 0; i < n; ++i) {
-    const float bx0 = x0 + band * i + band * 0.1f, bx1 = x0 + band * (i + 1) - band * 0.1f;
-    const float by = yOf(minutes[i]);
+    const float bx0 = std::round(x0 + band * i + band * 0.1f), bx1 = std::round(x0 + band * (i + 1) - band * 0.1f);
+    const float by = std::round(yOf(minutes[i]));
     if (yBottom - by > 0.5f) {
-      dl->AddRectFilled(ImVec2(bx0, by), ImVec2(bx1, yBottom), hex("#6366f1"), std::min(4.0f, (yBottom - by) * 0.5f),
-                        ImDrawFlags_RoundTop);
+      const float r = std::min(4.0f, (yBottom - by) * 0.5f);
+      const float hv = tween(chartId + 100 + static_cast<ImGuiID>(i), hoveredBand == static_cast<int>(i) ? 1.0f : 0.0f, 140, Ease::Ease);
+      const float dim = hoveredBand >= 0 && hoveredBand != static_cast<int>(i) ? 0.72f : 1.0f;
+      fillAccentSheen(dl, ImVec2(bx0, by), ImVec2(bx1, yBottom), r, dim, ImDrawFlags_RoundTop);
+      if (hv > 0) dl->AddRectFilled(ImVec2(bx0, by), ImVec2(bx1, yBottom), withAlpha(setAlpha(t.glassHighlight, 0.18f), hv), r,
+                                    ImDrawFlags_RoundTop);
       if (windowHovered && ImRect(ImVec2(bx0, by), ImVec2(bx1, yBottom)).Contains(mouse)) hoveredBar = static_cast<int>(i);
     }
   }
   // X axis line, tick marks and ticks.
-  dl->AddLine(ImVec2(x0, yBottom + 0.5f), ImVec2(x1, yBottom + 0.5f), axisCol);
+  dl->AddLine(ImVec2(x0, yBottom + 0.5f), ImVec2(x1, yBottom + 0.5f), axisLine);
   for (size_t i = 0; i < n; ++i) {
     const float cx = std::round(x0 + band * (i + 0.5f)) + 0.5f;
-    dl->AddLine(ImVec2(cx, yBottom), ImVec2(cx, yBottom + 6.0f), axisCol);
+    dl->AddLine(ImVec2(cx, yBottom), ImVec2(cx, yBottom + 6.0f), axisLine);
     const float ty = yBottom + 8.0f;  // tickSize 6 + tickMargin 2
     const ChartEntry& e = shown[i];
     if (language) {
       // foreignObject 72x46: column, centred, padding-top 6, gap 4: icon 16, label 10.5px (max 70px).
-      drawLanguageIcon(dl, ImVec2(cx - 8.0f, ty + 6.0f), e.key, 16.0f);
-      const std::string l = ellipsize(e.label, 70.0f, 10.5f, 400);
-      const float lw = textSize(l, 10.5f).x;
-      drawText(dl, ImVec2(cx - lw * 0.5f, ty + 6.0f + 16.0f + 4.0f), l, TextStyle{10.5f, 400, t.textSecondary});
+      drawLanguageIcon(dl, ImVec2(std::round(cx - 8.0f), ty + 6.0f), e.key, 16.0f);
+      TextStyle ls = axisSt;
+      ls.tabular = false;
+      ls.color = t.textSecondary;
+      const std::string l = ellipsize(e.label, 70.0f, ls);
+      const float lw = textSize(l, ls).x;
+      drawText(dl, ImVec2(std::round(cx - lw * 0.5f), ty + 6.0f + 16.0f + 4.0f), l, ls);
       continue;
     }
     const bool icons = o.ticks == ChartTicks::AppIcons;
     if (icons) {
       if (auto tex = appIconTexture(e.appPath))
-        drawImage(dl, *tex, ImVec2(cx - 9.0f, ty + 2.0f), ImVec2(cx + 9.0f, ty + 20.0f), ImageFit::Contain);
+        drawImage(dl, *tex, ImVec2(std::round(cx - 9.0f), ty + 2.0f), ImVec2(std::round(cx - 9.0f) + 18.0f, ty + 20.0f),
+                  ImageFit::Contain);
       else
         dl->AddCircleFilled(ImVec2(cx, ty + 11.0f), 4.0f, t.textTertiary, 16);
     }
@@ -725,7 +896,7 @@ std::optional<std::string> statsChart(const char* idStr, const std::vector<Chart
     const float lx = -8.0f, lyy = icons ? 34.0f : 14.0f;
     const float a = -32.0f * kPi / 180.0f;
     const ImVec2 anchor(cx + lx * std::cos(a) - lyy * std::sin(a), ty + lx * std::sin(a) + lyy * std::cos(a));
-    drawRotatedText(dl, anchor, truncateLabel(e.label), 11.0f, t.textSecondary, -32.0f);
+    drawRotatedText(dl, anchor, truncateLabel(e.label), axisSt.size, t.textSecondary, -32.0f);
   }
 
   const ImRect bb(start, ImVec2(start.x + width, start.y + height));
@@ -733,7 +904,7 @@ std::optional<std::string> statsChart(const char* idStr, const std::vector<Chart
   ImGui::ItemAdd(bb, window->GetID(idStr));
   if (hoveredBand >= 0) {
     chartTooltip(shown[static_cast<size_t>(hoveredBand)].label, "Time", formatMinutes(minutes[static_cast<size_t>(hoveredBand)]),
-                 hex("#6366f1"));
+                 t.accent | IM_COL32_A_MASK);
     requestRedraw();
   }
   if (hoveredBar >= 0 && o.selectable) {
@@ -747,17 +918,20 @@ std::optional<std::string> statsChart(const char* idStr, const std::vector<Chart
 
 void drawDetailBadge(ImDrawList* dl, ImVec2 pos) {
   const Tokens& t = tokens();
-  dl->AddRectFilled(pos, ImVec2(pos.x + 32, pos.y + 32), t.surfaceSunken, t.radiusSm);
-  dl->AddRect(pos, ImVec2(pos.x + 32, pos.y + 32), t.border, t.radiusSm);
+  dl->AddRectFilled(pos, ImVec2(pos.x + 32, pos.y + 32), t.fillSubtle, t.radiusSm);
+  dl->AddRect(pos, ImVec2(pos.x + 32, pos.y + 32), t.hairline, t.radiusSm);
 }
 
 void detailNote(const std::string& note) {
-  gap(8);
-  text(note, TextStyle{11.5f, 400, tokens().textTertiary, 1.45f, true});
+  gap(space::x2);
+  TextStyle s = tokens().type.caption;
+  s.lineHeight = 1.45f;
+  s.wrap = true;
+  text(note, s);
 }
 
 void detailSectionTitle(const std::string& title) {
-  text(title, TextStyle{13.0f, 650, tokens().textPrimary});
+  text(title, tokens().type.subheading);
   gap(10);
 }
 
@@ -772,42 +946,32 @@ void detailPanel(AppDetailRange* range, const TimeDetail* detail, const std::fun
                                                                    {AppDetailRange::Month, "Month"},
                                                                    {AppDetailRange::Year, "Year"},
                                                                    {AppDetailRange::All, "All time"}};
-  // .detail-panel__top: leading | ranges (margin-left auto).
-  const ImVec2 top = window->DC.CursorPos;
-  const float optH = 12.5f * 1.5f + 12.0f;
-  const float tabsH = optH + 8.0f;
-  float tabsW = 8.0f;
-  for (size_t i = 0; i < 5; ++i) tabsW += textSize(kRanges[i].second, 12.5f, 600).x + 24.0f + (i ? 4.0f : 0.0f);
-  const float rowH = std::max(32.0f, tabsH);
-  if (leading) leading(dl, ImVec2(top.x, top.y + (rowH - 32.0f) * 0.5f));
-  const ImVec2 tabs(top.x + avail - tabsW, top.y + (rowH - tabsH) * 0.5f);
-  dl->AddRectFilled(tabs, ImVec2(tabs.x + tabsW, tabs.y + tabsH), t.surfaceSunken, 10.0f);
-  float x = tabs.x + 4.0f;
-  ImGui::PushID("##detail-ranges");
+  // .detail-panel__top: leading | ranges (margin-left auto). The ranges are the
+  // kit's segmented control; its width is measured the way segmented() lays out.
+  const ImVec2 top(std::round(window->DC.CursorPos.x), std::round(window->DC.CursorPos.y));
+  std::vector<std::string> labels;
+  float tabsW = 2 * 3.0f;
   for (size_t i = 0; i < 5; ++i) {
-    const float w = textSize(kRanges[i].second, 12.5f, 600).x + 24.0f;
-    const ImRect bb(ImVec2(x, tabs.y + 4.0f), ImVec2(x + w, tabs.y + 4.0f + optH));
-    ImGui::SetCursorScreenPos(bb.Min);
-    bool hovered = false;
-    if (hitBox(bb, ImGui::GetID(static_cast<int>(i)), &hovered)) {
-      *range = kRanges[i].first;
-      requestRedraw();
-    }
-    const bool active = *range == kRanges[i].first;
-    if (active) {
-      drawShadow(dl, bb.Min, bb.Max, 7.0f, t.shadowSm);
-      dl->AddRectFilled(bb.Min, bb.Max, t.surface, 7.0f);
-    }
-    drawText(dl, ImVec2(bb.Min.x + 12.0f, bb.Min.y + 6.0f), kRanges[i].second,
-             TextStyle{12.5f, 600, active ? t.textPrimary : t.textSecondary});
-    x += w + 4.0f;
+    labels.emplace_back(kRanges[i].second);
+    tabsW += textSize(kRanges[i].second, 12.5f, 600).x + 24.0f + (i ? 2.0f : 0.0f);
   }
-  ImGui::PopID();
+  const float tabsH = t.controlHSm + 6.0f;
+  const float rowH = std::max(32.0f, tabsH);
+  if (leading) leading(dl, ImVec2(top.x, std::round(top.y + (rowH - 32.0f) * 0.5f)));
+  int current = 0;
+  for (int i = 0; i < 5; ++i)
+    if (*range == kRanges[i].first) current = i;
+  ImGui::SetCursorScreenPos(ImVec2(std::round(top.x + avail - tabsW), std::round(top.y + (rowH - tabsH) * 0.5f)));
+  if (segmented("##detail-ranges", &current, labels)) {
+    *range = kRanges[current].first;
+    requestRedraw();
+  }
   ImGui::SetCursorScreenPos(top);
   ImGui::Dummy(ImVec2(avail, rowH));
-  gap(20);
+  gap(space::x5);
 
-  // .detail-panel__tiles: three columns, gap 12.
+  // .detail-panel__tiles: three columns, gap 12. Inside the modal's glass these
+  // are inset fills (no nested glass) with the stat-tile type.
   static const char* kWindowLabel[] = {"today", "this week", "this month", "this year", "all time"};
   const std::string tiles[3][2] = {
       {formatDuration(detail ? static_cast<double>(detail->windowMs) : 0),
@@ -815,30 +979,34 @@ void detailPanel(AppDetailRange* range, const TimeDetail* detail, const std::fun
       {formatDuration(detail ? std::round(detail->averageMs) : 0),
        "Average per " + (detail && !detail->averageUnit.empty() ? detail->averageUnit : std::string("day"))},
       {formatDuration(detail ? static_cast<double>(detail->totalMs) : 0), "Total (all time)"}};
-  const ImVec2 tp = window->DC.CursorPos;
-  const float tileW = (avail - 24.0f) / 3.0f;
-  const float tileH = 14.0f * 2 + 20.0f * 1.5f + 3.0f + 12.0f * 1.5f + 2.0f;
+  const ImVec2 tp(std::round(window->DC.CursorPos.x), std::round(window->DC.CursorPos.y));
+  const float tileW = std::floor((avail - 2 * space::x3) / 3.0f);
+  const TextStyle& vs = t.type.stat;
+  TextStyle cs = t.type.caption;
+  constexpr float kTilePadX = 16.0f, kTilePadY = 14.0f;
+  const float tileH = std::round(kTilePadY * 2 + lineBox(vs) + space::x0_5 + lineBox(cs));
   for (int i = 0; i < 3; ++i) {
-    const ImVec2 mn(tp.x + i * (tileW + 12.0f), tp.y);
+    const ImVec2 mn(tp.x + i * (tileW + space::x3), tp.y);
     const ImVec2 mx(mn.x + tileW, mn.y + tileH);
-    dl->AddRectFilled(mn, mx, t.surfaceSunken, 12.0f);
-    dl->AddRect(mn, mx, t.border, 12.0f);
-    drawText(dl, ImVec2(mn.x + 17.0f, mn.y + 15.0f), tiles[i][0], TextStyle{20.0f, 700, t.textPrimary});
-    drawText(dl, ImVec2(mn.x + 17.0f, mn.y + 15.0f + 30.0f + 3.0f), tiles[i][1], TextStyle{12.0f, 400, t.textTertiary});
+    dl->AddRectFilled(mn, mx, t.fillSubtle, t.radiusMd);
+    dl->AddRect(mn, mx, t.hairline, t.radiusMd);
+    drawText(dl, ImVec2(mn.x + kTilePadX, mn.y + kTilePadY), ellipsize(tiles[i][0], tileW - 2 * kTilePadX, vs), vs);
+    drawText(dl, ImVec2(mn.x + kTilePadX, mn.y + kTilePadY + lineBox(vs) + space::x0_5),
+             ellipsize(tiles[i][1], tileW - 2 * kTilePadX, cs), cs);
   }
   ImGui::Dummy(ImVec2(avail, tileH));
-  gap(20);
+  gap(space::x5);
 
   detailSectionTitle(detail && !detail->breakdownTitle.empty() ? detail->breakdownTitle : "Breakdown");
-  beginCard("##breakdown");
+  beginInset("##breakdown");
   // 40 bars covers the widest bucket count (30 days) without truncating.
   ChartOptions co;
   co.limit = 40;
   co.ticks = ChartTicks::Plain;
   statsChart("##breakdown-chart", chartEntries(detail ? detail->breakdown : std::vector<AppDetailBucket>{}), co);
-  endCard();
+  endInset();
   if (children) {
-    gap(20);
+    gap(space::x5);
     children();
   }
 }

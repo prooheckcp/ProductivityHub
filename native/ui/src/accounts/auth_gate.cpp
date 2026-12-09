@@ -33,7 +33,7 @@ void drawUploadPrompt() {
 
 void drawLoadingBackdrop() {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
-  const GradientStop stops[] = {{hex("#eef0f6"), 0.0f}, {hex("#e7e9f3"), 0.45f}, {hex("#efe9f6"), 1.0f}};
+  const GradientStop stops[] = {{hex("#0b0b13"), 0.0f}, {hex("#0a0a10"), 0.45f}, {hex("#0d0a15"), 1.0f}};  // login backdrop base
   drawLinearGradient(ImGui::GetBackgroundDrawList(), vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), 140.0f,
                      stops);
 }

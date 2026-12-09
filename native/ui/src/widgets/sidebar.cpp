@@ -11,6 +11,7 @@
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/fonts.hpp"
+#include "shiba/ui/glass.hpp"
 #include "shiba/ui/i18n.hpp"
 #include "shiba/ui/icons.hpp"
 #include "shiba/ui/redraw.hpp"
@@ -24,14 +25,13 @@
 namespace shiba::ui {
 namespace {
 
-// Sidebar.css
-constexpr float kPadX = 12.0f, kPadTop = 36.0f, kPadBottom = 20.0f;
+// Sidebar.css, measured inside the floating panel (the panel starts 10px down,
+// so the brand row stays clear of the macOS traffic lights).
+constexpr float kPadX = 12.0f, kPadTop = 26.0f, kPadBottom = 10.0f;
 constexpr float kLinkPadX = 10.0f, kLinkPadY = 8.0f, kLinkIcon = 18.0f, kLinkGap = 10.0f, kLinkFont = 13.5f;
 constexpr float kSubIndent = 34.0f, kSubPadX = 10.0f, kSubPadY = 6.0f, kSubIcon = 14.0f, kSubGap = 8.0f, kSubFont = 12.5f;
 constexpr float kLinkH = kLinkPadY * 2 + kLinkFont * 1.5f;  // 36.25
 constexpr float kSubH = kSubPadY * 2 + kSubFont * 1.5f;     // 30.75
-
-ImU32 white(float a) { return IM_COL32(255, 255, 255, static_cast<int>(a * 255.0f + 0.5f)); }
 
 std::map<std::string, bool> g_manuallyToggled;
 
@@ -122,28 +122,33 @@ LinkResult navLink(const char* key, IconId icon, const std::string& label, bool 
   r.clicked = ImGui::ButtonBehavior(bb, id, &hovered, &held);
   if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   ImDrawList* dl = window->DrawList;
-  // transition: background-color 120ms, color 120ms
-  const float hoverT = tween(id, hovered ? 1.0f : 0.0f, 120, Ease::Ease);
-  const float activeBg = sub ? 0.16f : 0.18f;
-  const float bgA = active ? activeBg : 0.10f * hoverT;
-  if (bgA > 0) dl->AddRectFilled(bb.Min, bb.Max, white(bgA), sub ? 7.0f : 8.0f);
-  const float restA = sub ? 0.6f : 0.72f;
-  const ImU32 col = white(active ? 1.0f : restA + (1.0f - restA) * hoverT);
+  // Active: soft accent pill, accent icon. Hover: neutral pill. 140ms.
+  const Tokens& t = tokens();
+  const float hoverT = tween(id, hovered && !active ? 1.0f : 0.0f, 140, Ease::Ease);
+  const float activeT = tween(id + 3, active ? 1.0f : 0.0f, 160, Ease::Ease);
+  const float pressT = tween(id + 4, held ? 1.0f : 0.0f, 90, Ease::EaseOut);
+  const float rr = sub ? 8.0f : 9.0f;
+  if (hoverT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillHover, hoverT * 1.3f), rr);
+  if (activeT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.accentSoft, activeT), rr);
+  if (pressT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillPressed, pressT), rr);
+  const ImU32 col = detail::lerpColor(detail::lerpColor(t.textSecondary, t.textPrimary, hoverT), t.textPrimary, activeT);
+  const ImU32 iconCol = detail::lerpColor(detail::lerpColor(t.textTertiary, t.textSecondary, hoverT), t.accentSoftText, activeT);
   const float padX = sub ? kSubPadX : kLinkPadX, padY = sub ? kSubPadY : kLinkPadY;
   const float iconSz = sub ? kSubIcon : kLinkIcon, gap = sub ? kSubGap : kLinkGap, fs = sub ? kSubFont : kLinkFont;
   const float lineH = fs * 1.5f;
   float x = bb.Min.x + padX;
-  drawNavIcon(dl, id + 1, icon, ImVec2(x, bb.Min.y + padY + (lineH - iconSz) * 0.5f), iconSz, col, anim, hovered);
+  drawNavIcon(dl, id + 1, icon, ImVec2(x, bb.Min.y + padY + (lineH - iconSz) * 0.5f), iconSz, iconCol, anim, hovered);
   x += iconSz + gap;
   float textMaxX = bb.Max.x - padX;
   if (chevronState >= 0) textMaxX -= 13.0f + gap;
-  drawText(dl, ImVec2(x, bb.Min.y + padY), ellipsize(label, textMaxX - x, fs, 500), TextStyle{fs, 500, col, 1.5f});
+  const int weight = active ? 600 : 500;
+  drawText(dl, ImVec2(x, bb.Min.y + padY), ellipsize(label, textMaxX - x, fs, weight), TextStyle{fs, weight, col, 1.5f});
   if (chevronState >= 0) {
     // .sidebar__chevron: margin-left auto, 13px, rotates 180deg when open (140ms).
     const ImVec2 cpos(bb.Max.x - padX - 13.0f, bb.Min.y + padY + (lineH - 13.0f) * 0.5f);
     const float rot = tween(id + 2, chevronState == 1 ? 1.0f : 0.0f, 140, Ease::Ease);
     const int v0 = dl->VtxBuffer.Size;
-    drawIcon(dl, IconId::ChevronDown, cpos, 13.0f, white(0.5f));
+    drawIcon(dl, IconId::ChevronDown, cpos, 13.0f, t.textTertiary);
     if (rot > 0) rotateVertices(dl, v0, ImVec2(cpos.x + 6.5f, cpos.y + 6.5f), rot * IM_PI);
     const ImRect chev(cpos, ImVec2(cpos.x + 13.0f, cpos.y + 13.0f));
     if (r.clicked && chev.Contains(ImGui::GetIO().MousePos)) {
@@ -205,8 +210,10 @@ void navList(const std::vector<NavItem>& items) {
 }  // namespace
 
 void sidebar(float height) {
-  ImGui::SetNextWindowPos(ImVec2(0, 0));
-  ImGui::SetNextWindowSize(ImVec2(kSidebarWidth, height));
+  const float panelH = std::max(0.0f, height - 2 * kSidebarInset);
+  const ImVec2 O(kSidebarInset, kSidebarInset);  // panel origin
+  ImGui::SetNextWindowPos(O);
+  ImGui::SetNextWindowSize(ImVec2(kSidebarWidth, panelH));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::Begin("##sidebar", nullptr,
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
@@ -215,13 +222,20 @@ void sidebar(float height) {
   ImGui::PopStyleVar();
   const Tokens& t = tokens();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  drawSidebarBackground(dl, ImVec2(0, 0), ImVec2(kSidebarWidth, height));
-  dl->AddLine(ImVec2(kSidebarWidth - 0.5f, 0), ImVec2(kSidebarWidth - 0.5f, height), t.border);  // border-right
+  {
+    // The window clips at its own rectangle; the panel's shadow reaches past it.
+    dl->PushClipRectFullScreen();
+    GlassStyle gs;
+    gs.level = GlassLevel::Chrome;
+    gs.rounding = t.radiusLg;
+    glassPanel(dl, O, ImVec2(O.x + kSidebarWidth, O.y + panelH), gs);
+    dl->PopClipRect();
+  }
 
-  const float innerW = kSidebarWidth - 2 * kPadX - 1;  // minus the border
+  const float innerW = kSidebarWidth - 2 * kPadX;
   // ---- Top: brand + collapse (padding 4px 6px 24px 10px) ----
   {
-    const ImVec2 row(kPadX + 10.0f, kPadTop + 4.0f);
+    const ImVec2 row(O.x + kPadX + 10.0f, O.y + kPadTop + 4.0f);
     const float rowH = 28.0f;
     if (auto logo = image(ImageId::Logo)) {
       const ImVec2 lmin(row.x, row.y + (rowH - 26.0f) * 0.5f);
@@ -236,7 +250,7 @@ void sidebar(float height) {
     ImGui::SetCursorScreenPos(row);
     if (ImGui::InvisibleButton("##brand", ImVec2(26 + 10 + 90, rowH))) navigate("/");
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    ImGui::SetCursorScreenPos(ImVec2(kPadX + innerW - 6.0f - 28.0f, row.y));
+    ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX + innerW - 6.0f - 28.0f, row.y));
     ImGui::PushID("##collapse");
     const ImGuiID cid = ImGui::GetID("btn");
     const bool clicked = ImGui::InvisibleButton("btn", ImVec2(28, 28));
@@ -244,8 +258,8 @@ void sidebar(float height) {
     ImGui::PopID();
     const float ht = tween(cid, hov ? 1.0f : 0.0f, 120, Ease::Ease);
     const ImVec2 cmin = ImGui::GetItemRectMin();
-    if (ht > 0) dl->AddRectFilled(cmin, ImVec2(cmin.x + 28, cmin.y + 28), white(0.12f * ht), 7.0f);
-    drawIcon(dl, IconId::Sidebar, ImVec2(cmin.x + 6, cmin.y + 6), 16.0f, white(0.6f + 0.4f * ht));
+    if (ht > 0) dl->AddRectFilled(cmin, ImVec2(cmin.x + 28, cmin.y + 28), withAlpha(t.fillHover, 1.3f * ht), 8.0f);
+    drawIcon(dl, IconId::Sidebar, ImVec2(cmin.x + 6, cmin.y + 6), 16.0f, detail::lerpColor(t.textTertiary, t.textPrimary, ht));
     if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     if (clicked) {
       app().sidebarCollapsed = true;
@@ -257,36 +271,36 @@ void sidebar(float height) {
   // ---- Bottom blocks, measured from the bottom up ----
   const float chipH = 10.0f + 1.0f + 10.0f + (6.0f * 2 + 32.0f);  // margin + border + padding + button
   const float secondaryH = 1.0f + 12.0f + kLinkH + 4.0f;          // border + padding-top + link + list padding
-  const float listTop = kPadTop + 4.0f + 28.0f + 24.0f;
-  const float listBottom = height - kPadBottom - chipH - secondaryH;
+  const float listTop = O.y + kPadTop + 4.0f + 28.0f + 24.0f;
+  const float listBottom = O.y + panelH - kPadBottom - chipH - secondaryH;
 
   // ---- Main list: takes the free space and scrolls internally ----
-  ImGui::SetCursorScreenPos(ImVec2(kPadX, listTop));
+  ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX, listTop));
   ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f);
-  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, white(0.18f));
-  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, white(0.3f));
-  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, white(0.3f));
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, withAlpha(t.textTertiary, 0.35f));
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, withAlpha(t.textTertiary, 0.55f));
+  ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, withAlpha(t.textTertiary, 0.55f));
   ImGui::BeginChild("##nav", ImVec2(innerW, std::max(0.0f, listBottom - listTop)), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav);
   navList(navItems());
   ImGui::EndChild();
   ImGui::PopStyleColor(3);
   ImGui::PopStyleVar();
 
-  // ---- Secondary (Settings), border-top rgba(255,255,255,.16) ----
-  dl->AddLine(ImVec2(kPadX, listBottom + 0.5f), ImVec2(kPadX + innerW, listBottom + 0.5f), white(0.16f));
-  ImGui::SetCursorScreenPos(ImVec2(kPadX, listBottom + 1.0f + 12.0f));
+  // ---- Secondary (Settings), hairline above ----
+  dl->AddLine(ImVec2(O.x + kPadX + 4, listBottom + 0.5f), ImVec2(O.x + kPadX + innerW - 4, listBottom + 0.5f), t.hairline);
+  ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX, listBottom + 1.0f + 12.0f));
   ImGui::BeginChild("##nav2", ImVec2(innerW, kLinkH + 4.0f), ImGuiChildFlags_None,
                     ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
   navList(secondaryNavItems());
   ImGui::EndChild();
 
   // ---- UserChip ----
-  ImGui::SetCursorScreenPos(ImVec2(kPadX, height - kPadBottom - chipH));
+  ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX, O.y + panelH - kPadBottom - chipH));
   ImGui::PushItemWidth(innerW);
   ImGui::BeginGroup();
   ImGuiWindow* win = ImGui::GetCurrentWindow();
   const float savedMax = win->ContentRegionRect.Max.x;
-  win->ContentRegionRect.Max.x = kPadX + innerW;
+  win->ContentRegionRect.Max.x = O.x + kPadX + innerW;
   userChip();
   win->ContentRegionRect.Max.x = savedMax;
   ImGui::EndGroup();

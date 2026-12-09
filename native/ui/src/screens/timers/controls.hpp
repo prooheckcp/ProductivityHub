@@ -24,8 +24,10 @@ struct Press {
 Press pressable(const char* id, const ImRect& bb, bool disabled = false, bool allowOverlap = false);
 
 // font-variant-numeric: tabular-nums: digits sit in equal-width cells, so a
-// ticking clock does not jitter. Returns the width.
+// ticking clock does not jitter. Returns the width. (Thin wrappers over the text
+// renderer's `tabular` style flag.)
 float tabularWidth(std::string_view s, float size, int weight);
+float tabularWidth(std::string_view s, const TextStyle& style);
 float drawTabular(ImDrawList* dl, ImVec2 topLeft, std::string_view s, const TextStyle& style);
 
 // Distance from the top of a CSS line box to the text baseline.
@@ -37,13 +39,21 @@ struct NumberFieldStyle {
   float fontSize = 16.0f;
   int fontWeight = 650;
   float padY = 8.0f;
-  float rounding = 8.0f;
+  float rounding = 10.0f;  // tokens().radiusMd
   int maxChars = 6;
 };
 bool numberField(const char* id, std::string* value, const NumberFieldStyle& style);
 
-// A .btn ghost button whose text keeps a fixed colour (the forms' red "Delete").
+// A ghost button whose text keeps a fixed colour (the forms' red "Delete"):
+// 34px, radius 10, 13/550, a soft tinted hover pill (dangerSoft for danger).
 bool coloredGhostButton(std::string_view label, ImU32 color);
+
+// Round icon buttons drawn at an absolute box (DESIGN.md "Controls"):
+//   accent: the primary fill (accent sheen), hover brightens, press darkens;
+//   soft:   the secondary look (controlBg, inner highlight, input border).
+// `alpha` multiplies everything (popup fades). They only draw; pair with pressable().
+void drawRoundAccent(ImDrawList* dl, const ImRect& bb, ImGuiID id, const Press& p, float alpha = 1.0f);
+void drawRoundSoft(ImDrawList* dl, const ImRect& bb, ImGuiID id, const Press& p, float alpha = 1.0f);
 
 // Multiplies the alpha of every vertex added to `dl` since `vtxStart` (CSS opacity on a subtree).
 void fadeVertices(ImDrawList* dl, int vtxStart, float alpha);

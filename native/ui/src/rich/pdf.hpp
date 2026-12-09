@@ -23,7 +23,8 @@ class PdfView {
   const std::string& path() const;
   // A dark toolbar (page count, zoom out / percent / zoom in / fit width) over a
   // scrolling column of pages, all available width x `height`.
-  void draw(const char* id, float height);
+  // `roundTop` false: the toolbar's top corners stay square (it sits under another bar).
+  void draw(const char* id, float height, bool roundTop = true);
 
   struct State;
 

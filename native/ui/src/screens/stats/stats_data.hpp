@@ -8,8 +8,19 @@
 // stats during a refetch) and schedules a recompute when the query changed or
 // a store published a change. Results arrive through core::MainQueue.
 //
+// Cost control (the owner's log grows by a row on every app switch):
+//  - the worker keeps its copy of the session logs and reads only the rows
+//    appended since its last read (core/stores/session_log.hpp); a restore,
+//    edit, delete or identity switch makes that read a full one;
+//  - a refresh caused only by a store change (same request) starts at most
+//    once per 2 s; a changed request starts at once;
+//  - Home reads today's app sessions with the indexed range query, never the
+//    whole log.
+//
 // SHIBA_SCREENSHOT runs the work inline so the off-screen frames see it.
 // SHIBA_STATS_DEBUG=1 logs load and aggregation timings.
+// SHIBA_PERF_SIM=home|stats (scratch data only) simulates app switching for
+// benchmarks; see stats_data.cpp.
 #pragma once
 
 #include <functional>

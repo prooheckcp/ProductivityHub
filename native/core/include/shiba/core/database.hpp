@@ -124,6 +124,15 @@ class Database {
 
   const std::filesystem::path& path() const { return path_; }
 
+  // Unique per opened Database for the life of the process (never reused), so
+  // a cache can tell "another identity's database" from "the same one changed".
+  uint64_t instanceId() const { return instanceId_; }
+  // Counts UPDATEs and DELETEs on `table` made through the store row helpers
+  // (inserts do not count). Caches of append-only tables compare it to notice
+  // edits, deletes and restores; see stores/session_log.hpp. Thread-safe.
+  uint64_t tableEpoch(std::string_view table);
+  void bumpTableEpoch(std::string_view table);
+
   std::unique_lock<std::recursive_mutex> lock() { return std::unique_lock<std::recursive_mutex>(mutex_); }
 
   // Runs fn inside a transaction (joins an enclosing one). Returns false and
@@ -174,6 +183,8 @@ class Database {
   EventBus* bus_ = nullptr;
   bool publish_ = true;
   std::string lastError_;
+  uint64_t instanceId_ = 0;
+  std::unordered_map<std::string, uint64_t> epochs_;
 };
 
 // The application schema, in order. Version 1 is the initial schema.
