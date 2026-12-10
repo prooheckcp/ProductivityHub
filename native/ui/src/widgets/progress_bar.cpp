@@ -34,7 +34,7 @@ void progressBar(float percent, const std::string* label, const char* idStr, con
   const float trackW = std::max(0.0f, avail - labelW - 8.0f);  // gap: 8px
   const float ty = std::round(bb.Min.y + (rowH - 4.0f) * 0.5f);
   const ImVec2 tmin(bb.Min.x, ty), tmax(bb.Min.x + trackW, ty + 4.0f);
-  const ImU32 track = o.onWallpaper ? setAlpha(t.onBgText, 0.24f) : setAlpha(IM_COL32_WHITE, 0.08f);
+  const ImU32 track = o.onWallpaper ? setAlpha(t.onBgText, 0.24f) : t.border;
   dl->AddRectFilled(tmin, tmax, track, 2.0f);
   const float shown = tween(id, clamped, 240, Ease::Spring);
   const float fillW = trackW * shown / 100.0f;

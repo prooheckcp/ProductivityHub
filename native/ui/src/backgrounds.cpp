@@ -1,23 +1,20 @@
 // The theme table (theme/themes/*.ts) and the window/sidebar backgrounds.
 //
-// Two strengths (Linear / Raycast skin, native/DESIGN.md "Canvas"):
-//   - quiet (the interface is shown): colour themes are the flat #0d0e11 canvas
-//     with a soft glow in the theme's hues near the top (renderQuiet); animated
-//     themes keep animating, graded, under a canvas-coloured scrim (kSceneScrim)
-//     so they read as ambience.
-//   - full (wallpaper mode, the eye toggle): the full wallpaper as before:
-//     colour themes near-black with the theme hues as deep glows, bright animated
-//     scenes with a night grade (Grade table below).
+// One strength: the theme's background at full strength behind the interface
+// (colour themes their own gradient, animated themes their scene, ungraded),
+// and the same image in wallpaper mode (the eye toggle hides the interface).
+// The interface picks light or dark tokens to match (theme.cpp, the `tone`
+// table below).
 // Moved out of theme.cpp so the background look can evolve on its own; the
 // public declarations stay in shiba/ui/theme.hpp (plus the cache accessors in
 // shiba/ui/backgrounds.hpp, which documents the glass contract).
 //
 // The background is a static image rendered on the CPU into a texture at the
 // window's pixel size, then drawn as a single quad:
-//   base gradient (the theme's CSS background, or a richer 3-stop base for the
-//   colour themes) -> 3-4 large soft colour fields blended in OKLab (perceptual,
-//   so overlaps stay clean instead of going muddy) -> vignette -> the body's 8%
-//   black wash -> ~3% film grain from a small tiled noise tile, which doubles as
+//   base gradient (the theme's CSS background: the stops at 135deg for colour
+//   themes, the scene's sky for animated ones) -> soft colour fields blended in
+//   OKLab (perceptual, so overlaps stay clean instead of going muddy; animated
+//   themes only) -> vignette -> the body's 8% black wash -> ~3% film grain from a small tiled noise tile, which doubles as
 //   dither so the smooth gradients never band.
 // The smooth part is evaluated on a coarse grid and bilinearly upsampled (it has
 // no detail finer than a few percent of the window); only the grain is per pixel.
@@ -115,6 +112,19 @@ std::vector<Gradient> buildThemes() {
   t.push_back(make("tokyo", "Tokyo 🗼", "#ffa62b", "#17c8d6", "#ffffff", E, "tokyo", "", "#f7e4c9",
                    linear(180, {{"#040917", 0}, {"#071230", 30}, {"#0d2048", 52}, {"#14365f", 68}, {"#1c4a6d", 78},
                                 {"#0b1428", 100}})));
+  // Light or dark interface per theme (DESIGN.md table). Colour themes not
+  // listed decide from their stops' luminance (themeIsLight); animated themes
+  // are all listed, chosen from how their scene looks.
+  static const std::pair<const char*, ThemeTone> kTones[] = {
+      {"forest", ThemeTone::Light},       {"doge", ThemeTone::Light},          {"sakura", ThemeTone::Light},
+      {"underwater", ThemeTone::Dark},    {"snow", ThemeTone::Dark},           {"summer", ThemeTone::Light},
+      {"hacker", ThemeTone::Dark},        {"antigravity", ThemeTone::Dark},    {"aquarium", ThemeTone::Dark},
+      {"blizzard", ThemeTone::Dark},      {"spaceinvaders", ThemeTone::Dark},  {"flappybird", ThemeTone::Light},
+      {"pacman", ThemeTone::Dark},        {"platformer", ThemeTone::Light},    {"tokyo", ThemeTone::Dark},
+  };
+  for (Gradient& g : t)
+    for (const auto& [id, tone] : kTones)
+      if (g.id == id) g.tone = tone;
   return t;
 }
 
@@ -182,57 +192,20 @@ struct Look {
 
 const std::vector<Look>& looks() {
   static const std::vector<Look> v = {
-      // ---- colour themes: dark mode. A near-black base tinted with the theme's
-      // hue, the theme's colours as deep glows, a strong vignette, grain. ----
-      {"indigo", {"#0a0a15", "#0c0b1c", "#100b22"}, 150,
-       {{0.06f, 0.02f, 0.60f, 0.62f, "#5457e8", 0.50f}, {0.96f, 0.08f, 0.45f, 0.50f, "#4338ca", 0.38f},
-        {0.86f, 1.00f, 0.60f, 0.55f, "#8b3fe0", 0.40f}, {0.16f, 0.96f, 0.50f, 0.45f, "#2e2a8a", 0.42f}},
-       0.42f, 5.0f},
-      {"ocean", {"#050f18", "#061322", "#07122a"}, 150,
-       {{0.06f, 0.04f, 0.58f, 0.60f, "#0aa5c6", 0.42f}, {0.94f, 0.08f, 0.50f, 0.50f, "#2563eb", 0.40f},
-        {0.82f, 1.00f, 0.60f, 0.55f, "#1e3a8a", 0.48f}, {0.14f, 0.94f, 0.50f, 0.45f, "#0f766e", 0.36f}},
-       0.42f, 5.0f},
-      {"sunset", {"#140a0b", "#160a12", "#150817"}, 150,
-       {{0.06f, 0.03f, 0.58f, 0.60f, "#ea6a12", 0.44f}, {0.94f, 0.10f, 0.45f, 0.50f, "#d61f45", 0.36f},
-        {0.84f, 1.00f, 0.60f, 0.55f, "#a0249f", 0.40f}, {0.18f, 0.96f, 0.50f, 0.45f, "#c2410c", 0.30f}},
-       0.42f, 5.0f},
-      {"pink", {"#14080f", "#150913", "#120611"}, 150,
-       {{0.08f, 0.04f, 0.58f, 0.60f, "#e0408e", 0.42f}, {0.94f, 0.12f, 0.45f, 0.50f, "#b026c4", 0.32f},
-        {0.82f, 1.00f, 0.60f, 0.55f, "#9d174d", 0.48f}, {0.16f, 0.94f, 0.50f, 0.45f, "#c0266e", 0.32f}},
-       0.42f, 5.0f},
-      {"grape", {"#0e0a17", "#100a1e", "#0b0b1e"}, 150,
-       {{0.06f, 0.04f, 0.58f, 0.60f, "#9b4ae8", 0.46f}, {0.96f, 0.08f, 0.45f, 0.50f, "#c02a86", 0.26f},
-        {0.80f, 1.00f, 0.60f, 0.55f, "#4338ca", 0.44f}, {0.14f, 0.92f, 0.50f, 0.45f, "#6d28d9", 0.38f}},
-       0.42f, 5.0f},
-      {"gold", {"#130c06", "#140b08", "#130808"}, 150,
-       {{0.06f, 0.03f, 0.58f, 0.60f, "#e8920a", 0.42f}, {0.94f, 0.10f, 0.45f, 0.50f, "#e8641a", 0.32f},
-        {0.82f, 1.00f, 0.60f, 0.55f, "#c42020", 0.38f}, {0.18f, 0.94f, 0.50f, 0.45f, "#b45309", 0.32f}},
-       0.42f, 5.0f},
-      {"yellow", {"#110f08", "#13110a", "#110f07"}, 150,
-       {{0.08f, 0.04f, 0.58f, 0.60f, "#e6b812", 0.40f}, {0.96f, 0.10f, 0.45f, 0.50f, "#e08a0b", 0.28f},
-        {0.80f, 1.00f, 0.60f, 0.55f, "#a16207", 0.40f}, {0.14f, 0.96f, 0.50f, 0.45f, "#7c9a1c", 0.20f}},
-       0.42f, 5.0f},
-      {"green", {"#06110b", "#07140d", "#060f09"}, 150,
-       {{0.06f, 0.03f, 0.58f, 0.60f, "#1fb257", 0.40f}, {0.94f, 0.12f, 0.45f, 0.50f, "#0f9488", 0.34f},
-        {0.82f, 1.00f, 0.60f, 0.55f, "#166534", 0.46f}, {0.16f, 0.94f, 0.50f, 0.45f, "#15803d", 0.30f}},
-       0.42f, 5.0f},
-      {"midnight", {"#080b15", "#0a0d1e", "#0c0d28"}, 150,
-       {{0.08f, 0.04f, 0.55f, 0.55f, "#0b1122", 0.55f}, {0.88f, 0.96f, 0.62f, 0.62f, "#4f46e5", 0.48f},
-        {0.96f, 0.12f, 0.40f, 0.45f, "#1e4fb0", 0.26f}, {0.30f, 0.86f, 0.45f, 0.40f, "#5b2bb8", 0.26f}},
-       0.44f, 5.0f},
-      {"dark", {"#121419", "#0d0f13", "#08090c"}, 150,
-       {{0.10f, 0.04f, 0.55f, 0.55f, "#2a2f3a", 0.42f}, {0.86f, 0.94f, 0.60f, 0.60f, "#040507", 0.50f},
-        {0.94f, 0.10f, 0.40f, 0.45f, "#1b2436", 0.30f}, {0.20f, 0.90f, 0.45f, 0.40f, "#1f1c34", 0.22f}},
-       0.44f, 5.0f},
-      {"white", {"#17181c", "#121316", "#0e0f12"}, 150,
-       {{0.06f, 0.03f, 0.58f, 0.60f, "#3a404c", 0.42f}, {0.96f, 0.08f, 0.45f, 0.50f, "#1f2a3c", 0.34f},
-        {0.84f, 1.00f, 0.60f, 0.55f, "#272135", 0.28f}, {0.14f, 0.94f, 0.50f, 0.45f, "#1a2a2a", 0.24f}},
-       0.40f, 4.5f},
-      {"rainbow", {"#0c0a13", "#0b0b15", "#0a0c13"}, 150,
-       {{0.04f, 0.04f, 0.45f, 0.50f, "#e04a5c", 0.40f}, {0.34f, -0.04f, 0.40f, 0.36f, "#d98a2c", 0.28f},
-        {0.70f, 0.02f, 0.40f, 0.40f, "#1fa8d6", 0.32f}, {0.98f, 0.40f, 0.40f, 0.45f, "#5b4ce0", 0.40f},
-        {0.78f, 1.02f, 0.45f, 0.42f, "#d64aae", 0.36f}, {0.20f, 0.98f, 0.45f, 0.42f, "#22b86c", 0.28f}},
-       0.42f, 5.0f},
+      // ---- colour themes: the theme's own gradient (its stops at 135deg, or its
+      // CSS background), a light vignette and grain as dither. No extra fields. ----
+      {"indigo", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"ocean", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"sunset", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"pink", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"grape", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"gold", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"yellow", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"green", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"midnight", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"dark", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"white", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
+      {"rainbow", {nullptr, nullptr, nullptr}, 0, {}, 0.10f, 3.5f},
       // ---- effect themes: atmosphere for the sky the scene leaves visible ----
       {"forest", {nullptr, nullptr, nullptr}, 0,
        {{0.88f, -0.02f, 0.45f, 0.50f, "#fff3b0", 0.45f}, {0.12f, 0.08f, 0.45f, 0.45f, "#7ee0a8", 0.30f},
@@ -292,29 +265,6 @@ const std::vector<Look>& looks() {
 const Look* lookFor(const std::string& id) {
   for (const Look& l : looks())
     if (id == l.id) return &l;
-  return nullptr;
-}
-
-// Dark grade for the bright animated themes, so dark glass sits well on them:
-// the sky (the static image under the scene) is dimmed in OKLab lightness, and
-// a night wash (a deep tinted colour, top and bottom alphas) goes over the scene
-// itself. Scenes that are already dark are not listed and stay as they are.
-struct Grade {
-  const char* id;
-  float skyL;         // OKLab lightness multiplier for the static sky (1 = unchanged)
-  const char* wash;   // wash colour over sky + scene
-  float washTop, washBottom;
-};
-
-const Grade* gradeFor(const std::string& id) {
-  static const Grade grades[] = {
-      {"sakura", 0.42f, "#14060f", 0.56f, 0.46f},     {"summer", 0.50f, "#040b18", 0.50f, 0.58f},
-      {"forest", 0.56f, "#030a08", 0.44f, 0.40f},     {"doge", 0.50f, "#100a03", 0.52f, 0.46f},
-      {"platformer", 0.52f, "#050a18", 0.50f, 0.44f}, {"flappybird", 0.52f, "#04101a", 0.50f, 0.44f},
-      {"underwater", 0.80f, "#010812", 0.30f, 0.24f}, {"aquarium", 0.70f, "#010812", 0.40f, 0.32f},
-  };
-  for (const Grade& g : grades)
-    if (id == g.id) return &g;
   return nullptr;
 }
 
@@ -435,8 +385,6 @@ void renderBackground(const Gradient& g, int w, int h, unsigned char* out, float
     for (const Field& f : look->fields)
       fields.push_back({f.x * w, f.y * h, 1.0f / (f.rx * w * f.rx * w), 1.0f / (f.ry * h * f.ry * h), std::min(0.95f, f.strength * boost),
                         toOklab(toVec(hex(f.color)))});
-  const Grade* grade = gradeFor(g.id);
-  const float skyL = grade ? grade->skyL : 1.0f;
   const float vignette = (look ? look->vignette : 0.15f) / boost;
   const float grain = look ? look->grain : 4.0f;
   constexpr float kWash = 0.92f;  // body: the gradient under an 8% black wash
@@ -456,7 +404,6 @@ void renderBackground(const Gradient& g, int w, int h, unsigned char* out, float
         lab.y += (f.lab.y - lab.y) * k;
         lab.z += (f.lab.z - lab.z) * k;
       }
-      lab.x *= skyL;
       const float vx = (x / w - 0.5f) * 1.414f, vy = (y / h - 0.5f) * 1.414f * 1.1f;
       const float r = std::sqrt(vx * vx + vy * vy);
       const float v = smooth01(0.35f, 1.1f, r);
@@ -498,76 +445,6 @@ void renderBackground(const Gradient& g, int w, int h, unsigned char* out, float
   }
 }
 
-// The quiet canvas for a colour theme: flat #0d0e11 with two soft glows in the
-// theme's first two hues near the top (~16% / ~11% at their centres, blended in
-// OKLab), a faint third one at the bottom right, and light grain as dither.
-void renderQuiet(const Gradient& g, int w, int h, unsigned char* out) {
-  const Look* look = lookFor(g.id);
-  struct Glow {
-    float x, y, rx, ry, s;
-    Vec3 lab;
-  };
-  auto colorOf = [&](int i) {
-    return look != nullptr && static_cast<int>(look->fields.size()) > i ? hex(look->fields[i].color) : g.stops[std::min(i, 1)];
-  };
-  const Glow glows[] = {
-      {0.46f * w, -0.10f * h, 0.42f * w, 0.46f * h, 0.17f, toOklab(toVec(colorOf(0)))},
-      {0.90f * w, -0.06f * h, 0.30f * w, 0.36f * h, 0.12f, toOklab(toVec(colorOf(1)))},
-      {1.00f * w, 1.08f * h, 0.40f * w, 0.36f * h, 0.06f, toOklab(toVec(colorOf(2)))},
-  };
-  const Vec3 base = toOklab(toVec(hex("#0d0e11")));
-  const int step = 6;
-  const int gw = w / step + 2, gh = h / step + 2;
-  std::vector<float> grid(static_cast<size_t>(gw) * gh * 3);
-  for (int gy = 0; gy < gh; ++gy)
-    for (int gx = 0; gx < gw; ++gx) {
-      const float x = static_cast<float>(gx * step) + 0.5f, y = static_cast<float>(gy * step) + 0.5f;
-      Vec3 lab = base;
-      for (const Glow& f : glows) {
-        const float d2 = (x - f.x) * (x - f.x) / (f.rx * f.rx) + (y - f.y) * (y - f.y) / (f.ry * f.ry);
-        const float k = f.s * std::exp(-2.2f * d2);
-        lab.x += (f.lab.x - lab.x) * k;
-        lab.y += (f.lab.y - lab.y) * k;
-        lab.z += (f.lab.z - lab.z) * k;
-      }
-      const Vec3 c = fromOklab(lab);
-      float* o = &grid[(static_cast<size_t>(gy) * gw + gx) * 3];
-      o[0] = c.x * 255.0f;
-      o[1] = c.y * 255.0f;
-      o[2] = c.z * 255.0f;
-    }
-  const std::vector<float>& tile = grainTile();
-  const float inv = 1.0f / step;
-  constexpr float kGrain = 1.6f;
-  for (int y = 0; y < h; ++y) {
-    const float fy = y * inv;
-    const int y0 = std::min(static_cast<int>(fy), gh - 2);
-    const float ty = fy - y0;
-    const float* r0 = &grid[static_cast<size_t>(y0) * gw * 3];
-    const float* r1 = r0 + static_cast<size_t>(gw) * 3;
-    const float* trow = &tile[static_cast<size_t>(y & 127) * 128];
-    unsigned char* o = out + static_cast<size_t>(y) * w * 4;
-    for (int x = 0; x < w; ++x) {
-      const float fx = x * inv;
-      const int x0 = std::min(static_cast<int>(fx), gw - 2);
-      const float tx = fx - x0;
-      const float* a = r0 + x0 * 3;
-      const float* b = r1 + x0 * 3;
-      const float n = trow[x & 127] * kGrain;
-      for (int c = 0; c < 3; ++c) {
-        const float top = a[c] + (a[c + 3] - a[c]) * tx;
-        const float bot = b[c] + (b[c + 3] - b[c]) * tx;
-        o[c] = static_cast<unsigned char>(std::clamp(top + (bot - top) * ty + n + 0.5f, 0.0f, 255.0f));
-      }
-      o[3] = 255;
-      o += 4;
-    }
-  }
-}
-
-// Canvas-coloured scrim over an animated theme while the interface is shown.
-constexpr float kSceneScrim = 0.70f;
-
 // ---- Cache -------------------------------------------------------------------------
 
 struct Cache {
@@ -578,8 +455,7 @@ struct Cache {
   std::chrono::steady_clock::time_point pendingSince;
   uint64_t version = 0;
 };
-Cache g_cache;  // the full wallpaper (wallpaper mode, effect themes' sky)
-Cache g_quiet;  // the quiet canvas of a colour theme
+Cache g_cache;  // the theme's background image (colour gradient, or an animated theme's sky)
 
 bool screenshotRun() {
   static const bool on = [] {
@@ -604,7 +480,8 @@ void pixelSize(ImVec2 pts, int& w, int& h) {
 
 // Makes sure the cached image matches the theme and (once a resize settles) the
 // window size. Returns false when there is nothing to draw yet.
-bool ensureCache(ImVec2 windowPts, Cache& cache, bool quiet) {
+bool ensureCache(ImVec2 windowPts) {
+  Cache& cache = g_cache;
   scene::pumpTextures();
   const Gradient* g = tokens().gradient;
   if (g == nullptr) return false;
@@ -628,8 +505,7 @@ bool ensureCache(ImVec2 windowPts, Cache& cache, bool quiet) {
   }
   if (!render) return true;
   unsigned char* px = cache.tex.begin(w, h);
-  if (quiet) renderQuiet(*g, w, h, px);
-  else renderBackground(*g, w, h, px);
+  renderBackground(*g, w, h, px);
   cache.tex.commit();
   cache.gradient = g;
   cache.wantW = cache.pendingW = w;
@@ -637,8 +513,6 @@ bool ensureCache(ImVec2 windowPts, Cache& cache, bool quiet) {
   ++cache.version;
   return true;
 }
-
-bool ensureCache(ImVec2 windowPts) { return ensureCache(windowPts, g_cache, false); }
 
 // The window rectangle in ImGui coordinates (the image always maps onto it).
 void windowRect(ImVec2& min, ImVec2& max) {
@@ -662,36 +536,18 @@ AppBackgroundImage appBackgroundImage() {
 
 uint64_t appBackgroundVersion() { return g_cache.version; }
 
-bool appBackgroundFullStrength() { return app().wallpaperOnly; }
-
 void drawAppBackground(ImDrawList* dl, ImVec2 min, ImVec2 max) {
   ImVec2 wmin, wmax;
   windowRect(wmin, wmax);
-  const Tokens& t = tokens();
-  const Gradient* g = t.gradient;
-  // Wallpaper mode shows the full wallpaper; otherwise colour themes are the
-  // quiet canvas and animated themes go under a scrim.
-  const bool full = appBackgroundFullStrength();
-  const bool quietCanvas = !full && g != nullptr && g->kind == ThemeKind::Color;
-  Cache& cache = quietCanvas ? g_quiet : g_cache;
-  if (ensureCache(ImVec2(wmax.x - wmin.x, wmax.y - wmin.y), cache, quietCanvas)) {
-    dl->AddImage(cache.tex.ref(), min, max);
+  // The theme at full strength, with or without the interface over it.
+  if (ensureCache(ImVec2(wmax.x - wmin.x, wmax.y - wmin.y))) {
+    dl->AddImage(g_cache.tex.ref(), min, max);
   } else {
-    dl->AddRectFilled(min, max, t.bg);
+    dl->AddRectFilled(min, max, tokens().bg);
   }
   // DecorationOverlay: fixed, full window, z-index -1, pointer-events none: over
   // the body background, under everything else.
-  if (drawActiveThemeScene(dl, min, max) && g != nullptr) drawThemeGrade(dl, min, max, *g);
-  if (!full && g != nullptr && g->kind == ThemeKind::Effect) dl->AddRectFilled(min, max, setAlpha(t.bg, kSceneScrim));
-}
-
-void drawThemeGrade(ImDrawList* dl, ImVec2 min, ImVec2 max, const Gradient& g, float strength) {
-  const Grade* grade = gradeFor(g.id);
-  if (grade == nullptr) return;
-  const ImU32 c = hex(grade->wash);
-  const ImU32 top = setAlpha(c, std::min(0.9f, grade->washTop * strength));
-  const ImU32 bottom = setAlpha(c, std::min(0.9f, grade->washBottom * strength));
-  dl->AddRectFilledMultiColor(min, max, top, top, bottom, bottom);
+  drawActiveThemeScene(dl, min, max);
 }
 
 void drawThemeSwatch(ImDrawList* dl, ImVec2 min, ImVec2 max, const Gradient& g) {

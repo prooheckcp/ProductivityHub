@@ -958,10 +958,10 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
   const float boxH = std::clamp(g_ed.contentH + 28 + 2, 320.0f, std::max(320.0f, std::floor(vh * 0.66f)));
   const ImVec2 ba(o.x, y), bb(o.x + width, y + boxH);
   // The page: a glass card; a note colour (user data) washes over it, lighter
-  // on dark chrome so the light text stays readable.
+  // on the dark interface so the light text stays readable.
   glassPanel(pdl, ba, bb);
   if (g_ed.color) {
-    pdl->AddRectFilled(ba, bb, setAlpha(hex(*g_ed.color), t.dark ? 0.22f : 0.62f), t.radiusLg);
+    pdl->AddRectFilled(ba, bb, setAlpha(hex(*g_ed.color), t.dark ? 0.22f : 0.34f), t.radiusLg);
     pdl->AddRect(ba, bb, t.glassBorder, t.radiusLg, 1.0f);
   }
   ImGui::SetCursorScreenPos(ba);

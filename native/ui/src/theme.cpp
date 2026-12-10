@@ -1,10 +1,10 @@
 // Tokens and the ImGui style for the reskin (native/DESIGN.md). The theme
 // table and the background drawing live in backgrounds.cpp.
 //
-// Linear / Raycast style on every theme: a flat near-black canvas, solid panels
-// with 1px white hairlines, dense type in cool greys, one calm accent derived
-// from the theme (its hue, toned down). Themes show as a quiet glow on the
-// canvas (backgrounds.cpp).
+// Linear / Raycast style: flat near-solid panels with 1px hairlines, dense type
+// in cool greys, one calm accent derived from the theme (its hue, toned). The
+// theme's background shows at full strength (backgrounds.cpp); the interface is
+// light on light themes and dark on the rest (themeIsLight, Gradient::tone).
 #include "shiba/ui/theme.hpp"
 
 #include <imgui_internal.h>
@@ -120,7 +120,7 @@ void applyImGuiStyle(const Tokens& t) {
   s.AntiAliasedFill = true;
 
   auto c = [](ImU32 col) { return ImGui::ColorConvertU32ToFloat4(col); };
-  const ImU32 ink = t.dark ? IM_COL32_WHITE : rgba(10, 14, 24);
+  const ImU32 ink = t.ink;
   ImVec4* k = s.Colors;
   k[ImGuiCol_Text] = c(t.textPrimary);
   k[ImGuiCol_TextDisabled] = c(t.textTertiary);
@@ -180,48 +180,64 @@ float luminance(ImU32 c) {
          0.0722f * channelLinear((c >> IM_COL32_B_SHIFT) & 0xFF);
 }
 
+bool themeIsLight(const Gradient& g) {
+  if (g.tone != ThemeTone::Auto) return g.tone == ThemeTone::Light;
+  return (luminance(g.stops[0]) + luminance(g.stops[1])) * 0.5f > 0.5f;
+}
+
 void applyTheme(const Gradient& g, const std::optional<std::string>& textColor) {
   Tokens t;
   t.gradient = &g;
-  // Dark chrome on every theme. `dark` stays a field so code that still branches
-  // on it takes the dark side.
-  constexpr bool dark = true;
+  // The theme's background shows at full strength behind the interface; the
+  // interface goes light on light themes and dark on the rest (themeIsLight).
+  const bool dark = !themeIsLight(g);
   t.dark = dark;
   const ImU32 white = IM_COL32_WHITE;
-  const ImU32 ink = white;                    // neutral used for translucent fills
+  const ImU32 black = IM_COL32_BLACK;
+  const ImU32 ink = dark ? white : black;  // neutral the translucent fills are made of
+  t.ink = ink;
   const ImU32 shadowInk = rgba(0, 0, 0);
-  // Flat surfaces (Linear / Raycast): a near-black canvas, solid panels a step
-  // lighter, a sidebar a step darker, 1px white hairlines.
-  const ImU32 canvas = hex("#0d0e11");
-  const ImU32 card = hex("#141519");
-  const ImU32 raised = hex("#1a1b1f");
-  const ImU32 chrome = hex("#0a0b0d");
+  // Flat surfaces (Linear / Raycast). Cards and the sidebar are near-solid (a
+  // trace of the theme shows at ~6-8%), raised panels fully solid.
+  //   dark:  card #141519, raised #1a1b1f, sidebar #0a0b0d, white hairlines
+  //   light: card white,   raised white,   sidebar #f7f8fa, black hairlines
+  const ImU32 cardSolid = dark ? hex("#141519") : hex("#ffffff");
+  const ImU32 card = setAlpha(cardSolid, 0.94f);
+  const ImU32 raised = dark ? hex("#1a1b1f") : hex("#ffffff");
+  const ImU32 chrome = dark ? setAlpha(hex("#0a0b0d"), 0.93f) : setAlpha(hex("#f7f8fa"), 0.92f);
   const ImU32 onAccentDark = hex("#0b0c0f");  // label colour on light accents
 
   // ---- UI accent ----
-  // The theme's lead colour (the first stop where it reads on a dark panel;
-  // otherwise the closest colour of the theme that does), then toned down to a
-  // Linear-like calm accent: OKLCH chroma capped at 0.14 and lightness held in
-  // 0.58-0.70, so every theme keeps its hue but none shouts.
+  // The theme's lead colour (its first stop, or the closest colour of the theme
+  // that is not a near-neutral or vanishing on the panel), toned in OKLCH so it
+  // stays calm: dark UI lightness 0.58-0.70 / chroma <= 0.14 (Linear's #5e6ad2
+  // territory); light UI lightness 0.45-0.55 / chroma <= 0.15 so it reads on white.
   ImU32 accent = g.stops[0];
   const float la = luminance(accent), lc = luminance(g.contrast);
   bool neutral = false;
-  if (la > 0.8f) {
-    if (chroma(g.contrast) > 0.35f) accent = g.contrast;  // near-white stop with a coloured ink (Sakura)
-    else neutral = true;                                  // White
-  } else if (contrastRatio(accent, card) < 1.8f) {
-    if (lc > 0.3f && chroma(g.contrast) > 0.35f) accent = g.contrast;  // neon ink (Hacker, Space Invaders, Pac-Man)
-    else if (chroma(g.stops[1]) > 0.2f) accent = g.stops[1];         // coloured second stop (Midnight, Snow...)
-    else neutral = true;                                               // Dark
+  if (dark) {
+    if (la > 0.8f) {
+      if (chroma(g.contrast) > 0.35f) accent = g.contrast;  // near-white stop with a coloured ink (Sakura)
+      else neutral = true;                                  // White
+    } else if (contrastRatio(accent, cardSolid) < 1.8f) {
+      if (lc > 0.3f && chroma(g.contrast) > 0.35f) accent = g.contrast;  // neon ink (Hacker, Space Invaders, Pac-Man)
+      else if (chroma(g.stops[1]) > 0.2f) accent = g.stops[1];         // coloured second stop (Midnight, Snow...)
+      else neutral = true;                                               // Dark
+    }
+  } else if (chroma(accent) < 0.15f) {
+    if (chroma(g.contrast) > 0.35f) accent = g.contrast;            // Sakura: pale pink stop, deep pink ink
+    else if (chroma(g.stops[1]) > 0.2f) accent = g.stops[1];        // a coloured second stop
+    else neutral = true;                                             // White
   }
   if (neutral) {
-    accent = hex("#e2e4e9");  // a light neutral accent, Vercel-style
+    accent = dark ? hex("#e2e4e9") : hex("#1f2023");  // a neutral accent, Vercel-style
   } else {
     float L, C, H;
     toOklch(accent, L, C, H);
-    accent = fromOklch(std::clamp(L, 0.58f, 0.70f), std::min(C, 0.14f), H);
+    accent = dark ? fromOklch(std::clamp(L, 0.58f, 0.70f), std::min(C, 0.14f), H)
+                  : fromOklch(std::clamp(L, 0.45f, 0.55f), std::min(C, 0.15f), H);
   }
-  const ImU32 accent2 = mix(accent, IM_COL32_BLACK, 0.86f);
+  const ImU32 accent2 = mix(accent, black, 0.86f);
   // Label colour on the accent fill: white where it reads (>= 3:1), otherwise a
   // dark ink (the theme's own dark ink if it has one).
   ImU32 onAccent = white;
@@ -229,79 +245,92 @@ void applyTheme(const Gradient& g, const std::optional<std::string>& textColor) 
   t.accent = accent;
   t.accent2 = accent2;
   t.accentContrast = onAccent;
-  t.bg = canvas;
+  // Fallback fill behind everything while the background image is not ready
+  // (the theme's background normally covers it).
+  t.bg = dark ? hex("#0d0e11") : hex("#f4f5f7");
 
   // ---- text ----
   const bool customText = textColor.has_value() && !textColor->empty();
-  t.textPrimary = customText ? hex(*textColor) : hex("#eeeff1");
-  t.textSecondary = hex("#8a8f98");
-  t.textTertiary = hex("#5c6068");
-  // Text on the canvas reads like text on a panel: the canvas is near-black on
-  // every theme now. No text shadow.
-  t.onBgText = t.textPrimary;
-  t.onBgTextShadow = Shadow{0.0f, 0.0f, 0};
+  t.textPrimary = customText ? hex(*textColor) : (dark ? hex("#eeeff1") : hex("#1b1c1f"));
+  t.textSecondary = dark ? hex("#8a8f98") : hex("#6b6f76");
+  t.textTertiary = dark ? hex("#5c6068") : hex("#9a9ea6");
+  // Text straight on the theme's background (page titles, the home clock):
+  // white on the dark-UI themes (with a soft shadow, the backgrounds are often
+  // bright colour), near-black on the light ones.
+  t.onBgText = customText ? t.textPrimary : (dark ? hex("#ffffff") : hex("#1b1c1f"));
+  t.onBgTextShadow = dark ? Shadow{1.0f, 3.0f, rgba(0, 0, 0, 0.35f)} : Shadow{0.0f, 0.0f, 0};
 
-  // ---- status (tuned for dark) ----
-  t.danger = hex("#eb5757");
-  t.success = hex("#4cb782");
-  t.warning = hex("#f2994a");
-  t.dangerSoft = setAlpha(t.danger, 0.14f);
-  t.successSoft = setAlpha(t.success, 0.14f);
-  t.warningSoft = setAlpha(t.warning, 0.14f);
+  // ---- status ----
+  t.danger = dark ? hex("#eb5757") : hex("#d93636");
+  t.success = dark ? hex("#4cb782") : hex("#1f8a5b");
+  t.warning = dark ? hex("#f2994a") : hex("#c66a10");
+  t.dangerSoft = setAlpha(t.danger, dark ? 0.14f : 0.10f);
+  t.successSoft = setAlpha(t.success, dark ? 0.14f : 0.10f);
+  t.warningSoft = setAlpha(t.warning, dark ? 0.14f : 0.12f);
 
-  // ---- panels (the glass API now draws flat surfaces) ----
+  // ---- panels (the glass API draws flat surfaces) ----
   t.glassTint = card;
   t.glassTintRaised = raised;
   t.glassTintChrome = chrome;
   t.glassHighlight = setAlpha(white, 0.0f);  // no inner highlight (white kept for code that reads it as a colour)
-  t.glassBorder = setAlpha(white, 0.07f);
-  t.glassShadowNear = Shadow{1.0f, 2.0f, setAlpha(shadowInk, 0.24f)};
-  t.glassShadowFar = Shadow{6.0f, 20.0f, setAlpha(shadowInk, 0.32f)};
-  t.shadowLg = Shadow{12.0f, 40.0f, setAlpha(shadowInk, 0.48f)};
+  t.glassBorder = setAlpha(ink, dark ? 0.07f : 0.08f);
+  t.raisedBorder = setAlpha(ink, 0.09f);
+  if (dark) {
+    t.glassShadowNear = Shadow{1.0f, 2.0f, setAlpha(shadowInk, 0.24f)};
+    t.glassShadowFar = Shadow{6.0f, 20.0f, setAlpha(shadowInk, 0.32f)};
+    t.shadowLg = Shadow{12.0f, 40.0f, setAlpha(shadowInk, 0.48f)};
+    t.scrim = rgba(4, 5, 7, 0.62f);
+  } else {
+    t.glassShadowNear = Shadow{1.0f, 2.0f, setAlpha(shadowInk, 0.06f)};
+    t.glassShadowFar = Shadow{6.0f, 20.0f, setAlpha(shadowInk, 0.10f)};
+    t.shadowLg = Shadow{12.0f, 40.0f, setAlpha(shadowInk, 0.18f)};
+    t.scrim = rgba(12, 14, 18, 0.36f);
+  }
   t.shadowSm = t.glassShadowNear;
   t.shadowMd = t.glassShadowFar;
-  t.scrim = rgba(4, 5, 7, 0.62f);
 
-  // ---- fills (translucent white: they work on any surface) ----
+  // ---- fills (translucent ink: they work on any surface) ----
   t.hairline = setAlpha(ink, 0.06f);
   t.border = setAlpha(ink, 0.08f);
-  t.fillSubtle = setAlpha(ink, 0.04f);
-  t.fillHover = setAlpha(ink, 0.05f);
-  t.fillPressed = setAlpha(ink, 0.08f);
-  t.fillActive = setAlpha(ink, 0.06f);
-  t.borderHover = setAlpha(ink, 0.12f);
-  // Secondary buttons: a solid surface a touch lighter than a card, hairline border.
-  t.controlBg = hex("#18191d");
-  t.controlBgHover = hex("#1f2025");
-  // Inputs: a darker inset (translucent black, so it is darker on any surface).
-  t.inputBg = rgba(0, 0, 0, 0.24f);
-  t.inputBorder = setAlpha(ink, 0.08f);
-  t.inputBorderHover = setAlpha(ink, 0.14f);
+  t.fillSubtle = setAlpha(ink, dark ? 0.04f : 0.035f);
+  t.fillHover = setAlpha(ink, dark ? 0.05f : 0.04f);
+  t.fillPressed = setAlpha(ink, dark ? 0.08f : 0.07f);
+  t.fillActive = setAlpha(ink, dark ? 0.06f : 0.055f);
+  t.borderHover = setAlpha(ink, dark ? 0.12f : 0.14f);
+  // Secondary buttons: a solid surface + hairline border.
+  t.controlBg = dark ? hex("#18191d") : hex("#ffffff");
+  t.controlBgHover = dark ? hex("#1f2025") : hex("#f4f5f7");
+  // Inputs: an inset (translucent black, so it is darker than any surface).
+  t.inputBg = dark ? rgba(0, 0, 0, 0.24f) : rgba(0, 0, 0, 0.035f);
+  t.inputBorder = setAlpha(ink, dark ? 0.08f : 0.09f);
+  t.inputBorderHover = setAlpha(ink, dark ? 0.14f : 0.16f);
 
   // ---- accent derivatives ----
-  t.accentText = ensureContrast(accent, card, white, 4.5f);
-  t.accentSoft = setAlpha(accent, 0.16f);
-  t.accentSoftHover = setAlpha(accent, 0.24f);
-  t.focusRing = setAlpha(accent, 0.40f);
+  t.accentText = ensureContrast(accent, cardSolid, dark ? white : black, 4.5f);
+  t.accentSoft = setAlpha(accent, dark ? 0.16f : 0.12f);
+  t.accentSoftHover = setAlpha(accent, dark ? 0.24f : 0.18f);
+  t.focusRing = setAlpha(accent, dark ? 0.40f : 0.35f);
   {
-    // Text on the accent-soft pill: push accentText toward white until it reads
-    // at 4.5:1 on the hover (strongest) pill, and never dimmer than
+    // Text on the accent-soft pill: push accentText toward the ink until it
+    // reads at 4.5:1 on the hover (strongest) pill, and never weaker than
     // textSecondary, so a selected label never looks weaker than its neighbours.
     auto over = [](ImU32 fg, ImU32 bg) {
       const float a = static_cast<float>((fg >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;
       return mix(fg | IM_COL32_A_MASK, bg, a);
     };
-    const ImU32 pill = over(t.accentSoftHover, card);
-    ImU32 st = ensureContrast(t.accentText, pill, white, 4.6f);
-    for (int i = 1; i <= 20 && luminance(st) < luminance(t.textSecondary); ++i) st = mix(white, st, 0.05f);
+    const ImU32 pill = over(t.accentSoftHover, cardSolid);
+    const ImU32 toward = dark ? white : black;
+    ImU32 st = ensureContrast(t.accentText, pill, toward, 4.6f);
+    auto weaker = [&](ImU32 c) { return dark ? luminance(c) < luminance(t.textSecondary) : luminance(c) > luminance(t.textSecondary); };
+    for (int i = 1; i <= 20 && weaker(st); ++i) st = mix(toward, st, 0.05f);
     t.accentSoftText = st;
   }
 
   // ---- opaque surfaces (legacy and ImGui popups) ----
-  t.surface = card;
-  t.surfaceSunken = hex("#0f1013");
-  t.surfaceHover = hex("#1a1b1f");
-  t.surfaceActive = hex("#202126");
+  t.surface = cardSolid;
+  t.surfaceSunken = dark ? hex("#0f1013") : hex("#f4f5f7");
+  t.surfaceHover = dark ? hex("#1a1b1f") : hex("#f4f5f7");
+  t.surfaceActive = dark ? hex("#202126") : hex("#eceef1");
   t.cardBorder = t.glassBorder;
 
   // ---- radii and control sizes (denser) ----

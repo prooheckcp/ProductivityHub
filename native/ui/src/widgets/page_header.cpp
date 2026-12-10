@@ -92,8 +92,12 @@ void pageHeader(const std::string& title, const std::string& subtitle, const std
   title_.color = t.onBgText;
   title_.wrap = true;
   title_.wrapWidth = leftW;
-  title_.shadow = t.gradient != nullptr && t.gradient->kind == ThemeKind::Effect;
-  TextStyle sub{13.0f, 400, t.textSecondary, 1.5f, true, leftW, false, 0.0f, title_.shadow};
+  // The header sits straight on the theme's background (full strength): the
+  // on-background ink, with its soft shadow on the dark interface (white text on
+  // colour), the subtitle the same ink at 75%.
+  title_.shadow = t.dark;
+  TextStyle sub{13.0f, 400, t.onBgText, 1.5f, true, leftW, false, 0.0f, title_.shadow};
+  sub.opacity = 0.75f;
 
   // Glow behind the header text (and the actions block), drawn first so the
   // text lands on top. Sizes are measured up front; the actions use last

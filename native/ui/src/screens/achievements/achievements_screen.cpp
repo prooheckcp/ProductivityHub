@@ -156,8 +156,8 @@ void drawAchievements(const Route&) {
     for (const AchievementSummary& s : summaries)
       if (s.category == section.key) items.push_back(&s);
     if (items.empty()) continue;
-    // .achievements-section__title: small caps on the canvas (animated themes
-    // sit under a scrim, so plain text reads).
+    // .achievements-section__title: small caps straight on the theme's
+    // background: the on-background ink at 75% (with its shadow on dark UI).
     {
       ImGuiWindow* window = ImGui::GetCurrentWindow();
       const TextStyle& ls = t.type.label;
@@ -165,7 +165,9 @@ void drawAchievements(const Route&) {
       const ImVec2 p = window->DC.CursorPos;
       const float padY = space::x0_5;
       TextStyle lt = ls;
-      lt.color = t.textSecondary;
+      lt.color = t.onBgText;
+      lt.opacity = 0.75f;
+      lt.shadow = t.dark;
       drawText(window->DrawList, ImVec2(p.x, p.y + padY), section.title, lt);
       ImGui::Dummy(ImVec2(std::round(ts.x), std::round(ts.y + 2 * padY)));
     }

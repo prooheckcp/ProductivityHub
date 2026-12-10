@@ -43,19 +43,9 @@ AppBackgroundImage appBackgroundImage();
 // Incremented every time the cached image is re-rendered.
 uint64_t appBackgroundVersion();
 
-// True when drawAppBackground() paints the full wallpaper (wallpaper mode: the
-// interface is hidden); false for the quiet canvas (glow / scrimmed scene).
-// Part of the backdrop cache key (glass.cpp).
-bool appBackgroundFullStrength();
-
 struct Gradient;
-// A theme's static background (the same image the window uses: dark base, colour
-// glows, vignette, grain) in a small box: Settings / onboarding swatches. Cached
+// A theme's static background (the same image the window uses) in a small box: Settings / onboarding swatches. Cached
 // per theme.
 void drawThemeSwatch(ImDrawList* dl, ImVec2 min, ImVec2 max, const Gradient& g);
-// The dark grade bright animated themes get over their scene (a no-op for the
-// others). drawAppBackground() applies it; swatches apply it over their preview
-// with `strength` > 1 (the preview paints its own undimmed sky).
-void drawThemeGrade(ImDrawList* dl, ImVec2 min, ImVec2 max, const Gradient& g, float strength = 1.0f);
 
 }  // namespace shiba::ui

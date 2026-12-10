@@ -186,7 +186,7 @@ void endModal() {
     st.footerH = 0;
   }
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddRect(f.panel.Min, f.panel.Max, detail::styleAlpha(setAlpha(IM_COL32_WHITE, 0.09f)), kRadius, 1.0f);
+  dl->AddRect(f.panel.Min, f.panel.Max, detail::styleAlpha(tokens().raisedBorder), kRadius, 1.0f);
 
   // Escape (topmost modal only) and a mouse-down on the backdrop close it.
   const bool topmost = ImGui::GetTopMostPopupModal() == ImGui::GetCurrentWindow();

@@ -84,7 +84,7 @@ bool button(std::string_view label, const ButtonOptions& o) {
       dl->AddRectFilled(min, max, withAlpha(t.dangerSoft, (0.7f + 0.6f * in.hover) * alpha), kRadius);
       if (in.press > 0) dl->AddRectFilled(min, max, withAlpha(t.fillPressed, in.press * alpha), kRadius);
       dl->AddRect(min, max, setAlpha(t.danger, (0.28f + 0.14f * in.hover) * alpha), kRadius, 1.0f);
-      textCol = withAlpha(mix(IM_COL32_WHITE, t.danger, 0.12f), alpha);
+      textCol = withAlpha(mix(t.ink, t.danger, t.dark ? 0.12f : 0.06f), alpha);
       break;
     }
     case ButtonVariant::Secondary: {

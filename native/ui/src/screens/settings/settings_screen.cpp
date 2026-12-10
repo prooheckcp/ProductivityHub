@@ -347,8 +347,8 @@ void appearanceCard() {
   const float top = ImGui::GetCursorScreenPos().y;
   sectionTitle(IconId::Palette, 16.0f, tr("settings.appearance"));
   sectionDescription(
-      "Your theme sets the accent colour and a quiet glow behind the interface. The previews below show the full "
-      "wallpaper, which you see when you hide the interface (the eye button on Home).");
+      "Your theme sets the background and the accent colour. The interface switches to light or dark to match it: "
+      "light on bright themes, dark on the rest.");
 
   const std::vector<const Gradient*> colors = colorGradients(), effects = effectGradients();
   const std::string current = app().backgroundGradient().id;

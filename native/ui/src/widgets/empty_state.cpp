@@ -60,8 +60,11 @@ void emptyState(const std::string& title, const std::string& description, const 
   const float bottom = ImGui::GetItemRectMax().y + 56.0f;
   split.SetCurrentChannel(window->DrawList, 0);
   const ImVec2 max(start.x + avail, bottom);
-  // Quiet well: a faint fill and a dashed hairline outline.
-  window->DrawList->AddRectFilled(start, max, setAlpha(IM_COL32_WHITE, 0.02f), t.radiusLg);
+  // Quiet well: the card surface (so it reads straight on a full-strength
+  // theme background too; inside a card it is the same colour), a faint ink
+  // fill and a dashed hairline outline.
+  window->DrawList->AddRectFilled(start, max, t.glassTint, t.radiusLg);
+  window->DrawList->AddRectFilled(start, max, setAlpha(t.ink, 0.02f), t.radiusLg);
   detail::drawDashedRoundedRect(window->DrawList, start, max, t.radiusLg, t.border, 1.0f, 4.0f, 4.0f);
   split.Merge(window->DrawList);
   ImGui::PopID();

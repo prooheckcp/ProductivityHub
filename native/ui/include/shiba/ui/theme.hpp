@@ -18,6 +18,12 @@ namespace shiba::ui {
 
 enum class ThemeKind { Color, Effect };
 
+// Whether a theme gets the light or the dark interface. Auto (colour themes)
+// decides from the perceived luminance of the gradient stops; Light / Dark are
+// explicit choices (every animated theme, and colour themes where the luminance
+// rule picks wrong). See themeIsLight() and the table in DESIGN.md.
+enum class ThemeTone { Auto, Light, Dark };
+
 // theme/themes/types.ts `Gradient`, minus the React decoration component.
 struct Gradient {
   std::string id;
@@ -30,6 +36,7 @@ struct Gradient {
   Background background;       // backgroundCss, or linear-gradient(135deg, stops)
   bool hasBackgroundCss;       // true when `background` came from backgroundCss
   ImU32 cardTint;              // --surface
+  ThemeTone tone = ThemeTone::Auto;  // light or dark interface (themeIsLight)
 };
 
 inline constexpr const char* kDefaultGradientId = "indigo";
@@ -43,6 +50,9 @@ std::string resolveGradientId(std::string_view id);
 // The gradient for an id (through the retirement map), or the first theme.
 const Gradient& getGradient(std::string_view id);
 bool isGradientUnlocked(const Gradient& g, const std::set<std::string>& unlockedAchievementIds);
+// True when the theme gets the light interface: its explicit `tone`, or for
+// Auto the mean relative luminance of its two stops above 0.5.
+bool themeIsLight(const Gradient& g);
 
 // Spacing scale (DESIGN.md "Spacing"): use these instead of literal gaps.
 namespace space {
@@ -109,7 +119,7 @@ struct Tokens {
   Shadow shadowMd;         // 0 10px 30px / 10%
 
   // ---- reskin additions (DESIGN.md) ----
-  bool dark = false;        // dark chrome: dark glass, light text
+  bool dark = false;        // dark interface (true) or light interface (false), from themeIsLight()
   float radiusXs = 6.0f;    // badges, tiny swatches
   float radiusXl = 20.0f;   // modals
   float controlH = 34.0f;   // button / input / select height
@@ -144,8 +154,11 @@ struct Tokens {
   // ---- polish additions (append only) ----
   ImU32 accentSoftText;     // text/icons on accentSoft / accentSoftHover: >= 4.5:1 (selected chip, active nav icon)
   // ---- flat skin additions (append only) ----
-  ImU32 fillActive;         // white 6%: active nav row, selected neutral row
-  ImU32 borderHover;        // white 12%: card / panel border on hover
+  ImU32 fillActive;         // ink 6%: active nav row, selected neutral row
+  ImU32 borderHover;        // ink 12-14%: card / panel border on hover
+  // ---- light / dark additions (append only) ----
+  ImU32 raisedBorder;       // ink 9%: hairline of raised panels (menus, toasts, modals)
+  ImU32 ink;                // the opaque neutral the translucent fills are made of: white (dark UI) or black (light UI)
 };
 
 // Recomputes the tokens and the ImGui style for a theme (and the optional

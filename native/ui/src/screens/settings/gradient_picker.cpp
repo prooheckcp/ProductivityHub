@@ -219,7 +219,6 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
       const int vtxFill = dl->VtxBuffer.Size;
       drawThemeSwatch(dl, min, max, g);
       if (hasPreview) paintThemePreview(g.id, dl, min, max);
-      drawThemeGrade(dl, min, max, g, 1.4f);
       if (!isUnlocked) filterVertexColors(dl, vtxFill, lockedFilter);
       if (!isUnlocked) dl->AddRectFilled(min, max, setAlpha(t.scrim, 0.18f));
       accounts::clipToRoundedRect(dl, mark, min, max, r);
@@ -236,11 +235,11 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
         ls.size = 8.0f;
         ls.letterSpacing = 0.4f;
         ls.lineHeight = 1.5f;
-        ls.color = setAlpha(t.dark ? t.textPrimary : t.glassHighlight, 1.0f);
+        ls.color = IM_COL32_WHITE;  // on the dark pill below, over the art (any theme)
         const float tw = textSize(live, ls).x;
         const ImVec2 lmin(min.x + 4, min.y + 4), lmax(std::round(lmin.x + 6 + 5 + 4 + tw + 6), lmin.y + 4 + lineBox(ls));
-        dl->AddRectFilled(lmin, lmax, setAlpha(t.scrim, 0.42f), (lmax.y - lmin.y) * 0.5f);
-        dl->AddCircleFilled(ImVec2(lmin.x + 6 + 2.5f, (lmin.y + lmax.y) * 0.5f), 2.5f, t.dark ? t.success : mix(t.success, t.glassHighlight | IM_COL32_A_MASK, 0.35f));
+        dl->AddRectFilled(lmin, lmax, rgba(4, 5, 7, 0.45f), (lmax.y - lmin.y) * 0.5f);
+        dl->AddCircleFilled(ImVec2(lmin.x + 6 + 2.5f, (lmin.y + lmax.y) * 0.5f), 2.5f, hex("#4cb782"));
         drawText(dl, ImVec2(lmin.x + 6 + 5 + 4, lmin.y + 2), live, ls);
       }
       if (isActive) {

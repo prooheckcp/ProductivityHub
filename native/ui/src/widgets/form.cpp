@@ -98,9 +98,9 @@ bool toggle(const char* idStr, bool* on) {
   const detail::Interaction in = detail::interaction(id, hovered, held);
   const float r = (bb.Max.y - bb.Min.y) * 0.5f;
   // Off: a flat track with a hairline; on: the accent.
-  dl->AddRectFilled(bb.Min, bb.Max, setAlpha(IM_COL32_WHITE, 0.10f + 0.04f * in.hover), r);
+  dl->AddRectFilled(bb.Min, bb.Max, setAlpha(t.ink, (t.dark ? 0.10f : 0.12f) + 0.04f * in.hover), r);
   if (onT > 0) fillAccentSheen(dl, bb.Min, bb.Max, r, onT);
-  dl->AddRect(bb.Min, bb.Max, setAlpha(IM_COL32_WHITE, 0.06f * (1.0f - onT)), r, 1.0f);
+  dl->AddRect(bb.Min, bb.Max, setAlpha(t.ink, 0.06f * (1.0f - onT)), r, 1.0f);
   // Knob: white, faint shadow; stretches a little while pressed.
   const float knob = 16.0f, inset = 2.0f, stretch = 3.0f * in.press;
   const float travel = (bb.Max.x - bb.Min.x) - knob - 2 * inset - stretch;
@@ -139,6 +139,8 @@ bool segmented(const char* idStr, int* current, const std::vector<std::string>& 
   ImGui::PushID(idStr);
   ImDrawList* dl = window->DrawList;
   // Sunken track.
+  // Track: the card surface under the inset, so it reads on the theme background too.
+  dl->AddRectFilled(bb.Min, bb.Max, t.glassTint, t.radiusMd);
   dl->AddRectFilled(bb.Min, bb.Max, t.inputBg, t.radiusMd);
   dl->AddRect(bb.Min, bb.Max, t.inputBorder, t.radiusMd, 1.0f);
   // The selected segment: a flat lighter fill with a hairline, sliding (180ms).
@@ -190,6 +192,8 @@ bool tabs(const char* idStr, int* current, const std::vector<std::string>& items
   const ImVec2 start = window->DC.CursorPos;
   const ImRect bb(start, ImVec2(start.x + w, start.y + tabH + 8));
   ImDrawList* dl = window->DrawList;
+  // Track: the card surface under the inset, so it reads on the theme background too.
+  dl->AddRectFilled(bb.Min, bb.Max, t.glassTint, t.radiusMd + 2.0f);
   dl->AddRectFilled(bb.Min, bb.Max, t.inputBg, t.radiusMd + 2.0f);
   dl->AddRect(bb.Min, bb.Max, t.inputBorder, t.radiusMd + 2.0f, 1.0f);
   const float tabW = (w - 8) / static_cast<float>(items.size());

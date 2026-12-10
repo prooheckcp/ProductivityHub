@@ -1,10 +1,12 @@
 # Shiba Track native: design system (Linear / Raycast skin)
 
-The look every screen uses: **flat near-black surfaces, a sidebar attached to the
-window edge, 1px hairline borders instead of glass, small dense text, one calm
-accent.** Themes show as a quiet glow on the canvas (animated themes keep
-animating under a dark scrim); hiding the interface (the eye toggle on Home)
-shows the full wallpaper. **Layout and behaviour do not change**: same screens,
+The look every screen uses: **flat near-solid surfaces, a sidebar attached to
+the window edge, 1px hairline borders instead of glass, small dense text, one
+calm accent.** The theme's background shows **at full strength** behind the
+interface (colour themes their own gradient, animated themes their scene), and
+the interface goes **light on light themes and dark on the rest**, automatically
+(no user switch). Hiding the interface (the eye toggle on Home) shows the same
+background alone. **Layout and behaviour do not change**: same screens,
 regions, controls and order. Only the look changes.
 
 Everything here is in code. Read the headers, they are short:
@@ -27,36 +29,93 @@ code.** Use `tokens()`, `tokens().type.*`, `space::*`, `glassPanel` /
 the same way the recipes do (read `ui/src/widgets/recipes.cpp`).
 
 (The API keeps its "glass" names (`glassPanel`, `GlassLevel`, `glassTint*`) so
-no call site had to change; they now draw solid surfaces.)
+no call site had to change; they now draw flat, near-solid surfaces.)
 
 ---
 
-## 1. Canvas, sidebar and themes
+## 1. Background, light / dark, sidebar
 
-**Canvas.** `t.bg` = `#0d0e11`, the same on every theme.
+**Background** (`backgrounds.cpp`): one image per theme, at full strength,
+rendered on the CPU at window size and cached; animated scenes draw over it.
 
-- **Colour themes** (interface shown): the flat canvas plus a soft glow in the
-  theme's first two hues near the top (OKLab blend ~17% / ~12% at the glow
-  centres, which sit just above the window's top edge at 46% and 90% of the
-  width) and a faint third one at the bottom right (~6%), with light grain as
-  dither (`renderQuiet` in `backgrounds.cpp`; static, cached at window size).
-- **Animated themes** (interface shown): the scene keeps animating (with its
-  night grade for the bright scenes) under a canvas-coloured scrim at 70%
-  (`kSceneScrim`), so it reads as ambience.
-- **Wallpaper mode** (`app().wallpaperOnly`, the eye toggle): the full
-  wallpaper as before (deep glows, vignette, grain; scenes at full strength).
-  `appBackgroundFullStrength()` reports the mode; the backdrop cache keys on it.
-- **Swatches** (Settings, onboarding) show the full wallpaper of each theme.
+- **Colour themes**: the theme's own gradient (its two stops at 135deg, or its
+  CSS background for Rainbow), the body's 8% black wash, a light vignette and
+  grain as dither.
+- **Animated themes**: the scene's sky plus its soft colour fields, then the
+  scene, ungraded and unscrimmed.
+- **Wallpaper mode** (`app().wallpaperOnly`, the eye toggle): the same
+  background with the interface hidden.
+- **Swatches** (Settings, onboarding) show each theme's background.
+
+**Light or dark interface** (`themeIsLight(g)` in `theme.cpp`, `Gradient::tone`
+in `theme.hpp`, the `kTones` table in `backgrounds.cpp`). It is data, not a
+per-screen heuristic:
+
+- Colour themes are `ThemeTone::Auto`: light when the mean relative luminance
+  of the two stops is above 0.5 (only White and Yellow today). Set `tone` on a
+  colour theme to override the rule where it picks wrong (none need it now).
+- Animated themes all have an explicit `tone`, chosen from how the scene looks
+  behind the interface (day scenes light, night / deep scenes dark).
+
+`tokens().dark` is real: `true` on the dark interface, `false` on the light
+one. Prefer the tokens (`ink`, `fill*`, `border*`, `text*`, `onBgText`) over
+branching; branch on `t.dark` only for a value with no token (and never on
+theme ids). `t.ink` is the opaque neutral the translucent fills are made of
+(white on dark, black on light): use `setAlpha(t.ink, a)` instead of a literal
+white or black overlay. Fills over the accent or over photos (hover lightening
+on a primary button, an image scrim) may stay literal white / black.
+
+| Theme | Kind | Interface | How decided | Accent | Label on accent |
+|---|---|---|---|---|---|
+| indigo | colour | dark | luminance 0.19 | `#6871cd` | `#ffffff` |
+| ocean | colour | dark | luminance 0.31 | `#27b0cb` | `#0b0c0f` |
+| sunset | colour | dark | luminance 0.29 | `#e3804b` | `#0b0c0f` |
+| pink | colour | dark | luminance 0.19 | `#d16996` | `#ffffff` |
+| grape | colour | dark | luminance 0.20 | `#9b70cc` | `#ffffff` |
+| gold | colour | dark | luminance 0.33 | `#d58d25` | `#0b0c0f` |
+| yellow | colour | **light** | luminance 0.69 | `#827113` | `#ffffff` |
+| green | colour | dark | luminance 0.29 | `#56b66d` | `#0b0c0f` |
+| midnight | colour | dark | luminance 0.07 | `#6770cb` | `#ffffff` |
+| dark | colour | dark | luminance 0.03 | `#e2e4e9` | `#0b0c0f` |
+| white | colour | **light** | luminance 0.88 | `#1f2023` | `#ffffff` |
+| rainbow | colour | dark | luminance 0.26 | `#e7767b` | `#0b0c0f` |
+| forest | animated | **light** | explicit (scene) | `#0a883d` | `#ffffff` |
+| doge | animated | **light** | explicit (scene) | `#847015` | `#ffffff` |
+| sakura | animated | **light** | explicit (scene) | `#b44367` | `#ffffff` |
+| underwater | animated | dark | explicit (scene) | `#1ab1cb` | `#0b0c0f` |
+| snow | animated | dark | explicit (scene) | `#5b7bac` | `#ffffff` |
+| summer | animated | **light** | explicit (scene) | `#1c7ca1` | `#ffffff` |
+| hacker | animated | dark | explicit (scene) | `#51b770` | `#0b0c0f` |
+| antigravity | animated | dark | explicit (scene) | `#8067c4` | `#ffffff` |
+| aquarium | animated | dark | explicit (scene) | `#37b0c5` | `#0b0c0f` |
+| blizzard | animated | dark | explicit (scene) | `#5b7bac` | `#ffffff` |
+| spaceinvaders | animated | dark | explicit (scene) | `#3db87e` | `#0b0c0f` |
+| flappybird | animated | **light** | explicit (scene) | `#00818a` | `#ffffff` |
+| pacman | animated | dark | explicit (scene) | `#b49f17` | `#0b0c0f` |
+| platformer | animated | **light** | explicit (scene) | `#3476b0` | `#ffffff` |
+| tokyo | animated | dark | explicit (scene) | `#d68c28` | `#0b0c0f` |
+
+Locked themes resolve to the default (indigo) until their achievement is
+unlocked.
+
+**Text on the background** (page titles and subtitles, the home clock,
+achievements section labels, the calendar's month title): `t.onBgText` (white on
+the dark interface with `onBgTextShadow` 0 1px 3px black 35%; `#1b1c1f` on the
+light one, no shadow), secondary lines the same ink at 75% opacity. Animated
+themes also get `pageHeader`'s soft legibility glow behind the header. Anything
+else that sits straight on the background must bring its own surface: the
+empty state and the segmented / tabs tracks paint `glassTint` under themselves
+for that reason.
 
 **Sidebar** (`sidebar.cpp`): attached at x = 0, full window height,
-`kSidebarWidth` 220, `kSidebarInset` 0. Solid `glassTintChrome` (`#0a0b0d`,
-a step darker than the canvas) with a 1px right hairline (`glassBorder`, white
-7%). Brand row at y 48 (the macOS traffic lights sit at x 19-73, y 18-34 in
+`kSidebarWidth` 220, `kSidebarInset` 0. `glassTintChrome` (dark `#0a0b0d` at
+93%, light `#f7f8fa` at 92%: a trace of the theme shows through) with a 1px
+right hairline (`glassBorder`). Brand row at y 48 (the macOS traffic lights sit at x 19-73, y 18-34 in
 the 52pt unified toolbar band, inside the sidebar's top). Nav rows: 30px high,
 13px text (450, active 550), 16px icons in muted grey, radius 6, 8px side
 padding; sub-rows 28px, 12.5px text, 14px icons, indented 22px. Active row:
-`fillActive` (white 6%) + `textPrimary` text and icon; hover: `fillSubtle`
-(white 4%). An open section whose child is active gets primary text but no
+`fillActive` (ink 6%) + `textPrimary` text and icon; hover: `fillSubtle`
+(ink 4%). An open section whose child is active gets primary text but no
 fill (the child row carries it). Settings row and the user chip (26px avatar,
 40px button) sit at the bottom under hairlines.
 
@@ -71,113 +130,78 @@ macOS. Only the `##sidebar` root window drags.
 hidden the content starts at x 40, y 60 (below the toolbar band, clear of the
 traffic lights and the 32x28 show-sidebar button at x 88, y 12).
 
-`tokens().dark` is always `true`. It stays in the struct so older code that
-branches on it takes the dark side; **new code must not branch on it** (or on
-theme ids). If something must look different per theme, derive it from
-`accent` / `gradient->stops`.
-
-Text on the canvas (page titles, the home clock) uses `t.onBgText`, which is
-now `textPrimary`; `onBgTextShadow` is transparent (no text shadows).
-
 ## 2. Colour tokens
 
-`const Tokens& t = tokens();` All values below are what `applyTheme()` computes.
+`const Tokens& t = tokens();` All values below are what `applyTheme()` computes,
+for the dark interface and the light one.
 
 ### Surfaces
 
-| Token | Value | Use |
-|---|---|---|
-| `bg` | `#0d0e11` | the canvas |
-| `glassTint` (= `surface`) | `#141519` | cards, panels (`GlassLevel::Card`), ImGui popups |
-| `glassTintRaised` | `#1a1b1f` | popovers, menus, toasts, modals, tooltips (`Raised`) |
-| `glassTintChrome` | `#0a0b0d` | the sidebar (`Chrome`) |
-| `controlBg` / `controlBgHover` | `#18191d` / `#1f2025` | secondary buttons, selected segment |
-| `inputBg` | black 24% (a darker inset on any surface) | inputs, selects, segmented/tabs track |
-| `surfaceSunken` / `surfaceHover` / `surfaceActive` | `#0f1013` / `#1a1b1f` / `#202126` | legacy opaque fills |
-| `scrim` | `rgba(4,5,7,.62)` | modal backdrop (ImGui `ModalWindowDimBg`) |
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `bg` | `#0d0e11` | `#f4f5f7` | fallback fill while the background image is not ready |
+| `glassTint` | `#141519` at 94% | white at 94% | cards, panels (`GlassLevel::Card`) |
+| `surface` | `#141519` | `#ffffff` | the opaque card colour: ImGui popups, contrast reference |
+| `glassTintRaised` | `#1a1b1f` | `#ffffff` | popovers, menus, toasts, modals, tooltips (`Raised`, opaque) |
+| `glassTintChrome` | `#0a0b0d` at 93% | `#f7f8fa` at 92% | the sidebar (`Chrome`) |
+| `controlBg` / `controlBgHover` | `#18191d` / `#1f2025` | `#ffffff` / `#f4f5f7` | secondary buttons, selected segment |
+| `inputBg` | black 24% | black 3.5% | inputs, selects, segmented/tabs track (an inset on any surface) |
+| `surfaceSunken` / `surfaceHover` / `surfaceActive` | `#0f1013` / `#1a1b1f` / `#202126` | `#f4f5f7` / `#f4f5f7` / `#eceef1` | legacy opaque fills |
+| `scrim` | `rgba(4,5,7,.62)` | `rgba(12,14,18,.36)` | modal backdrop (ImGui `ModalWindowDimBg`) |
 
-### Lines and fills (translucent white: they work on any surface)
+### Lines and fills (translucent `ink`: white on dark, black on light)
 
-| Token | Value | Use |
-|---|---|---|
-| `glassBorder` (= `cardBorder`) | white 7% | the 1px hairline of every card / panel / the sidebar edge |
-| `borderHover` | white 12% | a card's hairline on hover (cards with `lift`, or `GlassStyle::elevation`) |
-| `hairline` | white 6% | separators, list dividers |
-| `border` | white 8% | control outlines, table borders, chips |
-| `inputBorder` / `inputBorderHover` | white 8% / 14% | input outline |
-| `fillSubtle` | white 4% | resting chips, badges, tracks, nav hover |
-| `fillHover` | white 5% | hover pill (rows, ghost buttons, icon buttons) |
-| `fillActive` | white 6% | active nav row, selected neutral row (list rows, note list, menus) |
-| `fillPressed` | white 8% | pressed overlay |
-| `glassHighlight` | white 0% | the old inner top highlight, now off (the colour is still white for code that reads it with `setAlpha`) |
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `ink` | white | black | what the fills below are made of; `setAlpha(t.ink, a)` for custom overlays |
+| `glassBorder` (= `cardBorder`) | 7% | 8% | the 1px hairline of every card / panel / the sidebar edge |
+| `raisedBorder` | 9% | 9% | the hairline of raised panels and modals |
+| `borderHover` | 12% | 14% | a card's hairline on hover (cards with `lift`, or `GlassStyle::elevation`) |
+| `hairline` | 6% | 6% | separators, list dividers |
+| `border` | 8% | 8% | control outlines, table borders, chips, progress track |
+| `inputBorder` / `inputBorderHover` | 8% / 14% | 9% / 16% | input outline |
+| `fillSubtle` | 4% | 3.5% | resting chips, badges, tracks, nav hover |
+| `fillHover` | 5% | 4% | hover pill (rows, ghost buttons, icon buttons) |
+| `fillActive` | 6% | 5.5% | active nav row, selected neutral row (list rows, note list, menus) |
+| `fillPressed` | 8% | 7% | pressed overlay |
+| `glassHighlight` | white 0% | white 0% | the old inner top highlight, off (still white for code that reads it with `setAlpha`) |
 
 ### Text
 
-| Token | Value | Use |
-|---|---|---|
-| `textPrimary` | `#eeeff1` | titles, body, values (the user's text colour setting overrides it) |
-| `textSecondary` | `#8a8f98` | descriptions, meta, inactive nav labels, icons |
-| `textTertiary` | `#5c6068` | captions, placeholders, small-caps labels, chevrons |
-| `onBgText` | = `textPrimary` | text straight on the canvas |
-| `accentText` | accent lifted to 4.5:1 on `#141519` | links, accent icons, accent numbers |
-| `accentSoftText` | accentText lifted to 4.6:1 on `accentSoftHover` | text/icons on accent-soft pills |
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `textPrimary` | `#eeeff1` | `#1b1c1f` | titles, body, values (the user's text colour setting overrides it) |
+| `textSecondary` | `#8a8f98` | `#6b6f76` | descriptions, meta, inactive nav labels, icons |
+| `textTertiary` | `#5c6068` | `#9a9ea6` | captions, placeholders, small-caps labels, chevrons |
+| `onBgText` | `#ffffff` + shadow | `#1b1c1f` | text straight on the background (section 1) |
+| `accentText` | accent lifted to 4.5:1 on the card (toward white) | accent darkened to 4.5:1 on white | links, accent icons, accent numbers |
+| `accentSoftText` | accentText at 4.6:1 on `accentSoftHover` | same, toward black | text/icons on accent-soft pills |
 
 ### Accent (one per theme)
 
-| Token | Value | Use |
-|---|---|---|
-| `accent` | the theme's lead colour, toned (below) | primary buttons, progress, toggles, charts, focus |
-| `accent2` | `accent` 14% darker | the far end of `fillAccentGradient` (charts) |
-| `accentContrast` | white where it reaches 3:1 on `accent`, else a dark ink | label/icon colour on the accent |
-| `accentSoft` / `accentSoftHover` | accent 16% / 24% | selected chips, accent icon squares, selected options |
-| `focusRing` | accent 40% | 2px focus ring outside inputs/selects |
-
-Accent rule (`applyTheme`): pick the theme's lead colour (the first stop; a
-coloured ink for near-white stops like Sakura; a neon ink or the coloured
-second stop where the first stop vanishes on a dark panel; a light neutral
-`#e2e4e9` for White and Dark), then tone it in OKLCH: chroma capped at 0.14,
-lightness held in 0.58-0.70. Every theme keeps its hue, none shouts (the
-indigo default lands near Linear's `#5e6ad2`). Resolved values:
-
-| Theme | accent | label on accent | accentText |
+| Token | Dark | Light | Use |
 |---|---|---|---|
-| indigo | `#6871cd` | `#ffffff` | `#7078d0` |
-| ocean | `#27b0cb` | `#0b0c0f` | `#27b0cb` |
-| sunset | `#e3804b` | `#0b0c0f` | `#e3804b` |
-| pink | `#d16996` | `#ffffff` | `#d16996` |
-| grape | `#9b70cc` | `#ffffff` | `#9b70cc` |
-| gold | `#d58d25` | `#0b0c0f` | `#d58d25` |
-| yellow | `#b69e16` | `#422006` | `#b69e16` |
-| green | `#56b66d` | `#0b0c0f` | `#56b66d` |
-| midnight | `#6770cb` | `#ffffff` | `#6f77ce` |
-| dark | `#e2e4e9` | `#0b0c0f` | `#e2e4e9` |
-| white | `#e2e4e9` | `#1f2937` | `#e2e4e9` |
-| rainbow | `#e7767b` | `#0b0c0f` | `#e7767b` |
-| forest | `#56b66d` | `#0b0c0f` | `#56b66d` |
-| doge | `#b49e41` | `#4a2e00` | `#b49e41` |
-| sakura | `#bb5171` | `#ffffff` | `#c2627f` |
-| underwater | `#1ab1cb` | `#0b0c0f` | `#1ab1cb` |
-| snow | `#5b7bac` | `#ffffff` | `#6382b0` |
-| summer | `#53aad1` | `#7a2e0e` | `#53aad1` |
-| hacker | `#51b770` | `#0b0c0f` | `#51b770` |
-| antigravity | `#8067c4` | `#ffffff` | `#8d76ca` |
-| aquarium | `#37b0c5` | `#0b0c0f` | `#37b0c5` |
-| blizzard | `#5b7bac` | `#ffffff` | `#6382b0` |
-| spaceinvaders | `#3db87e` | `#0b0c0f` | `#3db87e` |
-| flappybird | `#3cb1bb` | `#0d3b2e` | `#3cb1bb` |
-| pacman | `#b49f17` | `#0b0c0f` | `#b49f17` |
-| platformer | `#63a4e1` | `#112233` | `#63a4e1` |
-| tokyo | `#d68c28` | `#0b0c0f` | `#d68c28` |
+| `accent` | lead colour, OKLCH L 0.58-0.70, C <= 0.14 | lead colour, OKLCH L 0.45-0.55, C <= 0.15 | primary buttons, progress, toggles, charts, focus |
+| `accent2` | `accent` 14% darker | same | the far end of `fillAccentGradient` (charts) |
+| `accentContrast` | white where it reaches 3:1 on `accent`, else a dark ink | same | label/icon colour on the accent |
+| `accentSoft` / `accentSoftHover` | accent 16% / 24% | accent 12% / 18% | selected chips, accent icon squares, selected options |
+| `focusRing` | accent 40% | accent 35% | 2px focus ring outside inputs/selects |
 
-Locked themes resolve to the default until their achievement is unlocked.
+Accent rule (`applyTheme`): the theme's lead colour (its first stop; on the
+dark interface a coloured ink for near-white stops like Sakura, a neon ink or
+the coloured second stop where the first stop vanishes on a dark panel; on the
+light interface the ink or the second stop when the first stop is near-neutral),
+then toned in OKLCH so every theme keeps its hue and none shouts. Neutral
+themes get a neutral accent: `#e2e4e9` on Dark, `#1f2023` on White. The
+per-theme results are in the table in section 1.
 
 ### Status
 
-| Token | Value | Soft variant (`*Soft`) |
-|---|---|---|
-| `danger` | `#eb5757` | 14% |
-| `success` | `#4cb782` | 14% |
-| `warning` | `#f2994a` | 14% |
+| Token | Dark | Light | Soft variant (`*Soft`) |
+|---|---|---|---|
+| `danger` | `#eb5757` | `#d93636` | 14% dark / 10% light |
+| `success` | `#4cb782` | `#1f8a5b` | 14% / 10% |
+| `warning` | `#f2994a` | `#c66a10` | 14% / 12% |
 
 ## 3. Radii, shadows, sizes, spacing
 
@@ -189,9 +213,9 @@ Locked themes resolve to the default until their achievement is unlocked.
 | `radiusLg` | 10 | cards, panels |
 | `radiusXl` | 12 | modals, the onboarding card |
 | popovers / menus / tooltips | 8 / 8 / 6 | `PanelStyle::rounding` default 8 |
-| `glassShadowNear` (= `shadowSm`) | 0 1px 2px, black 24% | raised panels |
-| `glassShadowFar` (= `shadowMd`) | 0 6px 20px, black 32% | raised panels (popovers, toasts) |
-| `shadowLg` | 0 12px 40px, black 48% | modals |
+| `glassShadowNear` (= `shadowSm`) | 0 1px 2px, black 24% (light 6%) | raised panels |
+| `glassShadowFar` (= `shadowMd`) | 0 6px 20px, black 32% (light 10%) | raised panels (popovers, toasts) |
+| `shadowLg` | 0 12px 40px, black 48% (light 18%) | modals |
 | `controlH` | 30 | buttons, inputs, selects, segmented |
 | `controlHSm` | 24 | chips, compact controls |
 
@@ -258,10 +282,11 @@ Timers and counters that tick: always a `tabular` style.
 
 ## 5. Panels (`glassPanel`) and the backdrop
 
-`glassPanel(dl, min, max, style)` draws a **flat panel**: the level's solid
-surface (`Card` `#141519`, `Raised` `#1a1b1f`, `Chrome` `#0a0b0d`, or
-`style.tint`) and a 1px hairline (`glassBorder`; raised panels white 9%). No
-blur, no inner highlight. `Raised` panels add a small shadow (scaled by
+`glassPanel(dl, min, max, style)` draws a **flat panel**: the level's surface
+(`Card` = `glassTint`, `Raised` = `glassTintRaised`, `Chrome` =
+`glassTintChrome`, or `style.tint`; values in section 2, light or dark) and a
+1px hairline (`glassBorder`; raised panels `raisedBorder`). No blur, no inner
+highlight. `Raised` panels add a small shadow (scaled by
 `elevation`); on `Card` panels `elevation` (0..1, e.g. a hover tween)
 brightens the hairline toward `borderHover` instead.
 
@@ -291,18 +316,18 @@ go through `drawBackdrop(dl, min, max)` (the app layout does this).
 | `button` | 30px, radius 6, 13/500, padding 0 12px. Primary: flat `accent`, label `accentContrast`, hover lightens (white 8%), press darkens. Secondary: `controlBg` + `inputBorder` hairline (hover `controlBgHover` / `inputBorderHover`). Ghost: text with a `fillHover` pill. Danger: red text on `dangerSoft` with a red hairline. Disabled 45%. |
 | `iconButton` | transparent, `fillHover` pill on hover; `bordered` = a small card-surface chip with a hairline (floating pills). |
 | `roundIconButton` | flat accent disc, or surface + hairline. |
-| `beginCard/endCard` | flat card (`#141519`, hairline, radius 10, no shadow); with `lift` the hairline brightens on hover (no movement). `hoverHighlight` adds a faint fill on hover. `background` replaces the surface. |
+| `beginCard/endCard` | flat card (`glassTint`, hairline, radius 10, no shadow); with `lift` the hairline strengthens on hover (no movement). `hoverHighlight` adds a faint fill on hover. `background` replaces the surface. |
 | `beginModal` / `confirmDialog` | raised surface, radius 12, `shadowLg`, scrim, 14/600 title, square close button (radius 6), hairline separators, fades and rises 8px. |
 | `textInput` | 30px inset (`inputBg`, `inputBorder`), hover border, focus: accent border + 2px `focusRing`. |
 | `select`, `iconSelect` | 30px inset trigger, 12px chevron, focus ring while open; menu = raised popover (radius 8, 28px rows, selected `fillActive` + accent check). |
-| `toggle` | 34×20, white 10% track (accent when on), 16px white knob. |
+| `toggle` | 34×20, ink 10% (light 12%) track (accent when on), 16px white knob. |
 | `segmented` | inset track (2px padding), selected segment `controlBgHover` + hairline, 12.5/500. |
 | `tabs` | same idea, equal-width. |
 | `tooltip` | raised, radius 6, 12px text. |
-| `progressBar` | 4px white-8% track, flat accent fill, 11.5/500 tabular label. |
+| `progressBar` | 4px `border` (ink 8%) track, flat accent fill, 11.5/500 tabular label. |
 | `chip` | 24px, radius 6, hairline; selected `accentSoft` + accent hairline. |
 | `badge` | 18px, radius 4, tone fill + tone text, 11/500. |
-| `emptyState` | faint well (white 2%) with a dashed `border` outline. |
+| `emptyState` | a `glassTint` well (so it reads on the background too) with a faint ink fill and a dashed `border` outline. |
 | `pageHeader` | `type.title` + 13px secondary subtitle. |
 | toasts | raised, radius 8, a 3px status dot. |
 | user chip menu | raised popover above the chip, 30px rows. |
@@ -437,6 +462,8 @@ grep -nE 'gap\([0-9]|SameLine\(0, [0-9]' <files>             # spacing outside t
 | `t.surfaceSunken` wells, tracks | `inputBg` (interactive) or `fillSubtle` (static) |
 | `t.border` lines inside a card | `hairline` |
 | white text/icons (`IM_COL32_WHITE`, `rgba(255,255,255,a)`) on old dark sidebar-like areas | `textPrimary` / `textSecondary` / `textTertiary` |
+| `setAlpha(IM_COL32_WHITE, a)` overlays on surfaces (tracks, wells, borders) | `setAlpha(t.ink, a)` or the matching `fill*` / `border*` token |
+| `textSecondary` / `textTertiary` text straight on the background | `onBgText` (secondary lines at 75% opacity), `shadow = t.dark` |
 | `rgba(0,0,0,a)` scrims | `scrim` |
 | `hex("#d13438")`, reds/greens/oranges | `danger` / `success` / `warning` (+ `*Soft` for fills) |
 | accent used as text or icon colour | `accentText` |
@@ -453,7 +480,8 @@ Keep: layout sizes (widths, column counts, positions), image tints, user data
 colours (timer/project colours, note colours), the theme previews in
 Settings (they draw the themes themselves), chart series colours.
 
-Check every screen in at least: indigo, white (neutral accent, dark labels),
-yellow and green (light accents: dark labels on primary buttons), midnight, and
-the animated themes forest (graded) and tokyo (ungraded), with the interface
-shown and in wallpaper mode. Accent labels must read on their fill.
+Check every screen in at least: indigo (dark UI on a bright gradient), white
+and yellow (light UI), gold and green (dark UI, dark labels on primary
+buttons), midnight, and the animated themes forest (light) and tokyo (dark).
+Text on the background, accent labels on their fill and cards over busy scenes
+must all read.

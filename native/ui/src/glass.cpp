@@ -21,7 +21,6 @@ struct Backdrop {
   ImDrawData drawData;
   // What the cached texture shows.
   const Gradient* gradient = nullptr;
-  bool full = false;  // full-strength wallpaper (wallpaper mode) vs the quiet canvas
   ImVec2 min, max;
   ImVec2 pixelSize;
   uint64_t hash = 0;
@@ -130,8 +129,8 @@ bool drawBlurredBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding,
 }
 
 void glassPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, const GlassStyle& s) {
-  // Flat panels (Linear / Raycast): a solid surface per level and a 1px white
-  // hairline. No blur, no inner highlight; only raised panels (popovers, menus,
+  // Flat panels (Linear / Raycast): a near-solid surface per level and a 1px
+  // hairline (white on the dark interface, black on the light one). No blur, no inner highlight; only raised panels (popovers, menus,
   // toasts, modals) keep a small shadow so they separate from what is under them.
   if (max.x - min.x < 1.0f || max.y - min.y < 1.0f || s.opacity <= 0.0f) return;
   const Tokens& t = tokens();
@@ -141,8 +140,8 @@ void glassPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, const GlassStyle& s) {
   if (s.shadow && raised) drawGlassShadow(dl, min, max, r, op, s.elevation);
   dl->AddRectFilled(min, max, withAlpha(levelTint(s), op), r, s.flags);
   if (s.border) {
-    // Cards: `elevation` (hover) brightens the hairline (7% -> 12% white) instead of a shadow.
-    const ImU32 border = raised ? setAlpha(IM_COL32_WHITE, 0.09f) : mix(t.borderHover, t.glassBorder, std::clamp(s.elevation, 0.0f, 1.0f));
+    // Cards: `elevation` (hover) strengthens the hairline (glassBorder -> borderHover) instead of a shadow.
+    const ImU32 border = raised ? t.raisedBorder : mix(t.borderHover, t.glassBorder, std::clamp(s.elevation, 0.0f, 1.0f));
     dl->AddRect(min, max, withAlpha(border, op), r, 1.0f, s.flags);
   }
 }
@@ -155,8 +154,7 @@ void drawBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     return;
   }
   const Tokens& t = tokens();
-  const bool full = appBackgroundFullStrength();
-  const bool keyChanged = t.gradient != g_bd.gradient || full != g_bd.full || min.x != g_bd.min.x || min.y != g_bd.min.y || max.x != g_bd.max.x ||
+  const bool keyChanged = t.gradient != g_bd.gradient || min.x != g_bd.min.x || min.y != g_bd.min.y || max.x != g_bd.max.x ||
                           max.y != g_bd.max.y || g_bd.targets.pixelSize.x != g_bd.pixelSize.x ||
                           g_bd.targets.pixelSize.y != g_bd.pixelSize.y || g_bd.generation != g_bd.renderedGeneration;
   const bool animated = t.gradient != nullptr && !t.gradient->decoration.empty() && hasThemeScene(t.gradient->decoration);
@@ -181,7 +179,6 @@ void drawBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max) {
       g_bd.hash = h;
     }
     g_bd.gradient = t.gradient;
-    g_bd.full = full;
     g_bd.min = min;
     g_bd.max = max;
     g_bd.pixelSize = g_bd.targets.pixelSize;
