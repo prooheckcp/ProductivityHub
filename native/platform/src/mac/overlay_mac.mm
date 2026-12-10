@@ -2,6 +2,32 @@
 
 #import <AppKit/AppKit.h>
 
+// The overlay panel's content view: takes the first click (the app is usually
+// inactive while the overlay is used) and reports enter/exit/move so SDL tracks
+// mouse focus. Unhandled mouse events travel up the responder chain to SDL's
+// window listener, as they do from SDL's own view.
+@interface ShibaOverlayView : NSView
+@end
+
+@implementation ShibaOverlayView
+- (BOOL)acceptsFirstMouse:(NSEvent*)event {
+  return YES;
+}
+- (BOOL)isOpaque {
+  return NO;
+}
+- (void)updateTrackingAreas {
+  for (NSTrackingArea* area in [self.trackingAreas copy]) [self removeTrackingArea:area];
+  [self addTrackingArea:[[NSTrackingArea alloc]
+                            initWithRect:NSZeroRect
+                                 options:NSTrackingMouseEnteredAndExited | NSTrackingMouseMoved |
+                                         NSTrackingActiveAlways | NSTrackingInVisibleRect
+                                   owner:self
+                                userInfo:nil]];
+  [super updateTrackingAreas];
+}
+@end
+
 namespace shiba::platform {
 
 namespace {
@@ -50,6 +76,34 @@ bool showWithoutActivating(NativeWindow w) {
   if (!window.visible) return false;
   [window orderFrontRegardless];
   return true;
+}
+
+void* createOverlayPanel(int width, int height) {
+  if (![NSThread isMainThread]) return nullptr;
+  const NSRect rect = NSMakeRect(0, 0, width, height);
+  NSPanel* panel = [[NSPanel alloc] initWithContentRect:rect
+                                              styleMask:NSWindowStyleMaskBorderless | NSWindowStyleMaskNonactivatingPanel
+                                                backing:NSBackingStoreBuffered
+                                                  defer:NO];
+  panel.floatingPanel = YES;
+  panel.becomesKeyOnlyIfNeeded = YES;
+  panel.hidesOnDeactivate = NO;
+  panel.releasedWhenClosed = NO;
+  panel.opaque = NO;
+  panel.backgroundColor = [NSColor clearColor];
+  panel.hasShadow = NO;
+  panel.acceptsMouseMovedEvents = YES;
+  panel.colorSpace = [NSColorSpace sRGBColorSpace];
+  ShibaOverlayView* view = [[ShibaOverlayView alloc] initWithFrame:rect];
+  view.wantsLayer = YES;
+  panel.contentView = view;
+  return (void*)CFBridgingRetain(panel);
+}
+
+void releaseOverlayPanel(void* panel) {
+  if (panel == nullptr) return;
+  NSPanel* p = (NSPanel*)CFBridgingRelease(panel);
+  [p orderOut:nil];
 }
 
 }  // namespace shiba::platform

@@ -46,4 +46,12 @@ bool setClickThrough(NativeWindow window, bool clickThrough);
 // what the TS 350 ms re-assert does. Hiding goes through SDL_HideWindow.
 bool showWithoutActivating(NativeWindow window);
 
+// macOS: a hidden, borderless, non-activating NSPanel for SDL to wrap
+// (SDL_PROP_WINDOW_CREATE_COCOA_WINDOW_POINTER). Clicking it never activates
+// the app (which would bring the main window forward), and its view takes the
+// first click. Returned retained: call releaseOverlayPanel after the SDL window
+// is destroyed. nullptr on other platforms (SDL creates the window itself).
+void* createOverlayPanel(int width, int height);
+void releaseOverlayPanel(void* panel);
+
 }  // namespace shiba::platform

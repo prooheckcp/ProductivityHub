@@ -104,4 +104,7 @@ bool showWithoutActivating(NativeWindow) { return false; }
 
 #endif
 
+void* createOverlayPanel(int, int) { return nullptr; }
+void releaseOverlayPanel(void*) {}
+
 }  // namespace shiba::platform

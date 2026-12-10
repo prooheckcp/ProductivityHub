@@ -59,6 +59,8 @@ class OverlayWindow {
   void pollPointer();
 
   SDL_Window* window_ = nullptr;
+
+  void* panel_ = nullptr;  // macOS: the wrapped non-activating NSPanel (retained)
   SDL_Renderer* renderer_ = nullptr;
   ImGuiContext* ctx_ = nullptr;
   bool enabled_ = false;

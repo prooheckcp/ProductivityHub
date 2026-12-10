@@ -455,9 +455,19 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   const float r = 10.0f;
 
   ImGui::PushID(item.key.c_str());
-  // Card body (click opens the timer in the app); the buttons drawn after it take priority.
+  // Buttons: pin at the right (padding-right 12px), play 10px before it. They are
+  // submitted before the card body so they own the hover and the click over their
+  // rects. (With the body first plus AllowOverlap, a button only takes over the
+  // frame after the pointer reaches it; the overlay draws on demand, so a quick
+  // click landed on the body and opened the app.)
+  const ImVec2 pinMin(max.x - 1 - 12 - 32, min.y + (kCardH - 32) * 0.5f);
+  const ImVec2 playMin(pinMin.x - 10 - 32, pinMin.y);
+  const bool playClicked = roundButton("play", playMin, 32.0f);
+  const bool playHover = ImGui::IsItemHovered();
+  const bool pinClicked = roundButton("pin", pinMin, 32.0f);
+  const bool pinHover = ImGui::IsItemHovered();
+  // Card body (click opens the timer in the app).
   ImGui::SetCursorScreenPos(baseMin);
-  ImGui::SetNextItemAllowOverlap();
   const bool bodyClicked = ImGui::InvisibleButton("body", ImVec2(kCardW, kCardH));
 
   // Flat raised surface, hairline border, small shadow; an accent hairline
@@ -475,9 +485,6 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   if (const OvTexture* tex = cover(item.imagePath))
     dl->AddImageRounded(tex->data->GetTexRef(), cMin, cMax, ImVec2(0, 0), ImVec2(1, 1), fade(IM_COL32_WHITE, a), 8.0f);
 
-  // Buttons: pin at the right (padding-right 12px), play 10px before it.
-  const ImVec2 pinMin(max.x - 1 - 12 - 32, min.y + (kCardH - 32) * 0.5f);
-  const ImVec2 playMin(pinMin.x - 10 - 32, pinMin.y);
 
   // Info column: name 13px/650 (max-width 130px), 2px gap, clock 12px.
   const float ix = cMax.x + 10.0f;
@@ -499,8 +506,6 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
              fade(t.textSecondary, a));
 
   // Play / pause: flat accent, radius 6, hover opacity .85.
-  const bool playClicked = roundButton("play", playMin, 32.0f);
-  const bool playHover = ImGui::IsItemHovered();
   const float pa = a * (playHover ? 0.85f : 1.0f);
   fillAccentSheen(dl, playMin, ImVec2(playMin.x + 32, playMin.y + 32), t.radiusSm, pa);
   drawIconOv(dl, item.running ? IconId::Pause : IconId::Play, ImVec2(playMin.x + 8.5f, playMin.y + 8.5f), 15.0f,
@@ -509,8 +514,6 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   // Pin (always active here: the overlay shows pinned timers only).
   // .corner-timer__pin:hover (0,2,0) outranks .corner-timer__pin--active (0,1,0)
   // for background and colour; the accent border stays.
-  const bool pinClicked = roundButton("pin", pinMin, 32.0f);
-  const bool pinHover = ImGui::IsItemHovered();
   const ImVec2 pinMax(pinMin.x + 32, pinMin.y + 32);
   // Secondary style: surface + hairline, accent pin icon (it is pinned).
   dl->AddRectFilled(pinMin, pinMax, fade(pinHover ? t.controlBgHover : t.controlBg, a), t.radiusSm);

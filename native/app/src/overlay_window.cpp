@@ -62,8 +62,26 @@ bool OverlayWindow::ensureCreated() {
   if (window_ != nullptr) return true;
   const SDL_WindowFlags flags = SDL_WINDOW_TRANSPARENT | SDL_WINDOW_BORDERLESS | SDL_WINDOW_NOT_FOCUSABLE |
                                 SDL_WINDOW_UTILITY | SDL_WINDOW_HIDDEN | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-  window_ = SDL_CreateWindow("Shiba Track Overlay", static_cast<int>(overlay::kWidth),
-                             static_cast<int>(overlay::kInitialHeight), flags);
+  // macOS wraps a non-activating panel (clicking the overlay must not activate
+  // the app and bring the main window forward); elsewhere SDL makes the window.
+  panel_ = shiba::platform::createOverlayPanel(static_cast<int>(overlay::kWidth), static_cast<int>(overlay::kInitialHeight));
+  if (panel_ != nullptr) {
+    const SDL_PropertiesID props = SDL_CreateProperties();
+    SDL_SetPointerProperty(props, SDL_PROP_WINDOW_CREATE_COCOA_WINDOW_POINTER, panel_);
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_FLAGS_NUMBER, static_cast<Sint64>(flags));
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Shiba Track Overlay");
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, static_cast<Sint64>(overlay::kWidth));
+    SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, static_cast<Sint64>(overlay::kInitialHeight));
+    window_ = SDL_CreateWindowWithProperties(props);
+    SDL_DestroyProperties(props);
+    if (window_ == nullptr) {
+      shiba::platform::releaseOverlayPanel(panel_);
+      panel_ = nullptr;
+    }
+  } else {
+    window_ = SDL_CreateWindow("Shiba Track Overlay", static_cast<int>(overlay::kWidth),
+                               static_cast<int>(overlay::kInitialHeight), flags);
+  }
   if (window_ == nullptr) {
     SDL_Log("[overlay] SDL_CreateWindow failed: %s", SDL_GetError());
     return false;
@@ -73,6 +91,8 @@ bool OverlayWindow::ensureCreated() {
     SDL_Log("[overlay] SDL_CreateRenderer failed: %s", SDL_GetError());
     SDL_DestroyWindow(window_);
     window_ = nullptr;
+    shiba::platform::releaseOverlayPanel(panel_);
+    panel_ = nullptr;
     return false;
   }
   if (!shiba::platform::configureOverlayWindow(nativeOf(window_))) SDL_Log("[overlay] configureOverlayWindow failed");
@@ -101,6 +121,8 @@ void OverlayWindow::destroy() {
   }
   SDL_DestroyRenderer(renderer_);
   SDL_DestroyWindow(window_);
+  shiba::platform::releaseOverlayPanel(panel_);
+  panel_ = nullptr;
   renderer_ = nullptr;
   window_ = nullptr;
   visible_ = false;
