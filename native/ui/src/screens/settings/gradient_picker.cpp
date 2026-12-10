@@ -210,12 +210,11 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
       // :hover translateY(-2px) scale(1.02); locked swatches stay put.
       const float hoverT = tween(hid, s.hovered && isUnlocked ? 1.0f : 0.0f, 140, Ease::Ease);
       const ImVec2 min = p, max(p.x + cw, p.y + sh);
-      // Swatch (DESIGN.md: hairline, soft shadow, radius 10, selected = accent ring
-      // + focus ring). The painted art is clipped to the rounded box for real, so
+      // Swatch (DESIGN.md: hairline (brighter on hover), radius 6, selected =
+      // accent ring + focus ring). The painted art is clipped to the rounded box for real, so
       // the glass card shows around the corners.
       const float r = t.radiusMd;
       const int vtx0 = dl->VtxBuffer.Size;
-      drawGlassShadow(dl, min, max, r, isUnlocked ? 0.6f + 0.4f * std::max(hoverT, isActive ? 1.0f : 0.0f) : 0.4f, hoverT);
       const accounts::ClipMark mark = accounts::clipMark(dl);
       const int vtxFill = dl->VtxBuffer.Size;
       drawThemeSwatch(dl, min, max, g);
@@ -226,9 +225,10 @@ void gradientPicker(const char* idStr, const std::string& label, const std::stri
       accounts::clipToRoundedRect(dl, mark, min, max, r);
       // Inner top highlight + hairline edge so light swatches still read on light glass.
       drawInnerHighlight(dl, min, max, r, t.glassHighlight);
-      dl->AddRect(min, max, isActive ? setAlpha(t.accentText, 0.9f) : t.border, r, isActive ? 2.0f : 1.0f);
+      dl->AddRect(min, max, isActive ? setAlpha(t.accentText, 0.9f) : detail::lerpColor(t.border, t.borderHover, hoverT), r,
+                  isActive ? 2.0f : 1.0f);
       if (isActive)
-        dl->AddRect(ImVec2(min.x - 1.5f, min.y - 1.5f), ImVec2(max.x + 1.5f, max.y + 1.5f), t.focusRing, r + 1.5f, 3.0f);
+        dl->AddRect(ImVec2(min.x - 1.0f, min.y - 1.0f), ImVec2(max.x + 1.0f, max.y + 1.0f), t.focusRing, r + 1.0f, 2.0f);
       if (isEffect) {
         // .gradient-swatch__live: "Animated" pill, top-left 4px (over the art).
         const char* live = "Animated";

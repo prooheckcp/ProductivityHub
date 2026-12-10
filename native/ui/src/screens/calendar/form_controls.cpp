@@ -123,7 +123,7 @@ bool formSelect(const char* idStr, int* current, const std::vector<std::string>&
   detail::PanelStyle ps;
   ps.width = width;
   ps.padding = ImVec2(4, 4);
-  ps.rounding = 12.0f;
+  ps.rounding = 8.0f;
   if (detail::beginPanelPopup(popupId.c_str(), ImVec2(bb.Min.x, bb.Max.y + 4), ps)) {
     const float itemH = kFont * 1.5f + 12.0f;
     const float innerW = width - 2 - 8;
@@ -186,7 +186,7 @@ bool dateField(const char* idStr, std::string* ymd, float width) {
   detail::PanelStyle ps;
   ps.width = 236.0f;
   ps.padding = ImVec2(10, 10);
-  ps.rounding = 12.0f;
+  ps.rounding = 8.0f;
   if (detail::beginPanelPopup(popupId.c_str(), ImVec2(bb.Min.x, bb.Max.y + 4), ps)) {
     auto& [py, pm] = g_pickerMonth[id];
     ImDrawList* pdl = ImGui::GetWindowDrawList();

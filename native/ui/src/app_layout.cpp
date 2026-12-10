@@ -37,19 +37,22 @@ void drawAppLayout() {
   drawBackdrop(ImGui::GetBackgroundDrawList(), vp->Pos, ImVec2(vp->Pos.x + size.x, vp->Pos.y + size.y));
 
   const bool showSidebar = !ctx.sidebarCollapsed && !ctx.wallpaperOnly;
-  // The sidebar floats inset 10px; the content column starts after it.
+  // The sidebar is attached at x = 0; the content column starts after it. The
+  // whole sidebar column is the drag region (minus its controls, see markNoDrag).
   const float left = showSidebar ? kSidebarColumn : 0.0f;
   g_dragRect = showSidebar ? ImRect(0, 0, kSidebarColumn, size.y) : ImRect();
   g_noDrag.resize(0);
   if (showSidebar) sidebar(size.y);
 
   if (!ctx.wallpaperOnly) {
-    // Content: padding 32px 40px (30px beside the floating sidebar, so the
-    // content edge stays where it was).
-    const float padLeft = showSidebar ? 30.0f : 40.0f;
+    // Content: padding 32px 40px. With the sidebar hidden the content starts
+    // below the 52pt toolbar band, clear of the traffic lights and the
+    // show-sidebar button.
+    const float padLeft = 40.0f;
+    const float padTop = showSidebar ? 32.0f : 60.0f;
     ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + left + padLeft - 40.0f, vp->Pos.y));
     ImGui::SetNextWindowSize(ImVec2(size.x - left - padLeft + 40.0f, size.y));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(40.0f, 32.0f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(40.0f, padTop));
     ImGui::Begin("##content", nullptr,
                  ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse |
                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoBackground);
@@ -66,16 +69,16 @@ void drawAppLayout() {
 
   // Floating pill to re-open the sidebar; clears the macOS traffic lights.
   if (ctx.sidebarCollapsed && !ctx.wallpaperOnly) {
-    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 88.0f - 24.0f, vp->Pos.y + 10.0f - 24.0f));
+    ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + 88.0f - 24.0f, vp->Pos.y + 12.0f - 24.0f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 24));  // room for the glass shadow
     ImGui::Begin("##sidebar-show", nullptr, kFixed | ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::PopStyleVar();
-    ImGui::SetCursorScreenPos(ImVec2(vp->Pos.x + 88.0f, vp->Pos.y + 10.0f));
+    ImGui::SetCursorScreenPos(ImVec2(vp->Pos.x + 88.0f, vp->Pos.y + 12.0f));
     IconButtonOptions o;
-    o.size = 32.0f;
-    o.width = 36.0f;
-    o.iconSize = 17.0f;
-    o.rounding = 10.0f;
+    o.size = 28.0f;
+    o.width = 32.0f;
+    o.iconSize = 16.0f;
+    o.rounding = 6.0f;
     o.bordered = true;
     o.tooltip = "Show sidebar";
     ImGui::PushID("show");
@@ -88,24 +91,24 @@ void drawAppLayout() {
   }
 
   // The wallpaper toggle belongs to Home only, and stays while wallpaper mode is on.
-  // A chrome-glass pill at rest .6 opacity (.2 in wallpaper mode), 1 on hover (160ms).
+  // A flat bordered pill at rest .6 opacity (.2 in wallpaper mode), 1 on hover (160ms).
   if (currentRoute().path == "/" || ctx.wallpaperOnly) {
-    const ImVec2 pos(vp->Pos.x + size.x - 16.0f - 34.0f, vp->Pos.y + 14.0f);
+    const ImVec2 pos(vp->Pos.x + size.x - 16.0f - 32.0f, vp->Pos.y + 14.0f);
     ImGui::SetNextWindowPos(ImVec2(pos.x - 24, pos.y - 24));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 24));
     ImGui::Begin("##wallpaper-toggle", nullptr, kFixed | ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::PopStyleVar();
     ImGui::SetCursorScreenPos(pos);
     const ImGuiID id = ImGui::GetID("##wallpaper");
-    const bool hovered = ImGui::IsMouseHoveringRect(pos, ImVec2(pos.x + 34, pos.y + 32), false);
+    const bool hovered = ImGui::IsMouseHoveringRect(pos, ImVec2(pos.x + 32, pos.y + 28), false);
     const float rest = ctx.wallpaperOnly ? 0.2f : 0.6f;
     const float a = rest + (1.0f - rest) * tween(id, hovered ? 1.0f : 0.0f, 160, Ease::Ease);
     ImGui::PushStyleVar(ImGuiStyleVar_Alpha, a);
     IconButtonOptions o;
-    o.size = 32.0f;
-    o.width = 34.0f;
+    o.size = 28.0f;
+    o.width = 32.0f;
     o.iconSize = 16.0f;
-    o.rounding = 10.0f;
+    o.rounding = 6.0f;
     o.bordered = true;
     o.tooltip = ctx.wallpaperOnly ? "Show the interface" : "Hide the interface and just watch the background";
     if (iconButton("##wallpaper", ctx.wallpaperOnly ? IconId::Eye : IconId::EyeOff, o)) {

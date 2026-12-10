@@ -39,7 +39,7 @@ struct NumberFieldStyle {
   float fontSize = 16.0f;
   int fontWeight = 650;
   float padY = 8.0f;
-  float rounding = 10.0f;  // tokens().radiusMd
+  float rounding = 6.0f;   // tokens().radiusMd
   int maxChars = 6;
 };
 bool numberField(const char* id, std::string* value, const NumberFieldStyle& style);

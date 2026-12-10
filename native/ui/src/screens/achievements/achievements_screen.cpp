@@ -156,24 +156,18 @@ void drawAchievements(const Route&) {
     for (const AchievementSummary& s : summaries)
       if (s.category == section.key) items.push_back(&s);
     if (items.empty()) continue;
-    // .achievements-section__title: small caps. It sits on the wallpaper, which
-    // can be busy (effect themes), so it gets a small chrome-glass pill.
+    // .achievements-section__title: small caps on the canvas (animated themes
+    // sit under a scrim, so plain text reads).
     {
       ImGuiWindow* window = ImGui::GetCurrentWindow();
       const TextStyle& ls = t.type.label;
       const ImVec2 ts = textSize(section.title, ls);
       const ImVec2 p = window->DC.CursorPos;
-      const float padX = space::x2 + space::x0_5, padY = space::x0_5;
-      const ImVec2 mx(std::round(p.x + ts.x + 2 * padX), std::round(p.y + ts.y + 2 * padY));
-      GlassStyle gs;
-      gs.level = GlassLevel::Chrome;
-      gs.rounding = (mx.y - p.y) * 0.5f;
-      gs.shadow = false;
-      glassPanel(window->DrawList, p, mx, gs);
+      const float padY = space::x0_5;
       TextStyle lt = ls;
       lt.color = t.textSecondary;
-      drawText(window->DrawList, ImVec2(p.x + padX, p.y + padY), section.title, lt);
-      ImGui::Dummy(ImVec2(mx.x - p.x, mx.y - p.y));
+      drawText(window->DrawList, ImVec2(p.x, p.y + padY), section.title, lt);
+      ImGui::Dummy(ImVec2(std::round(ts.x), std::round(ts.y + 2 * padY)));
     }
     gap(space::x2);
     // grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap 16px.

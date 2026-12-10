@@ -23,7 +23,7 @@ struct InputStyle {
   int fontWeight = 400;
   float lineHeight = 1.2f;  // inputs use line-height: normal
   ImVec2 padding = ImVec2(12.0f, 10.0f);
-  float radius = 10.0f;
+  float radius = 6.0f;
   ImU32 background = 0;     // 0: inputBg (sunken glass)
   ImU32 border = 0;         // 0: inputBorder (inputBorderHover on hover)
   ImU32 focusBorder = 0;    // 0: accentText 70%

@@ -98,7 +98,7 @@ bool drawToasts() {
     const int vtx = dl->VtxBuffer.Size;
     GlassStyle gs;  // floating card: raised glass
     gs.level = GlassLevel::Raised;
-    gs.rounding = 14.0f;
+    gs.rounding = 10.0f;
     gs.elevation = 1.0f;
     gs.opacity = alpha;
     glassPanel(dl, r.Min, r.Max, gs);

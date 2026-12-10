@@ -1,205 +1,202 @@
-# Shiba Track native: design system (reskin)
+# Shiba Track native: design system (Linear / Raycast skin)
 
-The look every screen uses: a dark-mode app on every theme, calm and crisp,
-depth from translucency, hairlines and soft deep shadows (Linear, Raycast,
-Arc, Vercel in dark mode). **Layout and behaviour do not change**: same
-screens, regions, controls and order. Only the look changes.
+The look every screen uses: **flat near-black surfaces, a sidebar attached to the
+window edge, 1px hairline borders instead of glass, small dense text, one calm
+accent.** Themes show as a quiet glow on the canvas (animated themes keep
+animating under a dark scrim); hiding the interface (the eye toggle on Home)
+shows the full wallpaper. **Layout and behaviour do not change**: same screens,
+regions, controls and order. Only the look changes.
 
 Everything here is in code. Read the headers, they are short:
 
 | What | Where |
 |---|---|
-| Tokens, type scale, spacing | `ui/include/shiba/ui/theme.hpp` (`tokens()`, `space::`) |
+| Tokens, type scale, spacing | `ui/include/shiba/ui/theme.hpp` (`tokens()`, `space::`), values in `ui/src/theme.cpp` |
 | Text API (tracking, tabular figures, uppercase) | `ui/include/shiba/ui/text.hpp` |
-| Glass panels, backdrop | `ui/include/shiba/ui/glass.hpp` |
-| Card (glass) | `ui/include/shiba/ui/widgets/card.hpp` |
+| Panels (`glassPanel`: now a flat surface + hairline), backdrop cache | `ui/include/shiba/ui/glass.hpp` |
+| Canvas / wallpapers | `ui/src/backgrounds.cpp`, `ui/include/shiba/ui/backgrounds.hpp` |
+| Card | `ui/include/shiba/ui/widgets/card.hpp` |
 | Recipes (section header, label, chip, badge, stat tile, list row, divider) | `ui/include/shiba/ui/widgets/recipes.hpp` |
+| Sidebar | `ui/src/widgets/sidebar.cpp`, `ui/include/shiba/ui/widgets/sidebar.hpp` |
 | Everything at once | `#include "shiba/ui/widgets.hpp"` |
 | Live gallery | route `/dev/widgets` (and `/dev/modal`) |
 
-Rule of thumb for phase 2: **no literal colours, radii, shadows or font sizes in
-screen code.** Use `tokens()`, `tokens().type.*`, `space::*`, `glassPanel` /
+Rule of thumb: **no literal colours, radii, shadows or font sizes in screen
+code.** Use `tokens()`, `tokens().type.*`, `space::*`, `glassPanel` /
 `beginCard`, and the recipes. If something is missing, compose it from tokens
 the same way the recipes do (read `ui/src/widgets/recipes.cpp`).
 
+(The API keeps its "glass" names (`glassPanel`, `GlassLevel`, `glassTint*`) so
+no call site had to change; they now draw solid surfaces.)
+
 ---
 
-## 1. Chrome: dark mode on every theme
+## 1. Canvas, sidebar and themes
 
-The app is a dark-mode app (think Linear, Raycast, Arc, Vercel in dark mode) on
-**every** theme. There is one chrome: graphite translucent glass over a dark
-wallpaper, hairline white borders, light cool-grey text. Themes keep their
-identity through the **accent** and the **wallpaper hues** (deep glows on a
-near-black base), not through a light or dark UI.
+**Canvas.** `t.bg` = `#0d0e11`, the same on every theme.
+
+- **Colour themes** (interface shown): the flat canvas plus a soft glow in the
+  theme's first two hues near the top (OKLab blend ~17% / ~12% at the glow
+  centres, which sit just above the window's top edge at 46% and 90% of the
+  width) and a faint third one at the bottom right (~6%), with light grain as
+  dither (`renderQuiet` in `backgrounds.cpp`; static, cached at window size).
+- **Animated themes** (interface shown): the scene keeps animating (with its
+  night grade for the bright scenes) under a canvas-coloured scrim at 70%
+  (`kSceneScrim`), so it reads as ambience.
+- **Wallpaper mode** (`app().wallpaperOnly`, the eye toggle): the full
+  wallpaper as before (deep glows, vignette, grain; scenes at full strength).
+  `appBackgroundFullStrength()` reports the mode; the backdrop cache keys on it.
+- **Swatches** (Settings, onboarding) show the full wallpaper of each theme.
+
+**Sidebar** (`sidebar.cpp`): attached at x = 0, full window height,
+`kSidebarWidth` 220, `kSidebarInset` 0. Solid `glassTintChrome` (`#0a0b0d`,
+a step darker than the canvas) with a 1px right hairline (`glassBorder`, white
+7%). Brand row at y 48 (the macOS traffic lights sit at x 19-73, y 18-34 in
+the 52pt unified toolbar band, inside the sidebar's top). Nav rows: 30px high,
+13px text (450, active 550), 16px icons in muted grey, radius 6, 8px side
+padding; sub-rows 28px, 12.5px text, 14px icons, indented 22px. Active row:
+`fillActive` (white 6%) + `textPrimary` text and icon; hover: `fillSubtle`
+(white 4%). An open section whose child is active gets primary text but no
+fill (the child row carries it). Settings row and the user chip (26px avatar,
+40px button) sit at the bottom under hairlines.
+
+**Window drag.** The whole sidebar column is the drag region
+(`app_layout.cpp`, `g_dragRect`), minus every interactive item: each control in
+the sidebar calls `markNoDrag()` right after it is submitted (brand, collapse
+button, the two nav child windows, the user chip). Any new interactive item in
+the sidebar needs `markNoDrag()` too, or SDL swallows its mouse events on
+macOS. Only the `##sidebar` root window drags.
+
+**Content** starts at x 220 + 40 (padding 32 top, 40 sides). With the sidebar
+hidden the content starts at x 40, y 60 (below the toolbar band, clear of the
+traffic lights and the 32x28 show-sidebar button at x 88, y 12).
 
 `tokens().dark` is always `true`. It stays in the struct so older code that
 branches on it takes the dark side; **new code must not branch on it** (or on
 theme ids). If something must look different per theme, derive it from
 `accent` / `gradient->stops`.
 
-Text **on the wallpaper** (page titles, the home clock, anything not on glass)
-uses `t.onBgText` with `shadow = true`. With dark wallpapers everywhere it is
-the theme's contrast colour when that is light (white; hacker green; Pac-Man
-yellow; Space Invaders mint; snow ice) and `#f2f3f5` otherwise. Text **on
-glass** uses `textPrimary / textSecondary / textTertiary`.
-
-Theme ids, the theme picker and saved settings are unchanged (no migration):
-only how each theme resolves changed.
+Text on the canvas (page titles, the home clock) uses `t.onBgText`, which is
+now `textPrimary`; `onBgTextShadow` is transparent (no text shadows).
 
 ## 2. Colour tokens
 
 `const Tokens& t = tokens();` All values below are what `applyTheme()` computes.
-"accent" = the UI accent (below). Contrast reference for accents: `#1a1b20`
-(what glass mostly reads as).
 
-### Text (cool neutral greys)
+### Surfaces
 
 | Token | Value | Use |
 |---|---|---|
-| `textPrimary` | `#ecedee` | titles, body, values (the user's text colour setting overrides it) |
-| `textSecondary` | `#a1a1aa` | descriptions, meta, inactive labels |
-| `textTertiary` | `#71717a` | captions, placeholders, small-caps labels, chevrons |
-| `onBgText` | theme contrast if light, else `#f2f3f5` | text straight on the wallpaper (+ `shadow = true`, black 45%) |
-| `accentText` | accent lifted to 4.5:1 on glass | links, active icons, selected text, accent numbers |
-| `accentSoftText` | accentText lifted to 4.6:1 on `accentSoftHover`, never dimmer than `textSecondary` | text/icons on accent-soft pills |
+| `bg` | `#0d0e11` | the canvas |
+| `glassTint` (= `surface`) | `#141519` | cards, panels (`GlassLevel::Card`), ImGui popups |
+| `glassTintRaised` | `#1a1b1f` | popovers, menus, toasts, modals, tooltips (`Raised`) |
+| `glassTintChrome` | `#0a0b0d` | the sidebar (`Chrome`) |
+| `controlBg` / `controlBgHover` | `#18191d` / `#1f2025` | secondary buttons, selected segment |
+| `inputBg` | black 24% (a darker inset on any surface) | inputs, selects, segmented/tabs track |
+| `surfaceSunken` / `surfaceHover` / `surfaceActive` | `#0f1013` / `#1a1b1f` / `#202126` | legacy opaque fills |
+| `scrim` | `rgba(4,5,7,.62)` | modal backdrop (ImGui `ModalWindowDimBg`) |
 
-### Accent
+### Lines and fills (translucent white: they work on any surface)
 
 | Token | Value | Use |
 |---|---|---|
-| `accent`, `accent2` | the theme's stops (see rules) | fills: primary buttons, progress, toggles, charts (`fillAccentSheen`, `fillAccentGradient`) |
-| `accentContrast` | white where it reaches 3:1 on `accent`, else a dark ink (the theme's own dark contrast colour, or `#0b0c0f`) | label/icon colour on primary buttons, accent pills |
-| `accentSoft` | accentText 18% | active nav pill, selected row, selected chip, icon squares |
-| `accentSoftHover` | accentText 26% | hover over an accent-soft element |
-| `focusRing` | accentText 35% | 3px focus ring outside inputs/selects |
+| `glassBorder` (= `cardBorder`) | white 7% | the 1px hairline of every card / panel / the sidebar edge |
+| `borderHover` | white 12% | a card's hairline on hover (cards with `lift`, or `GlassStyle::elevation`) |
+| `hairline` | white 6% | separators, list dividers |
+| `border` | white 8% | control outlines, table borders, chips |
+| `inputBorder` / `inputBorderHover` | white 8% / 14% | input outline |
+| `fillSubtle` | white 4% | resting chips, badges, tracks, nav hover |
+| `fillHover` | white 5% | hover pill (rows, ghost buttons, icon buttons) |
+| `fillActive` | white 6% | active nav row, selected neutral row (list rows, note list, menus) |
+| `fillPressed` | white 8% | pressed overlay |
+| `glassHighlight` | white 0% | the old inner top highlight, now off (the colour is still white for code that reads it with `setAlpha`) |
 
-Accent rules (`applyTheme`):
-- near-white first stop: a coloured ink is lifted to 3.6:1 (Sakura → pink);
-  a neutral one becomes a light neutral `#ededef` (White → Vercel-style
-  white buttons with dark labels);
-- first stop vanishes on dark glass (< 1.8:1): a neon contrast colour leads
-  (Hacker, Space Invaders, Pac-Man); else the coloured second stop lifted to 3:1
-  (Midnight, Antigravity, Blizzard, Snow); else light neutral `#e8eaef` (Dark);
-- otherwise the stops, lifted to 2.8:1 / 2.2:1 where needed.
+### Text
 
-Resolved values:
+| Token | Value | Use |
+|---|---|---|
+| `textPrimary` | `#eeeff1` | titles, body, values (the user's text colour setting overrides it) |
+| `textSecondary` | `#8a8f98` | descriptions, meta, inactive nav labels, icons |
+| `textTertiary` | `#5c6068` | captions, placeholders, small-caps labels, chevrons |
+| `onBgText` | = `textPrimary` | text straight on the canvas |
+| `accentText` | accent lifted to 4.5:1 on `#141519` | links, accent icons, accent numbers |
+| `accentSoftText` | accentText lifted to 4.6:1 on `accentSoftHover` | text/icons on accent-soft pills |
+
+### Accent (one per theme)
+
+| Token | Value | Use |
+|---|---|---|
+| `accent` | the theme's lead colour, toned (below) | primary buttons, progress, toggles, charts, focus |
+| `accent2` | `accent` 14% darker | the far end of `fillAccentGradient` (charts) |
+| `accentContrast` | white where it reaches 3:1 on `accent`, else a dark ink | label/icon colour on the accent |
+| `accentSoft` / `accentSoftHover` | accent 16% / 24% | selected chips, accent icon squares, selected options |
+| `focusRing` | accent 40% | 2px focus ring outside inputs/selects |
+
+Accent rule (`applyTheme`): pick the theme's lead colour (the first stop; a
+coloured ink for near-white stops like Sakura; a neon ink or the coloured
+second stop where the first stop vanishes on a dark panel; a light neutral
+`#e2e4e9` for White and Dark), then tone it in OKLCH: chroma capped at 0.14,
+lightness held in 0.58-0.70. Every theme keeps its hue, none shouts (the
+indigo default lands near Linear's `#5e6ad2`). Resolved values:
 
 | Theme | accent | label on accent | accentText |
 |---|---|---|---|
-| indigo | `#6366f1` | `#ffffff` | `#7375f2` |
-| ocean | `#06b6d4` | `#0b0c0f` | `#06b6d4` |
-| sunset | `#f97316` | `#0b0c0f` | `#f97316` |
-| pink | `#ec4899` | `#ffffff` | `#ec4899` |
-| grape | `#a855f7` | `#ffffff` | `#ac5ef7` |
-| gold | `#f59e0b` | `#0b0c0f` | `#f59e0b` |
-| yellow | `#fde047` | `#422006` | `#fde047` |
-| green | `#22c55e` | `#0b0c0f` | `#22c55e` |
-| midnight | `#584fe6` | `#ffffff` | `#827bec` |
-| dark | `#e8eaef` | `#0b0c0f` | `#e8eaef` |
-| white | `#ededef` | `#1f2937` | `#ededef` |
-| rainbow | `#ff5f6d` | `#0b0c0f` | `#ff5f6d` |
-| forest | `#22c55e` | `#0b0c0f` | `#22c55e` |
-| doge | `#fde68a` | `#4a2e00` | `#fde68a` |
-| sakura | `#d03f7a` | `#ffffff` | `#d75c8e` |
-| underwater | `#3ec6e0` | `#0b0c0f` | `#3ec6e0` |
-| snow | `#4b6895` | `#ffffff` | `#6f86aa` |
-| summer | `#7dd3fc` | `#7a2e0e` | `#7dd3fc` |
-| hacker | `#39ff88` | `#0b0c0f` | `#39ff88` |
-| antigravity | `#7956b0` | `#ffffff` | `#9478c0` |
-| aquarium | `#4fc3d9` | `#0b0c0f` | `#4fc3d9` |
-| blizzard | `#526b92` | `#ffffff` | `#7589a8` |
-| spaceinvaders | `#8affc1` | `#0b0c0f` | `#8affc1` |
-| flappybird | `#4ec0ca` | `#0d3b2e` | `#4ec0ca` |
-| pacman | `#ffe11a` | `#0b0c0f` | `#ffe11a` |
-| platformer | `#7ec0ff` | `#112233` | `#7ec0ff` |
-| tokyo | `#ffa62b` | `#0b0c0f` | `#ffa62b` |
+| indigo | `#6871cd` | `#ffffff` | `#7078d0` |
+| ocean | `#27b0cb` | `#0b0c0f` | `#27b0cb` |
+| sunset | `#e3804b` | `#0b0c0f` | `#e3804b` |
+| pink | `#d16996` | `#ffffff` | `#d16996` |
+| grape | `#9b70cc` | `#ffffff` | `#9b70cc` |
+| gold | `#d58d25` | `#0b0c0f` | `#d58d25` |
+| yellow | `#b69e16` | `#422006` | `#b69e16` |
+| green | `#56b66d` | `#0b0c0f` | `#56b66d` |
+| midnight | `#6770cb` | `#ffffff` | `#6f77ce` |
+| dark | `#e2e4e9` | `#0b0c0f` | `#e2e4e9` |
+| white | `#e2e4e9` | `#1f2937` | `#e2e4e9` |
+| rainbow | `#e7767b` | `#0b0c0f` | `#e7767b` |
+| forest | `#56b66d` | `#0b0c0f` | `#56b66d` |
+| doge | `#b49e41` | `#4a2e00` | `#b49e41` |
+| sakura | `#bb5171` | `#ffffff` | `#c2627f` |
+| underwater | `#1ab1cb` | `#0b0c0f` | `#1ab1cb` |
+| snow | `#5b7bac` | `#ffffff` | `#6382b0` |
+| summer | `#53aad1` | `#7a2e0e` | `#53aad1` |
+| hacker | `#51b770` | `#0b0c0f` | `#51b770` |
+| antigravity | `#8067c4` | `#ffffff` | `#8d76ca` |
+| aquarium | `#37b0c5` | `#0b0c0f` | `#37b0c5` |
+| blizzard | `#5b7bac` | `#ffffff` | `#6382b0` |
+| spaceinvaders | `#3db87e` | `#0b0c0f` | `#3db87e` |
+| flappybird | `#3cb1bb` | `#0d3b2e` | `#3cb1bb` |
+| pacman | `#b49f17` | `#0b0c0f` | `#b49f17` |
+| platformer | `#63a4e1` | `#112233` | `#63a4e1` |
+| tokyo | `#d68c28` | `#0b0c0f` | `#d68c28` |
 
-The raw stops stay in `t.gradient->stops` (only backgrounds should need them).
+Locked themes resolve to the default until their achievement is unlocked.
 
-### Status (tuned for dark)
+### Status
 
 | Token | Value | Soft variant (`*Soft`) |
 |---|---|---|
-| `danger` | `#ff6369` | 16% |
-| `success` | `#3dd68c` | 16% |
-| `warning` | `#f5b544` | 16% |
-
-The danger **button** fills with `danger` deepened 20% (`mix(danger, black, 0.8)`)
-so its white label reads at >= 4:1.
-
-### Neutral fills (translucent white: they work on any glass)
-
-| Token | Value | Use |
-|---|---|---|
-| `hairline` | white 7% | separators inside glass, list dividers |
-| `border` | white 10% | control outlines, table borders |
-| `fillSubtle` | white 5% | resting chips, badges, tracks, empty-state well, zebra rows |
-| `fillHover` | white 7% | hover pill (rows, ghost buttons, icon buttons) |
-| `fillPressed` | white 11% | pressed overlay |
-| `controlBg` / `controlBgHover` | `#24252c` 72% / `#2d2e36` 82% (effect themes 84% / 90%), +3% accent | secondary buttons (dark glass, a step lighter than the card) |
-| `inputBg` | white 4.5% | inputs, selects, segmented/tabs track ("sunken") |
-| `inputBorder` / `inputBorderHover` | white 10% / 17% | input outline |
-
-### Glass (graphite, +3.5% accent)
-
-| Token | Colour themes | Effect themes | Use |
-|---|---|---|---|
-| `glassTint` | `#14151a` 62% | 70% | cards, panels (`GlassLevel::Card`) |
-| `glassTintRaised` | `#191a20` 80% | 84% | popovers, menus, toasts, modals, tooltips (`Raised`) |
-| `glassTintChrome` | `#0e0f13` 58% | 66% | sidebar, floating pills on the wallpaper (`Chrome`) |
-| `glassHighlight` | white 7% | | 1px inner top highlight |
-| `glassBorder` | white 9% | | hairline outer border |
-| `scrim` | `rgba(4,5,8,.60)` | | modal backdrop (ImGui `ModalWindowDimBg`) |
-
-With no blur source (onboarding over a fresh window, the overlay window, tests)
-`glassPanel` raises the tint to 86%.
-
-### Legacy opaque surfaces
-
-`surface` (`#1b1c21` + 3.5% accent), `surfaceSunken`, `surfaceHover`,
-`surfaceActive`, `cardBorder` still exist so unconverted code keeps working,
-and ImGui popups use `surface`. **Do not use them in new code**: on glass use
-`fillSubtle / fillHover / fillPressed / accentSoft`, for panels use
-`glassPanel` or `beginCard`.
-
-### Wallpapers (ui/src/backgrounds.cpp)
-
-- **Colour themes**: a near-black base tinted with the theme's hue
-  (`#0a0a15 → #100b22` for indigo), the theme's colours as 4 deep glows
-  (blended in OKLab), vignette 0.40-0.44, ~3% grain. Light themes became their
-  dark counterparts: White = graphite with a very faint cool glow, Yellow =
-  near-black with amber/gold glows, Rainbow = six small colour glows on
-  near-black.
-- **Animated themes**: scenes are unchanged. The bright ones (sakura, summer,
-  forest, doge, platformer, flappybird, underwater, aquarium) get a dark grade:
-  the static sky under the scene is dimmed in OKLab lightness (x0.42-0.80) and a
-  night wash (a deep tinted colour, ~0.25-0.56 alpha, top to bottom) goes over
-  sky and scene (`drawThemeGrade`, called by `drawAppBackground`). Scenes that
-  are already dark (snow, hacker, antigravity, blizzard, space invaders,
-  pac-man, tokyo) are as they were.
-- **Swatches** (Settings, onboarding) render the real wallpaper with
-  `drawThemeSwatch(dl, min, max, gradient)` (cached per theme; glows boosted 1.5x
-  so small boxes still tell themes apart); animated previews get
-  `drawThemeGrade(..., 1.4f)` over their painted still.
+| `danger` | `#eb5757` | 14% |
+| `success` | `#4cb782` | 14% |
+| `warning` | `#f2994a` | 14% |
 
 ## 3. Radii, shadows, sizes, spacing
 
 | Token | Value | Use |
 |---|---|---|
-| `radiusXs` | 6 | badges, swatches |
-| `radiusSm` | 8 | menu items, icon buttons, icon squares |
-| `radiusMd` | 10 | controls: buttons, inputs, selects, segmented, list rows |
-| `radiusLg` | 16 | glass cards, sidebar, popovers (12 for small popovers) |
-| `radiusXl` | 20 | modals |
-| pill | `height / 2` | chips, toggles, progress |
-| `glassShadowNear` (= `shadowSm`) | 0 1px 2px, black 32% | every glass panel and raised control |
-| `glassShadowFar` (= `shadowMd`) | 0 12px 32px, black 40% | glass panels |
-| `shadowLg` | 0 24px 64px, black 60% | modals |
-| `controlH` | 34 | buttons, inputs, selects |
-| `controlHSm` | 26 | chips, compact controls, segmented items |
+| `radiusXs` | 4 | badges, swatches |
+| `radiusSm` | 6 | menu items, icon buttons, icon squares, chips |
+| `radiusMd` | 6 | controls: buttons, inputs, selects, segmented, list rows |
+| `radiusLg` | 10 | cards, panels |
+| `radiusXl` | 12 | modals, the onboarding card |
+| popovers / menus / tooltips | 8 / 8 / 6 | `PanelStyle::rounding` default 8 |
+| `glassShadowNear` (= `shadowSm`) | 0 1px 2px, black 24% | raised panels |
+| `glassShadowFar` (= `shadowMd`) | 0 6px 20px, black 32% | raised panels (popovers, toasts) |
+| `shadowLg` | 0 12px 40px, black 48% | modals |
+| `controlH` | 30 | buttons, inputs, selects, segmented |
+| `controlHSm` | 24 | chips, compact controls |
 
-Draw panel shadows with `drawGlassShadow(dl, min, max, r, opacity, elevation)`;
-`glassPanel` does it for you.
+**Cards and panels have no shadow.** Only `GlassLevel::Raised` panels draw
+one (small), so menus, toasts and modals separate from what is under them.
 
 Spacing scale (`namespace space`): `x0_5`=2, `x1`=4, `x1_5`=6, `x2`=8, `x3`=12,
 `x4`=16, `x5`=20, `x6`=24, `x8`=32, `x10`=40. Use them for `gap()`,
@@ -207,43 +204,46 @@ Spacing scale (`namespace space`): `x0_5`=2, `x1`=4, `x1_5`=6, `x2`=8, `x3`=12,
 
 | Where | Value |
 |---|---|
-| content padding | 32 top, 40 sides (the layout sets it) |
-| page header → content | 24 (pageHeader adds it) |
+| content padding | 32 top, 40 sides (the layout sets it; 60 top with the sidebar hidden) |
+| page header → content | 20 (pageHeader adds it) |
 | between cards / sections | `space::x4` (16) |
-| card padding | 22 × 20 (`CardOptions` default); stat tiles 18 × 16 |
-| card title → content | `space::x3` (12) (sectionHeader adds it) |
+| card padding | 20 × 18 (`CardOptions` default); stat tiles 16 × 14 |
+| card title → content | 10 (sectionHeader adds it) |
 | label → control | 6 (formLabel adds it) |
-| between form fields | 14 |
 | button row gap | `space::x2` (8) |
-| chip row gap | 6 |
-| list rows | 36 high (48 with a subtitle), no gap, hover pill radius 10 |
+| list rows | 32 high (44 with a subtitle), no gap, hover pill radius 6 |
 
 ## 4. Typography
 
-System font (SF Pro on macOS). The scale is `tokens().type`, each a full
-`TextStyle` with its colour resolved:
+The user's font setting (system, mono, rounded...) applies to everything; the
+scale only sets size, weight and tracking. The scale is `tokens().type`, each a
+full `TextStyle` with its colour resolved:
 
 | Style | Size / weight | Tracking | Line height | Colour | Use |
 |---|---|---|---|---|---|
-| `display` | 34 / 700 | -0.8px | 1.15 | primary | hero timers, big numbers (tabular) |
-| `title` | 28 / 700 | -0.5px | 1.2 | primary | page title (pageHeader draws it in `onBgText`) |
-| `heading` | 15.5 / 600 | -0.15px | 1.35 | primary | card / section titles, modal titles |
-| `subheading` | 13.5 / 600 | 0 | 1.4 | primary | list-row titles, emphasised labels |
-| `body` | 13.5 / 400 | 0 | 1.5 | primary | running text |
-| `bodyStrong` | 13.5 / 550 | 0 | 1.5 | primary | inline emphasis |
-| `secondary` | 13 / 400 | 0 | 1.45 | secondary | descriptions, meta |
-| `caption` | 12 / 400 | 0 | 1.4 | tertiary | timestamps, hints, subtitles |
-| `label` | 11 / 600, UPPERCASE | +0.66px | 1.4 | tertiary | small-caps section labels |
-| `stat` | 22 / 650 | -0.3px | 1.2 | primary | stat tiles (tabular) |
-| `statSmall` | 15 / 600 | 0 | 1.3 | primary | durations in rows, inline numbers (tabular) |
-| `button` | 13 / 550 | 0 | 1.4 | primary | control labels |
+| `display` | 30 / 650 | -0.6px | 1.15 | primary | hero timers, big numbers (tabular) |
+| `title` | 21 / 600 | -0.3px | 1.25 | primary | page title |
+| `heading` | 14 / 600 | -0.1px | 1.4 | primary | card / section titles, modal titles |
+| `subheading` | 13 / 550 | 0 | 1.4 | primary | list-row titles, emphasised labels |
+| `body` | 13 / 400 | 0 | 1.5 | primary | running text |
+| `bodyStrong` | 13 / 550 | 0 | 1.5 | primary | inline emphasis |
+| `secondary` | 12.5 / 400 | 0 | 1.45 | secondary | descriptions, meta |
+| `caption` | 11.5 / 400 | 0 | 1.4 | tertiary | timestamps, hints, subtitles |
+| `label` | 10.5 / 600, UPPERCASE | +0.5px | 1.4 | tertiary | small-caps section labels |
+| `stat` | 20 / 600 | -0.3px | 1.2 | primary | stat tiles (tabular) |
+| `statSmall` | 14 / 600 | 0 | 1.3 | primary | durations in rows, inline numbers (tabular) |
+| `button` | 13 / 500 | 0 | 1.4 | primary | control labels |
 
-`TextStyle` gained three fields (appended, so positional initialisers still
-compile): `letterSpacing` (px), `tabular` (equal-width digits: SF's `tnum`
-is not reachable through FreeType, so digits are laid in cells of the widest
-digit and centred), `uppercase`. They work in `text()`, `drawText()`,
-`textSize(s, style)` and `ellipsize(s, maxWidth, style)`; `tabularDigitWidth(size,
-weight)` gives the cell. Wrapping ignores letter-spacing (keep tracked text short).
+Page header: `title` + a 13/400 `textSecondary` subtitle, 2px apart.
+
+`TextStyle` fields `letterSpacing` (px), `tabular` (equal-width digits laid in
+cells of the widest digit) and `uppercase` work in `text()`, `drawText()`,
+`textSize(s, style)` and `ellipsize(s, maxWidth, style)`.
+
+**Crisp text:** every glyph goes through `runGlyphs` / `addTextCrisp`
+(`ui/src/text.cpp`), which snaps glyph quads to device pixels. Do not draw text
+any other way; QA's `13_crispness` checks it. Round the y of text you position
+by hand (`std::round`) so the snapped line does not shimmer.
 
 ```cpp
 const Tokens& t = tokens();
@@ -254,56 +254,60 @@ text(description, d);
 drawText(dl, pos, formatDuration(ms), t.type.statSmall);  // tabular: digits don't jitter
 ```
 
-Timers and counters that tick: always a `tabular` style (`display`, `stat`,
-`statSmall`, or set `s.tabular = true`).
+Timers and counters that tick: always a `tabular` style.
 
-## 5. Glass
+## 5. Panels (`glassPanel`) and the backdrop
 
-How it works: the app renders the window background (gradient + animated
-scene) into an off-screen texture only when it changes (theme, resize, or a new
-scene frame), then blurs a 1/8-scale copy (linear downsample chain + three
-5-tap Kawase passes). `glassPanel` samples that blurred copy at its own screen
-rectangle and adds the tint, a faint top-lighter gradient, the 1px inner top
-highlight, the hairline border and the two layered shadows. Static themes pay
-nothing per frame; with no blur source (onboarding, overlay window, tests,
-`SHIBA_GLASS=0`) panels fall back to a dense tint.
+`glassPanel(dl, min, max, style)` draws a **flat panel**: the level's solid
+surface (`Card` `#141519`, `Raised` `#1a1b1f`, `Chrome` `#0a0b0d`, or
+`style.tint`) and a 1px hairline (`glassBorder`; raised panels white 9%). No
+blur, no inner highlight. `Raised` panels add a small shadow (scaled by
+`elevation`); on `Card` panels `elevation` (0..1, e.g. a hover tween)
+brightens the hairline toward `borderHover` instead.
 
 ```cpp
-// Any panel you draw yourself:
-GlassStyle gs;                 // Card level, radiusLg, shadows, highlight, border
+GlassStyle gs;                 // Card level, radiusLg, hairline
 gs.level = GlassLevel::Raised; // popover / floating card
-gs.rounding = 12.0f;
+gs.rounding = 8.0f;
 gs.opacity = fadeT;            // entrance/exit fades
-gs.elevation = hoverT;         // 0..1 deeper far shadow
+gs.elevation = hoverT;         // Card: brighter hairline; Raised: deeper shadow
 glassPanel(dl, min, max, gs);
 ```
 
-Panels sample the **backdrop**, not what is under them: a glass panel inside a
-card shows the wallpaper, so do not nest glass. Inside a card use fills
-(`fillSubtle`, `accentSoft`, `inputBg`) instead.
-
-Full-window backgrounds must go through `drawBackdrop(dl, min, max)` (the app
-layout does this) rather than `drawAppBackground`, or glass has nothing fresh to
-sample.
+**Backdrop.** The window background (canvas or wallpaper, plus the animated
+scene) is still rendered into an off-screen texture only when it changes
+(theme, resize, wallpaper mode, a new scene frame) and drawn as one quad, so a
+static theme costs nothing per frame. The blur passes are **skipped**: the app
+builds only the sharp copy (`app/src/main.cpp`, `GlassPipeline::ensure(...,
+blur = false)`), so no downsample chain or Kawase passes run.
+`SHIBA_GLASS_BLUR=1` brings the blurred copy back for experiments
+(`drawBlurredBackdrop` returns false without it). Full-window backgrounds must
+go through `drawBackdrop(dl, min, max)` (the app layout does this).
 
 ## 6. Controls (already restyled; just call them)
 
 | Widget | Look |
 |---|---|
-| `button` | 34px, radius 10, 13/550. Primary: accent gradient + top sheen + inner highlight, label `accentContrast`, hover brightens (white 10%), press darkens (black 12%). Secondary: dark glass `controlBg` + inner highlight + `inputBorder`. Ghost: text with a `fillHover` pill. Danger: `danger` deepened 20% with the same sheen, white label. Disabled 45%. No lift. |
-| `iconButton` | transparent, `fillHover` pill on hover, `fillPressed` on press; `bordered` = chrome-glass chip (floating pills). |
-| `beginCard/endCard` | glass card, radius 16, hover lift 2px with deeper shadow (`lift = false` or `beginGlassCard` for static sections). New options: `level`, `glass`, `hoverHighlight` (faint fill on hover for clickable cards). `background` paints over the glass. |
-| `beginModal` / `confirmDialog` | raised glass, radius 20, `shadowLg`, scrim, 15.5/600 title, round close button, hairline separators, fades and rises 8px. |
-| `textInput` | 34px sunken glass (`inputBg`, `inputBorder`), hover border, focus: accent border + 3px `focusRing`. Default font now 13/400. |
-| `select`, `iconSelect` | 34px sunken glass trigger, chevron, focus ring while open; menu = raised glass popover (fades in 140ms), selected row `accentSoft` + check. |
-| `toggle` | 40×24, sunken track, accent-sheen fill when on, white knob that stretches on press. |
-| `segmented` | sunken track, raised pill (white 16%) sliding to the selection. |
-| `tabs` | same, equal-width, sliding pill. |
-| `tooltip` | raised glass, radius 8, 12px text. |
-| `progressBar` | 6px `fillSubtle`-like track, accent-sheen fill, 11.5/600 tabular label. |
-| `emptyState` | `fillSubtle` well with a soft dashed `border` outline, heading + secondary text. |
-| `pageHeader` | `type.title` in `onBgText` with shadow, subtitle 13.5 at 78%. |
-| sidebar, user chip, toasts | floating chrome glass (inset 10), accent-soft active pill; toasts are raised glass with a status dot. |
+| `button` | 30px, radius 6, 13/500, padding 0 12px. Primary: flat `accent`, label `accentContrast`, hover lightens (white 8%), press darkens. Secondary: `controlBg` + `inputBorder` hairline (hover `controlBgHover` / `inputBorderHover`). Ghost: text with a `fillHover` pill. Danger: red text on `dangerSoft` with a red hairline. Disabled 45%. |
+| `iconButton` | transparent, `fillHover` pill on hover; `bordered` = a small card-surface chip with a hairline (floating pills). |
+| `roundIconButton` | flat accent disc, or surface + hairline. |
+| `beginCard/endCard` | flat card (`#141519`, hairline, radius 10, no shadow); with `lift` the hairline brightens on hover (no movement). `hoverHighlight` adds a faint fill on hover. `background` replaces the surface. |
+| `beginModal` / `confirmDialog` | raised surface, radius 12, `shadowLg`, scrim, 14/600 title, square close button (radius 6), hairline separators, fades and rises 8px. |
+| `textInput` | 30px inset (`inputBg`, `inputBorder`), hover border, focus: accent border + 2px `focusRing`. |
+| `select`, `iconSelect` | 30px inset trigger, 12px chevron, focus ring while open; menu = raised popover (radius 8, 28px rows, selected `fillActive` + accent check). |
+| `toggle` | 34×20, white 10% track (accent when on), 16px white knob. |
+| `segmented` | inset track (2px padding), selected segment `controlBgHover` + hairline, 12.5/500. |
+| `tabs` | same idea, equal-width. |
+| `tooltip` | raised, radius 6, 12px text. |
+| `progressBar` | 4px white-8% track, flat accent fill, 11.5/500 tabular label. |
+| `chip` | 24px, radius 6, hairline; selected `accentSoft` + accent hairline. |
+| `badge` | 18px, radius 4, tone fill + tone text, 11/500. |
+| `emptyState` | faint well (white 2%) with a dashed `border` outline. |
+| `pageHeader` | `type.title` + 13px secondary subtitle. |
+| toasts | raised, radius 8, a 3px status dot. |
+| user chip menu | raised popover above the chip, 30px rows. |
+
+`fillAccentSheen` (kept for call sites) is now a flat accent fill.
 
 All transitions are 90-180ms eased tweens (`tween()`), which request frames only
 while they move. Use `detail::interaction(id, hovered, held)` (in
@@ -313,10 +317,10 @@ while they move. Use `detail::interaction(id, hovered, held)` (in
 
 All snippets assume `using namespace shiba::ui;` and `const Tokens& t = tokens();`.
 
-### Glass card with a section header
+### Card with a section header
 
 ```cpp
-beginCard("today");                                   // glass, padding 22x20
+beginCard("today");                                   // flat card, padding 20x18
 sectionHeader(tr("home.today"), "3 sessions", [] {    // heading + muted meta + actions
   button(tr("common.viewAll") + "##today", ButtonOptions{ButtonVariant::Ghost});
 });
@@ -325,33 +329,34 @@ endCard();
 gap(space::x4);
 ```
 
-A static section without hover lift: `beginGlassCard("id")` / `endGlassCard()`.
+A static section with no hover: `beginGlassCard("id")` / `endGlassCard()`.
 A clickable card: `CardOptions o; o.hoverHighlight = true; beginCard("id", o); ... if (endCard()) open();`
 
 ### Small-caps label
 
 ```cpp
-sectionLabel("Upcoming");      // 11/600 uppercase +0.66px tertiary, 8px below
+sectionLabel("Upcoming");      // 10.5/600 uppercase +0.5px tertiary, 8px below
 ```
 
 ### List row
 
 ```cpp
 ListRowOptions row;
-row.icon = IconId::Timer;           // 30px accent-soft square (or row.iconColor = t.success)
+row.icon = IconId::Timer;           // 26px neutral square with a hairline (or row.iconColor = t.success)
 row.title = timer.name;             // type.subheading
 row.subtitle = "Started 9:30";      // type.caption
 row.trailing = formatClock(ms);     // tabular secondary, right-aligned
-row.selected = id == selectedId;    // accent-soft background
+row.selected = id == selectedId;    // fillActive background
 row.chevron = true;                 // navigates
 if (listRow(("##t" + timer.id).c_str(), row)) select(timer.id);
 ```
 
 Rows sit flush (no gap). Between groups use `divider()`.
 
-Custom rows: hover pill = `fillHover` (radius 10), selected = `accentSoft`,
-title `type.subheading`, meta `type.caption`, numbers `type.statSmall` or
-`secondary` with `tabular = true`.
+Custom rows: hover = `fillHover` (radius 6), selected = `fillActive`, title
+`type.subheading`, meta `type.caption`, numbers `type.statSmall` or
+`secondary` with `tabular = true`. Use the accent for selection only where the
+selection is the point (a chosen option, a selected chip).
 
 ### Stat tile
 
@@ -362,22 +367,13 @@ ImGui::SameLine(0, space::x4);
 statTile("##tasks", std::to_string(n), "Tasks completed", IconId::Check, w);
 ```
 
-Inside an existing card, the bare version: `text(value, t.type.stat); gap(2); text(label, t.type.secondary);`
-
 ### Chip and badge
 
 ```cpp
-if (chip("##f-all", "All", filter == 0)) filter = 0;          // 26px pill, accent-soft when selected
+if (chip("##f-all", "All", filter == 0)) filter = 0;          // 24px, radius 6, accent-soft when selected
 ImGui::SameLine(0, 6);
-if (chip("##f-work", "Work", filter == 1, IconId::Tag)) filter = 1;
-
-badge("Done", Tone::Success);        // 20px, tinted fill + tone text; Neutral/Accent/Success/Warning/Danger
-ImGui::SameLine(0, 6);
-badge("Overdue", Tone::Danger);
+badge("Done", Tone::Success);        // 18px, tinted fill + tone text
 ```
-
-Custom pill: fill `fillSubtle` (or `accentSoft` / `*Soft`), radius `h / 2`,
-hairline outline, text 12.5/500 `textSecondary` (selected: 600 `accentText`).
 
 ### Input row
 
@@ -387,57 +383,34 @@ const float bw = buttonSize("Add").x;
 textInput("##name", &name, TextInputOptions{.placeholder = "e.g. Deep work", .width = ImGui::GetContentRegionAvail().x - bw - space::x2});
 ImGui::SameLine(0, space::x2);
 if (button("Add", ButtonOptions{.variant = ButtonVariant::Primary})) add();
-gap(14);
 ```
 
-Inputs, selects and buttons are all 34px, so they line up on one row.
-
-### Toolbar
-
-```cpp
-// A row of controls in its own glass strip (e.g. above a list or editor).
-CardOptions bar;
-bar.padding = ImVec2(space::x2, space::x2);
-bar.rounding = 12.0f;
-beginGlassCard("##toolbar", bar);
-static int view = 0;
-segmented("##view", &view, {"List", "Board"});
-ImGui::SameLine(0, space::x2);
-iconButton("##filter", IconId::Filter, IconButtonOptions{.size = 32, .tooltip = "Filter"});
-endGlassCard();
-```
-
-On the wallpaper (page header actions) controls need no strip: buttons already
-carry their own surface.
-
-### Empty state
-
-```cpp
-emptyState("No timers yet", "Create a timer to start tracking where your time goes.", [] {
-  button("Create timer", ButtonOptions{ButtonVariant::Primary, IconId::Plus});
-});
-```
+Inputs, selects and buttons are all 30px, so they line up on one row.
 
 ### Popover / menu
 
 ```cpp
-detail::PanelStyle ps;          // widgets/util.hpp: raised glass, radius 12, fades in
+detail::PanelStyle ps;          // widgets/util.hpp: raised, radius 8, fades in
 ps.width = 200.0f;
 if (detail::beginPanelPopup("##menu", anchorBottomLeft, ps)) {
-  // rows: 30px high, radius 8, hover fillHover * 1.4, selected accentSoft + Check icon in accentText
+  // rows: 28-30px high, radius 6, hover fillHover, selected fillActive + Check icon in accentText
   detail::endPanelPopup();
 }
 ```
 
-### Floating card (corner widgets, toasts)
+### Floating card (corner widgets, toasts, the overlay)
 
 ```cpp
 GlassStyle gs;
 gs.level = GlassLevel::Raised;
-gs.rounding = 14.0f;
-gs.elevation = 1.0f;
+gs.rounding = 10.0f;
+gs.elevation = 0.5f;
 glassPanel(dl, min, max, gs);
 ```
+
+The timer overlay (`ui/src/overlay/overlay.cpp`) uses exactly this: raised
+cards (radius 10), rounded-square covers, a flat accent play button and a
+secondary-style pin button (radius 6).
 
 ## 8. Hard-coded values to replace (phase 2 checklist)
 
@@ -459,10 +432,10 @@ grep -nE 'gap\([0-9]|SameLine\(0, [0-9]' <files>             # spacing outside t
 | Found | Replace with |
 |---|---|
 | a card drawn by hand (`AddRectFilled(..., t.surface, ...)` + border + shadow) | `beginCard` / `beginGlassCard`, or `glassPanel(dl, min, max)` |
-| `t.surface` as a fill inside a card | nothing (the glass shows), or `fillSubtle` |
+| `t.surface` as a fill inside a card | nothing (the card shows), or `fillSubtle` |
 | `t.surfaceHover` / `surfaceActive` hover/selected fills | `fillHover` / `fillPressed` / `accentSoft` |
 | `t.surfaceSunken` wells, tracks | `inputBg` (interactive) or `fillSubtle` (static) |
-| `t.border` lines inside glass | `hairline` |
+| `t.border` lines inside a card | `hairline` |
 | white text/icons (`IM_COL32_WHITE`, `rgba(255,255,255,a)`) on old dark sidebar-like areas | `textPrimary` / `textSecondary` / `textTertiary` |
 | `rgba(0,0,0,a)` scrims | `scrim` |
 | `hex("#d13438")`, reds/greens/oranges | `danger` / `success` / `warning` (+ `*Soft` for fills) |
@@ -472,7 +445,7 @@ grep -nE 'gap\([0-9]|SameLine\(0, [0-9]' <files>             # spacing outside t
 | `TextStyle{12.x, ...}` meta text | `t.type.caption` or `t.type.secondary` |
 | timer/clock/stat numbers | a tabular style (`display`, `stat`, `statSmall`, or `tabular = true`) |
 | radii 6..20 literals | `radiusXs/Sm/Md/Lg/Xl`, pills `h / 2` |
-| `Shadow{...}` literals | `drawGlassShadow` or `glassShadowNear/Far`, `shadowLg` |
+| `Shadow{...}` literals | none on cards; raised panels get theirs from `glassPanel`; modals `shadowLg` |
 | bespoke hover colour switches | `tween()` 120-180ms (or `detail::interaction`) so hover eases |
 | gaps 10/14/18/22 etc. | the spacing scale (14 is fine between form fields) |
 
@@ -480,7 +453,7 @@ Keep: layout sizes (widths, column counts, positions), image tints, user data
 colours (timer/project colours, note colours), the theme previews in
 Settings (they draw the themes themselves), chart series colours.
 
-Check every screen in at least: indigo, white (graphite, lowest colour),
-green (light accent: dark labels on primary buttons), midnight, and the effect
-themes sakura (graded), forest (graded) and tokyo (ungraded). Text on glass
-must stay readable on all of them; accent labels must read on their fill.
+Check every screen in at least: indigo, white (neutral accent, dark labels),
+yellow and green (light accents: dark labels on primary buttons), midnight, and
+the animated themes forest (graded) and tokyo (ungraded), with the interface
+shown and in wallpaper mode. Accent labels must read on their fill.

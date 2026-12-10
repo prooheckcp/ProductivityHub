@@ -393,16 +393,15 @@ void drawAchPopup(ImDrawList* dl, AchPopup& p, float y, int64_t nowSteady) {
   const float a = in;
   const float dx = (1.0f - in) * 18.0f;
   const ImVec2 min(kPadX + dx, y), max(kPadX + kCardW + dx, y + kAchH);
-  // Floating raised glass. The overlay window is transparent over the desktop,
-  // so there is no blur source: glassPanel falls back to its dense tint (with
-  // the hairline border, inner top highlight and layered shadows).
+  // Flat raised surface with a hairline and a small shadow (the overlay window
+  // is transparent over the desktop).
   GlassStyle gs;
   gs.level = GlassLevel::Raised;
-  gs.rounding = 14.0f;
+  gs.rounding = 10.0f;
   gs.opacity = a;
   gs.elevation = 0.5f;
   glassPanel(dl, min, max, gs);
-  // Badge: 32px, radius 10, accent sheen, category icon 16px.
+  // Badge: 32px, radius 6, flat accent, category icon 16px.
   const ImVec2 bMin(min.x + 1 + 12, std::round(min.y + (kAchH - 32.0f) * 0.5f));
   const ImVec2 bMax(bMin.x + 32, bMin.y + 32);
   fillAccentSheen(dl, bMin, bMax, t.radiusMd, a);
@@ -453,7 +452,7 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   // corner-timer-in: from translateX(18px) scale(.97).
   const float dx = (1.0f - in) * 18.0f;
   const ImVec2 min(baseMin.x + dx, baseMin.y), max(baseMax.x + dx, baseMax.y);
-  const float r = kCardH * 0.5f;
+  const float r = 10.0f;
 
   ImGui::PushID(item.key.c_str());
   // Card body (click opens the timer in the app); the buttons drawn after it take priority.
@@ -461,8 +460,8 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   ImGui::SetNextItemAllowOverlap();
   const bool bodyClicked = ImGui::InvisibleButton("body", ImVec2(kCardW, kCardH));
 
-  // Dense-tint glass (no blur source over the desktop): tint, top highlight,
-  // hairline border and layered shadows; an accent hairline while hovered.
+  // Flat raised surface, hairline border, small shadow; an accent hairline
+  // while hovered.
   GlassStyle gs;
   gs.level = GlassLevel::Raised;
   gs.rounding = r;
@@ -474,7 +473,7 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   // Cover: 40px circle.
   const ImVec2 cMin(min.x + 1 + 8, min.y + 1 + 8), cMax(cMin.x + 40, cMin.y + 40);
   if (const OvTexture* tex = cover(item.imagePath))
-    dl->AddImageRounded(tex->data->GetTexRef(), cMin, cMax, ImVec2(0, 0), ImVec2(1, 1), fade(IM_COL32_WHITE, a), 20.0f);
+    dl->AddImageRounded(tex->data->GetTexRef(), cMin, cMax, ImVec2(0, 0), ImVec2(1, 1), fade(IM_COL32_WHITE, a), 8.0f);
 
   // Buttons: pin at the right (padding-right 12px), play 10px before it.
   const ImVec2 pinMin(max.x - 1 - 12 - 32, min.y + (kCardH - 32) * 0.5f);
@@ -492,7 +491,6 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
     // .corner-timer__dot: 7px accent with a 3px ring of accent at 35%. (The 1.6 s
     // pulse is not animated: it would need continuous frames.)
     const ImVec2 dc(ix + 3.5f, clockTop + 12.0f * 1.5f * 0.5f);
-    dl->AddCircleFilled(dc, 6.5f, fade(t.accentSoftHover, a), 20);
     dl->AddCircleFilled(dc, 3.5f, fade(t.accentText, a), 16);
     clockX += 7.0f + 6.0f;
   }
@@ -500,11 +498,11 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   ovDrawText(dl, ImVec2(clockX, std::round(clockTop)), clock.hh + ":" + clock.mm + ":" + clock.ss, 12.0f, 400,
              fade(t.textSecondary, a));
 
-  // Play / pause: accent gradient, hover opacity .85.
+  // Play / pause: flat accent, radius 6, hover opacity .85.
   const bool playClicked = roundButton("play", playMin, 32.0f);
   const bool playHover = ImGui::IsItemHovered();
   const float pa = a * (playHover ? 0.85f : 1.0f);
-  fillAccentSheen(dl, playMin, ImVec2(playMin.x + 32, playMin.y + 32), 16.0f, pa);
+  fillAccentSheen(dl, playMin, ImVec2(playMin.x + 32, playMin.y + 32), t.radiusSm, pa);
   drawIconOv(dl, item.running ? IconId::Pause : IconId::Play, ImVec2(playMin.x + 8.5f, playMin.y + 8.5f), 15.0f,
              fade(t.accentContrast, pa));
 
@@ -514,14 +512,10 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   const bool pinClicked = roundButton("pin", pinMin, 32.0f);
   const bool pinHover = ImGui::IsItemHovered();
   const ImVec2 pinMax(pinMin.x + 32, pinMin.y + 32);
-  if (pinHover) {
-    dl->AddRectFilled(pinMin, pinMax, fade(t.fillPressed, a), 16.0f);
-    dl->AddRect(pinMin, pinMax, fade(t.accentText, a), 16.0f, 1.0f);
-  } else {
-    fillAccentSheen(dl, pinMin, pinMax, 16.0f, a);
-  }
-  drawIconOv(dl, IconId::Pin, ImVec2(pinMin.x + 9, pinMin.y + 9), 14.0f,
-             fade(pinHover ? t.textPrimary : t.accentContrast, a));
+  // Secondary style: surface + hairline, accent pin icon (it is pinned).
+  dl->AddRectFilled(pinMin, pinMax, fade(pinHover ? t.controlBgHover : t.controlBg, a), t.radiusSm);
+  dl->AddRect(pinMin, pinMax, fade(pinHover ? setAlpha(t.accent, 0.6f) : t.inputBorder, a), t.radiusSm, 1.0f);
+  drawIconOv(dl, IconId::Pin, ImVec2(pinMin.x + 9, pinMin.y + 9), 14.0f, fade(pinHover ? t.textPrimary : t.accentText, a));
   ImGui::PopID();
 
   g_hitRects.push_back(HitRect{baseMin.x, baseMin.y, baseMax.x, baseMax.y});

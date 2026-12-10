@@ -16,8 +16,8 @@
 namespace shiba::ui {
 namespace {
 
-// 34px controls: 13/550 label, padding 0 14px, radius 10 (DESIGN.md "Buttons").
-constexpr float kPadX = 14.0f, kHeight = 34.0f, kFont = 13.0f, kWeight = 550, kLine = 1.4f, kGap = 6.0f, kRadius = 10.0f;
+// 30px controls: 13/500 label, padding 0 12px, radius 6 (DESIGN.md "Buttons").
+constexpr float kPadX = 12.0f, kHeight = 30.0f, kFont = 13.0f, kWeight = 500, kLine = 1.4f, kGap = 6.0f, kRadius = 6.0f;
 
 struct Metrics {
   float textW;
@@ -71,40 +71,26 @@ bool button(std::string_view label, const ButtonOptions& o) {
 
   ImU32 textCol = t.textPrimary;
   switch (o.variant) {
-    case ButtonVariant::Primary:
-    case ButtonVariant::Danger: {
-      const bool danger = o.variant == ButtonVariant::Danger;
-      // Danger fill: the status red deepened 20% so its white label reads (>= 4:1).
-      const ImU32 base = danger ? mix(t.danger, IM_COL32_BLACK, 0.8f) : t.accent;
-      Shadow sh{1.0f, 3.0f, setAlpha(mix(base, IM_COL32_BLACK, 0.6f), 0.28f * alpha)};
-      drawShadow(dl, min, max, kRadius, sh);
-      if (danger)
-        dl->AddRectFilled(min, max, withAlpha(base, alpha), kRadius);
-      else
-        fillAccentSheen(dl, min, max, kRadius, alpha);
-      if (danger) {
-        // Same sheen as the accent fill.
-        const int v0 = dl->VtxBuffer.Size;
-        dl->AddRectFilled(min, ImVec2(max.x, min.y + (max.y - min.y) * 0.55f), IM_COL32_WHITE, kRadius, ImDrawFlags_RoundTop);
-        for (int i = v0; i < dl->VtxBuffer.Size; ++i) {
-          ImDrawVert& v = dl->VtxBuffer[i];
-          const float k = std::clamp(1.0f - (v.pos.y - min.y) / ((max.y - min.y) * 0.55f), 0.0f, 1.0f);
-          v.col = setAlpha(IM_COL32_WHITE, 0.16f * alpha * k * static_cast<float>((v.col >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f);
-        }
-        drawInnerHighlight(dl, min, max, kRadius, setAlpha(IM_COL32_WHITE, 0.3f * alpha));
-      }
-      // hover brightens, press darkens
-      if (in.hover > 0) dl->AddRectFilled(min, max, setAlpha(IM_COL32_WHITE, 0.10f * in.hover * alpha), kRadius);
+    case ButtonVariant::Primary: {
+      // Flat accent, hover lightens, press darkens.
+      dl->AddRectFilled(min, max, withAlpha(t.accent, alpha), kRadius);
+      if (in.hover > 0) dl->AddRectFilled(min, max, setAlpha(IM_COL32_WHITE, 0.08f * in.hover * alpha), kRadius);
       if (in.press > 0) dl->AddRectFilled(min, max, setAlpha(IM_COL32_BLACK, 0.12f * in.press * alpha), kRadius);
-      dl->AddRect(min, max, setAlpha(mix(base, IM_COL32_BLACK, 0.7f), 0.35f * alpha), kRadius, 1.0f);
-      textCol = withAlpha(danger ? IM_COL32_WHITE : t.accentContrast, alpha);
+      textCol = withAlpha(t.accentContrast, alpha);
+      break;
+    }
+    case ButtonVariant::Danger: {
+      // Red text on a faint red tint with a red hairline; hover deepens the tint.
+      dl->AddRectFilled(min, max, withAlpha(t.dangerSoft, (0.7f + 0.6f * in.hover) * alpha), kRadius);
+      if (in.press > 0) dl->AddRectFilled(min, max, withAlpha(t.fillPressed, in.press * alpha), kRadius);
+      dl->AddRect(min, max, setAlpha(t.danger, (0.28f + 0.14f * in.hover) * alpha), kRadius, 1.0f);
+      textCol = withAlpha(mix(IM_COL32_WHITE, t.danger, 0.12f), alpha);
       break;
     }
     case ButtonVariant::Secondary: {
-      drawShadow(dl, min, max, kRadius, Shadow{1.0f, 2.0f, withAlpha(t.glassShadowNear.color, alpha)});
+      // Solid surface + hairline border.
       dl->AddRectFilled(min, max, withAlpha(detail::lerpColor(t.controlBg, t.controlBgHover, in.hover), alpha), kRadius);
       if (in.press > 0) dl->AddRectFilled(min, max, withAlpha(t.fillPressed, in.press * alpha), kRadius);
-      drawInnerHighlight(dl, min, max, kRadius, withAlpha(t.glassHighlight, alpha));
       dl->AddRect(min, max, withAlpha(detail::lerpColor(t.inputBorder, t.inputBorderHover, in.hover), alpha), kRadius, 1.0f);
       textCol = withAlpha(t.textPrimary, alpha);
       break;
@@ -152,9 +138,9 @@ bool iconButton(const char* idStr, IconId icon, const IconButtonOptions& o) {
   const float hoverT = in.hover;
   ImDrawList* dl = window->DrawList;
   if (o.bordered) {
-    // Floating pill: a small chrome-glass chip.
+    // Floating pill: a small solid surface with a hairline border.
     GlassStyle gs;
-    gs.level = GlassLevel::Chrome;
+    gs.level = GlassLevel::Card;
     gs.rounding = o.rounding;
     glassPanel(dl, bb.Min, bb.Max, gs);
     if (hoverT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(o.hoverBg ? o.hoverBg : t.fillHover, hoverT), o.rounding);
@@ -175,18 +161,14 @@ void drawRoundButton(ImDrawList* dl, ImVec2 min, ImVec2 max, ImGuiID id, bool ho
   const float hoverT = tween(ImHashStr("hover", 0, id), hovered ? 1.0f : 0.0f, 140, Ease::Ease);
   const float pressT = tween(ImHashStr("press", 0, id), held ? 1.0f : 0.0f, 90, Ease::EaseOut);
   if (variant == RoundButtonVariant::Primary) {
-    // Soft accent glow under the button (the primary button's shadow, rounder).
-    drawShadow(dl, min, max, r, Shadow{2.0f, 8.0f, setAlpha(t.accent, (0.28f + 0.12f * hoverT) * alpha)});
-    fillAccentSheen(dl, min, max, r, alpha);
-    if (hoverT > 0) dl->AddRectFilled(min, max, setAlpha(IM_COL32_WHITE, 0.10f * hoverT * alpha), r);
+    // Flat accent disc.
+    dl->AddRectFilled(min, max, withAlpha(t.accent, alpha), r);
+    if (hoverT > 0) dl->AddRectFilled(min, max, setAlpha(IM_COL32_WHITE, 0.08f * hoverT * alpha), r);
     if (pressT > 0) dl->AddRectFilled(min, max, setAlpha(IM_COL32_BLACK, 0.12f * pressT * alpha), r);
   } else {
-    Shadow near = t.glassShadowNear;
-    near.color = withAlpha(near.color, alpha);
-    drawShadow(dl, min, max, r, near);
+    // Solid surface + hairline.
     dl->AddRectFilled(min, max, withAlpha(mix(t.controlBgHover, t.controlBg, hoverT), alpha), r);
     if (pressT > 0) dl->AddRectFilled(min, max, withAlpha(t.fillPressed, pressT * alpha), r);
-    drawInnerHighlight(dl, min, max, r, withAlpha(t.glassHighlight, alpha));
     dl->AddRect(min, max, withAlpha(mix(t.inputBorderHover, t.inputBorder, hoverT), alpha), r, 1.0f);
   }
 }

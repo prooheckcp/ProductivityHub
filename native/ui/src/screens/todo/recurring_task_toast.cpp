@@ -95,7 +95,7 @@ bool drawToastStack() {
     const ImVec2 a(base.x, base.y), b(base.x + 300, base.y + h);
     GlassStyle gs;  // floating card: raised glass
     gs.level = GlassLevel::Raised;
-    gs.rounding = 14.0f;
+    gs.rounding = 10.0f;
     gs.elevation = 1.0f;
     glassPanel(dl, a, b, gs);
     const ImVec2 ba(a.x + 15, a.y + 13), bb(ba.x + 42, ba.y + 42);

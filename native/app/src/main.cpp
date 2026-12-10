@@ -29,7 +29,8 @@
 // SHIBA_ALERTS_LOG_ONLY=1 (log notifications and alarm rings instead),
 // SHIBA_LOOP_DEBUG=1 (log why each frame rendered), SHIBA_RENDER_STATS=1 (draw
 // counts per second), SHIBA_STOCK_RENDER=1 (stock ImGui SDL_Renderer backend),
-// SHIBA_GLASS=0 (no backdrop blur: glass falls back to dense tints), --hidden
+// SHIBA_GLASS=0 (no cached backdrop texture), SHIBA_GLASS_BLUR=1 (also build the
+// blurred backdrop copy; the flat skin does not sample it), --hidden
 // (start in the tray).
 // SHIBA_BENCH_OFFSCREEN=1 (dev builds): the normal live loop and pacing, but the
 // window stays hidden and every frame renders into an off-screen target of the
@@ -246,6 +247,8 @@ void drawImGui(ImDrawData* dd, SDL_Renderer* r) {
 // sample `blurA`; the main pass draws `sharp` as the background quad. (Drawing the
 // background straight into the main pass and blurring a half-size copy was tried:
 // it submits a busy scene twice, which costs more than the passes it saves.)
+// The flat skin draws solid panels, so by default only `sharp` is built and the
+// blur passes are skipped (SHIBA_GLASS_BLUR=1 brings them back).
 
 struct GlassPipeline {
   SDL_Texture* sharp = nullptr;
@@ -276,10 +279,12 @@ struct GlassPipeline {
     w = h = shift = 0;
   }
 
-  // (Re)creates the targets for a window of pw x ph pixels at `density` pixels per point.
-  bool ensure(SDL_Renderer* r, int pw, int ph, float density) {
+  // (Re)creates the targets for a window of pw x ph pixels at `density` pixels
+  // per point. Without `blur` only `sharp` exists (the flat skin needs no blur:
+  // no downsample chain, no Kawase passes, no GPU time).
+  bool ensure(SDL_Renderer* r, int pw, int ph, float density, bool blur) {
     if (pw <= 0 || ph <= 0 || failed) return false;
-    const int s = 3 + (density >= 2.5f ? 2 : density >= 1.5f ? 1 : 0);  // 1/8 of the window in points
+    const int s = blur ? 3 + (density >= 2.5f ? 2 : density >= 1.5f ? 1 : 0) : 0;  // 1/8 of the window in points
     if (sharp != nullptr && pw == w && ph == h && s == shift) return true;
     destroy();
     w = pw;
@@ -300,7 +305,7 @@ struct GlassPipeline {
       ok = t != nullptr;
       if (t) chain.push_back(t), chainStep.push_back(step);
     }
-    if (ok) {
+    if (ok && blur) {
       at(s, tw, th);
       blurA = make(r, tw, th);
       blurB = make(r, tw, th);
@@ -355,6 +360,12 @@ struct GlassPipeline {
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
     drawImGui(dd, r);
+    if (blurA == nullptr) {  // no blur wanted: the sharp copy is all the UI samples
+      SDL_SetTextureBlendMode(sharp, SDL_BLENDMODE_BLEND);
+      SDL_SetTextureAlphaModFloat(sharp, 1.0f);
+      SDL_SetRenderTarget(r, prev);
+      return;
+    }
     SDL_Texture* src = sharp;
     for (size_t i = 0; i < chain.size(); ++i) {
       reduce(r, src, chain[i], chainStep[i]);
@@ -377,11 +388,14 @@ void prepareGlass(SDL_Renderer* renderer) {
   int lw = 0, lh = 0, pw = 0, ph = 0;
   SDL_GetWindowSize(window, &lw, &lh);
   SDL_GetWindowSizeInPixels(window, &pw, &ph);
-  static const bool disabled = env("SHIBA_GLASS") == "0";  // plain tints, for comparisons
+  static const bool disabled = env("SHIBA_GLASS") == "0";  // no cached backdrop, for comparisons
+  // The flat skin samples no blur; SHIBA_GLASS_BLUR=1 still builds it (for
+  // drawBlurredBackdrop experiments).
+  static const bool blur = env("SHIBA_GLASS_BLUR") == "1";
   ui::glass_backend::Targets t;
-  if (!disabled && lw > 0 && g_glass.ensure(renderer, pw, ph, static_cast<float>(pw) / static_cast<float>(lw))) {
+  if (!disabled && lw > 0 && g_glass.ensure(renderer, pw, ph, static_cast<float>(pw) / static_cast<float>(lw), blur)) {
     t.sharp = static_cast<ImTextureID>(reinterpret_cast<intptr_t>(g_glass.sharp));
-    t.blurred = static_cast<ImTextureID>(reinterpret_cast<intptr_t>(g_glass.blurA));
+    if (g_glass.blurA != nullptr) t.blurred = static_cast<ImTextureID>(reinterpret_cast<intptr_t>(g_glass.blurA));
     t.pixelSize = ImVec2(static_cast<float>(pw), static_cast<float>(ph));
   }
   ui::glass_backend::setTargets(t);

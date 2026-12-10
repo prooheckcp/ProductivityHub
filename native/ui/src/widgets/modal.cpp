@@ -19,11 +19,11 @@
 namespace shiba::ui {
 namespace {
 
-// Glass modal (DESIGN.md "Modal")
-constexpr float kRadius = 20.0f;
-constexpr float kHeaderPadX = 18.0f, kHeaderPadY = 16.0f, kClose = 26.0f;
+// Flat modal (DESIGN.md "Modal"): raised surface, hairline, radius 12.
+constexpr float kRadius = 12.0f;
+constexpr float kHeaderPadX = 18.0f, kHeaderPadY = 12.0f, kClose = 26.0f;
 constexpr float kBodyPad = 18.0f;
-constexpr float kFooterPadX = 18.0f, kFooterPadY = 14.0f;
+constexpr float kFooterPadX = 18.0f, kFooterPadY = 12.0f;
 constexpr float kOverlayPad = 24.0f;
 constexpr float kHeaderH = kHeaderPadY * 2 + kClose + 1;  // + border-bottom
 
@@ -110,6 +110,7 @@ bool beginModal(const std::string& title, bool* open, const ModalOptions& o) {
   gs.level = GlassLevel::Raised;
   gs.rounding = kRadius;
   gs.border = false;  // drawn in endModal, over the content
+  gs.shadow = false;  // the larger modal shadow is drawn above
   glassPanel(dl, panel.Min, panel.Max, gs);
 
   // Header: title (15px / 650) + round close button, border-bottom.
@@ -127,8 +128,8 @@ bool beginModal(const std::string& title, bool* open, const ModalOptions& o) {
     ImGui::ItemAdd(close, closeId);
     const bool pressed = ImGui::ButtonBehavior(close, closeId, &hovered, &held);
     const detail::Interaction in = detail::interaction(closeId, hovered, held);
-    if (in.hover > 0) dl->AddCircleFilled(close.GetCenter(), kClose * 0.5f, detail::styleAlpha(withAlpha(t.fillHover, in.hover)), 32);
-    if (in.press > 0) dl->AddCircleFilled(close.GetCenter(), kClose * 0.5f, detail::styleAlpha(withAlpha(t.fillPressed, in.press)), 32);
+    if (in.hover > 0) dl->AddRectFilled(close.Min, close.Max, detail::styleAlpha(withAlpha(t.fillHover, in.hover * 1.4f)), t.radiusSm);
+    if (in.press > 0) dl->AddRectFilled(close.Min, close.Max, detail::styleAlpha(withAlpha(t.fillPressed, in.press)), t.radiusSm);
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     const ImU32 xc = detail::styleAlpha(detail::lerpColor(t.textTertiary, t.textPrimary, in.hover));
     drawIcon(dl, IconId::Close, ImVec2(close.GetCenter().x - 8.0f, close.GetCenter().y - 8.0f), 16.0f, xc);
@@ -185,7 +186,7 @@ void endModal() {
     st.footerH = 0;
   }
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  dl->AddRect(f.panel.Min, f.panel.Max, detail::styleAlpha(tokens().glassBorder), kRadius, 1.0f);
+  dl->AddRect(f.panel.Min, f.panel.Max, detail::styleAlpha(setAlpha(IM_COL32_WHITE, 0.09f)), kRadius, 1.0f);
 
   // Escape (topmost modal only) and a mouse-down on the backdrop close it.
   const bool topmost = ImGui::GetTopMostPopupModal() == ImGui::GetCurrentWindow();

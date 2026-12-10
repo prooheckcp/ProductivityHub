@@ -99,15 +99,14 @@ void drawToasts() {
     const ImVec2 min(x, y + dy), max(x + kWidth, y + dy + h);
     GlassStyle gs;
     gs.level = GlassLevel::Raised;
-    gs.rounding = 14.0f;
+    gs.rounding = 8.0f;
     gs.opacity = a;
-    gs.elevation = 1.0f;
+    gs.elevation = 0.5f;
     glassPanel(dl, min, max, gs);
     // Kind: a small status dot with a soft halo.
     const ImU32 badge = it->kind == "error" ? t.danger : it->kind == "success" ? t.success : t.accentText;
     const ImVec2 dot(min.x + 15.0f, min.y + 12.0f + ts.size * ts.lineHeight * 0.5f);
-    dl->AddCircleFilled(dot, 6.0f, withAlpha(badge, 0.2f * a), 24);
-    dl->AddCircleFilled(dot, 3.5f, withAlpha(badge, a), 24);
+    dl->AddCircleFilled(dot, 3.0f, withAlpha(badge, a), 24);
     float ty = min.y + 12.0f;
     for (std::string_view line : lines) {
       drawText(dl, ImVec2(min.x + 28.0f, ty), line, ts);

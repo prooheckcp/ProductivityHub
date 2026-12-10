@@ -10,12 +10,12 @@
 namespace shiba::ui {
 
 struct CardOptions {
-  ImVec2 padding = ImVec2(22.0f, 20.0f);  // inner padding
+  ImVec2 padding = ImVec2(20.0f, 18.0f);  // inner padding
   float width = 0.0f;                      // 0: all available width
   float minHeight = 0.0f;
-  bool lift = true;                        // hover lift
+  bool lift = true;                        // hover: the border brightens (flat skin: no movement)
   ImU32 background = 0;                    // 0: glass tint; otherwise drawn over the glass (opaque = solid card)
-  float rounding = 0.0f;                   // 0: --radius-lg (16)
+  float rounding = 0.0f;                   // 0: radiusLg (10)
   // ---- reskin additions ----
   GlassLevel level = GlassLevel::Card;     // which glass tint
   bool glass = true;                       // false: plain tinted surface (no blur sample)

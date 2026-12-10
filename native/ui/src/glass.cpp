@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdint>
 
+#include "shiba/ui/backgrounds.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/theme.hpp"
 #include "shiba/ui/theme_scenes.hpp"
@@ -20,6 +21,7 @@ struct Backdrop {
   ImDrawData drawData;
   // What the cached texture shows.
   const Gradient* gradient = nullptr;
+  bool full = false;  // full-strength wallpaper (wallpaper mode) vs the quiet canvas
   ImVec2 min, max;
   ImVec2 pixelSize;
   uint64_t hash = 0;
@@ -30,10 +32,9 @@ struct Backdrop {
 };
 Backdrop g_bd;
 
-bool backendReady() {
-  return g_bd.targets.sharp != ImTextureID_Invalid && g_bd.targets.blurred != ImTextureID_Invalid &&
-         g_bd.context == ImGui::GetCurrentContext();
-}
+// The cached background (`sharp`) is all panels need now that they are flat;
+// the blurred copy is optional (the app no longer builds it by default).
+bool backendReady() { return g_bd.targets.sharp != ImTextureID_Invalid && g_bd.context == ImGui::GetCurrentContext(); }
 
 uint64_t fnv(uint64_t h, const void* data, size_t n) {
   const auto* p = static_cast<const unsigned char*>(data);
@@ -119,7 +120,7 @@ void drawInnerHighlight(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, 
 }
 
 bool drawBlurredBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding, float alpha, ImDrawFlags flags) {
-  if (!backdropBlurAvailable()) return false;
+  if (!backdropBlurAvailable() || g_bd.targets.blurred == ImTextureID_Invalid) return false;
   const ImVec2 size(g_bd.max.x - g_bd.min.x, g_bd.max.y - g_bd.min.y);
   if (size.x <= 0 || size.y <= 0) return false;
   const ImVec2 uv0((min.x - g_bd.min.x) / size.x, (min.y - g_bd.min.y) / size.y);
@@ -129,24 +130,21 @@ bool drawBlurredBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max, float rounding,
 }
 
 void glassPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, const GlassStyle& s) {
+  // Flat panels (Linear / Raycast): a solid surface per level and a 1px white
+  // hairline. No blur, no inner highlight; only raised panels (popovers, menus,
+  // toasts, modals) keep a small shadow so they separate from what is under them.
   if (max.x - min.x < 1.0f || max.y - min.y < 1.0f || s.opacity <= 0.0f) return;
   const Tokens& t = tokens();
   const float r = std::min(levelRounding(s), std::min(max.x - min.x, max.y - min.y) * 0.5f);
   const float op = s.opacity * ImGui::GetStyle().Alpha;
-  if (s.shadow) drawGlassShadow(dl, min, max, r, op, s.elevation);
-  ImU32 tint = levelTint(s);
-  if (!drawBlurredBackdrop(dl, min, max, r, op, s.flags)) {
-    // No blur source (onboarding, overlay, tests): a denser tint keeps text readable.
-    const float a = static_cast<float>((tint >> IM_COL32_A_SHIFT) & 0xFF) / 255.0f;
-    tint = setAlpha(tint, std::max(a, t.dark ? 0.86f : 0.9f));
+  const bool raised = s.level == GlassLevel::Raised;
+  if (s.shadow && raised) drawGlassShadow(dl, min, max, r, op, s.elevation);
+  dl->AddRectFilled(min, max, withAlpha(levelTint(s), op), r, s.flags);
+  if (s.border) {
+    // Cards: `elevation` (hover) brightens the hairline (7% -> 12% white) instead of a shadow.
+    const ImU32 border = raised ? setAlpha(IM_COL32_WHITE, 0.09f) : mix(t.borderHover, t.glassBorder, std::clamp(s.elevation, 0.0f, 1.0f));
+    dl->AddRect(min, max, withAlpha(border, op), r, 1.0f, s.flags);
   }
-  // Tint with a faint vertical lift: a touch lighter at the top.
-  const int v0 = dl->VtxBuffer.Size;
-  dl->AddRectFilled(min, max, withAlpha(tint, op), r, s.flags);
-  const ImU32 top = mix(IM_COL32_WHITE, tint, t.dark ? 0.04f : 0.12f) | (IM_COL32_A_MASK & tint);
-  ImGui::ShadeVertsLinearColorGradientKeepAlpha(dl, v0, dl->VtxBuffer.Size, min, ImVec2(min.x, max.y), mix(top, tint, 0.5f) , tint);
-  if (s.highlight) drawInnerHighlight(dl, min, max, r, withAlpha(t.glassHighlight, op), s.flags);
-  if (s.border) dl->AddRect(min, max, withAlpha(t.glassBorder, op), r, 1.0f, s.flags);
 }
 
 // ---- Backdrop ------------------------------------------------------------------------
@@ -157,7 +155,8 @@ void drawBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     return;
   }
   const Tokens& t = tokens();
-  const bool keyChanged = t.gradient != g_bd.gradient || min.x != g_bd.min.x || min.y != g_bd.min.y || max.x != g_bd.max.x ||
+  const bool full = appBackgroundFullStrength();
+  const bool keyChanged = t.gradient != g_bd.gradient || full != g_bd.full || min.x != g_bd.min.x || min.y != g_bd.min.y || max.x != g_bd.max.x ||
                           max.y != g_bd.max.y || g_bd.targets.pixelSize.x != g_bd.pixelSize.x ||
                           g_bd.targets.pixelSize.y != g_bd.pixelSize.y || g_bd.generation != g_bd.renderedGeneration;
   const bool animated = t.gradient != nullptr && !t.gradient->decoration.empty() && hasThemeScene(t.gradient->decoration);
@@ -182,6 +181,7 @@ void drawBackdrop(ImDrawList* dl, ImVec2 min, ImVec2 max) {
       g_bd.hash = h;
     }
     g_bd.gradient = t.gradient;
+    g_bd.full = full;
     g_bd.min = min;
     g_bd.max = max;
     g_bd.pixelSize = g_bd.targets.pixelSize;

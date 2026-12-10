@@ -33,9 +33,8 @@ void drawUploadPrompt() {
 
 void drawLoadingBackdrop() {
   const ImGuiViewport* vp = ImGui::GetMainViewport();
-  const GradientStop stops[] = {{hex("#0b0b13"), 0.0f}, {hex("#0a0a10"), 0.45f}, {hex("#0d0a15"), 1.0f}};  // login backdrop base
-  drawLinearGradient(ImGui::GetBackgroundDrawList(), vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), 140.0f,
-                     stops);
+  // The login screen's canvas (flat near-black).
+  ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), hex("#0d0e11"));
 }
 
 enum class Shown { App, Loading, Login, Welcome };

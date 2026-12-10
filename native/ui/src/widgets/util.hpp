@@ -22,7 +22,7 @@ void drawDashedRoundedRect(ImDrawList* dl, ImVec2 min, ImVec2 max, float roundin
 struct PanelStyle {
   float width = 200.0f;
   ImVec2 padding = ImVec2(4, 4);
-  float rounding = 12.0f;
+  float rounding = 8.0f;
 };
 bool beginPanelPopup(const char* id, ImVec2 panelPos, const PanelStyle& style);
 // The panel rectangle of the current panel popup.

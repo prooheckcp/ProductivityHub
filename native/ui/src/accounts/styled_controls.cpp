@@ -172,7 +172,7 @@ bool nativeSelect(const char* idStr, std::string* value, const std::vector<Selec
   detail::PanelStyle ps;
   ps.width = std::max(w, 200.0f);
   ps.padding = ImVec2(4, 4);
-  ps.rounding = 12.0f;
+  ps.rounding = 8.0f;
   if (detail::beginPanelPopup(popupId.c_str(), ImVec2(bb.Min.x, bb.Max.y + 4), ps)) {
     // Menu rows (DESIGN.md "Popover / menu"): 30px-ish, radius 8, hover fillHover,
     // selected accentSoft + a check in accentText.

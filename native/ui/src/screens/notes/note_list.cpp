@@ -253,7 +253,7 @@ class ListDrawer {
     // Note colour (user data) first, then the selected / hover pills over it.
     if (note.color) drawColorGradient(dl_, a, b, *note.color, r);
     const float hovT = tween(ImGui::GetID("##row-hover"), hov ? 1.0f : 0.0f, 120, Ease::Ease);
-    if (active) dl_->AddRectFilled(a, b, detail::lerpColor(t_.accentSoft, t_.accentSoftHover, hovT), r);
+    if (active) dl_->AddRectFilled(a, b, detail::lerpColor(t_.fillActive, t_.fillPressed, hovT), r);
     else if (hovT > 0.01f) dl_->AddRectFilled(a, b, withAlpha(t_.fillHover, hovT), r);
 
     float x = a.x + 10;
@@ -324,7 +324,7 @@ class ListDrawer {
     const ImVec2 a(x0_ + indent, y_), b(x0_ + w_, y_ + kFileRowH);
     const bool hov = hoverRect(a, b);
     const float hovT = tween(ImGui::GetID("##row-hover"), hov ? 1.0f : 0.0f, 120, Ease::Ease);
-    if (active) dl_->AddRectFilled(a, b, detail::lerpColor(t_.accentSoft, t_.accentSoftHover, hovT), t_.radiusMd);
+    if (active) dl_->AddRectFilled(a, b, detail::lerpColor(t_.fillActive, t_.fillPressed, hovT), t_.radiusMd);
     else if (hovT > 0.01f) dl_->AddRectFilled(a, b, withAlpha(t_.fillHover, hovT), t_.radiusMd);
     const IconId ic = file.kind == NoteFileKind::Image   ? IconId::Image
                       : file.kind == NoteFileKind::Audio ? IconId::Music
@@ -463,7 +463,7 @@ class ListDrawer {
     detail::PanelStyle ps;
     ps.width = 190;
     ps.padding = ImVec2(10, 10);
-    ps.rounding = 12;
+    ps.rounding = 8;
     if (detail::beginPanelPopup(popupId.c_str(), ImVec2(ax + 22 - 190, ay + 22 + 4), ps)) {
       std::optional<std::string> picked;
       if (colorSwatchGrid(std::nullopt, false, 7.0f, &picked)) {

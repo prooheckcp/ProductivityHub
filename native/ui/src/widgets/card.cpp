@@ -36,9 +36,11 @@ ImGuiID beginCard(const char* idStr, const CardOptions& o) {
   f.o = o;
   f.start = window->DC.CursorPos;
   f.width = o.width > 0 ? o.width : std::max(1.0f, ImGui::GetContentRegionAvail().x);
-  // Hover is decided from last frame's rectangle, so the content can move with the lift.
+  // Hover is decided from last frame's rectangle. Flat skin: cards no longer
+  // move; `lift` now means "the border brightens on hover" (see endCard).
   const bool wasHovered = window->StateStorage.GetBool(id, false);
-  f.lift = o.lift ? tween(id + 7, wasHovered ? -2.0f : 0.0f, 160, Ease::Spring) : 0.0f;
+  f.lift = 0.0f;
+  if (o.lift) tween(id + 7, wasHovered ? 1.0f : 0.0f, 140, Ease::Ease);
   f.savedContentMaxX = window->ContentRegionRect.Max.x;
   f.savedWorkMaxX = window->WorkRect.Max.x;
   g_stack.push_back(std::move(f));
@@ -69,26 +71,18 @@ bool endCard() {
   const Tokens& t = tokens();
   const float rounding = f.o.rounding > 0 ? f.o.rounding : t.radiusLg;
   const ImVec2 min(card.Min.x, card.Min.y + f.lift), max(card.Max.x, card.Max.y + f.lift);
-  const float liftT = f.o.lift ? -f.lift / 2.0f : 0.0f;
+  // Hover (cards with `lift`): the hairline brightens from 7% to 12% white.
+  const float hoverT = f.o.lift ? tween(f.id + 7, window->StateStorage.GetBool(f.id, false) ? 1.0f : 0.0f, 140, Ease::Ease) : 0.0f;
+  const ImU32 border = detail::lerpColor(t.glassBorder, t.borderHover, hoverT);
   ImDrawList* dl = window->DrawList;
-  if (f.o.glass) {
-    GlassStyle gs;
-    gs.level = f.o.level;
-    gs.rounding = rounding;
-    gs.elevation = liftT;
-    gs.highlight = f.o.background == 0;
-    glassPanel(dl, min, max, gs);
-    if (f.o.background) {
-      dl->AddRectFilled(min, max, f.o.background, rounding);
-      drawInnerHighlight(dl, min, max, rounding, t.glassHighlight);
-      dl->AddRect(min, max, t.glassBorder, rounding, 1.0f);
-    }
-  } else {
-    drawGlassShadow(dl, min, max, rounding, 1.0f, liftT);
-    dl->AddRectFilled(min, max, f.o.background ? f.o.background : t.surface, rounding);
-    drawInnerHighlight(dl, min, max, rounding, t.glassHighlight);
-    dl->AddRect(min, max, t.glassBorder, rounding, 1.0f);
-  }
+  GlassStyle gs;
+  gs.level = f.o.level;
+  gs.rounding = rounding;
+  gs.border = false;
+  if (f.o.background) gs.tint = f.o.background;
+  if (f.o.glass && f.o.background) glassPanel(dl, min, max, GlassStyle{f.o.level, rounding, 0, 0, 1.0f, true, 0.0f, false, false});
+  glassPanel(dl, min, max, gs);
+  dl->AddRect(min, max, border, rounding, 1.0f);
   if (f.o.hoverHighlight) {
     const float ht = tween(f.id + 9, window->StateStorage.GetBool(f.id, false) ? 1.0f : 0.0f, 140, Ease::Ease);
     if (ht > 0) dl->AddRectFilled(min, max, withAlpha(t.fillHover, ht), rounding);

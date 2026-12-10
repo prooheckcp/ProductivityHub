@@ -60,8 +60,8 @@ void emptyState(const std::string& title, const std::string& description, const 
   const float bottom = ImGui::GetItemRectMax().y + 56.0f;
   split.SetCurrentChannel(window->DrawList, 0);
   const ImVec2 max(start.x + avail, bottom);
-  // Quiet sunken well: a faint fill and a soft dashed outline.
-  window->DrawList->AddRectFilled(start, max, t.fillSubtle, t.radiusLg);
+  // Quiet well: a faint fill and a dashed hairline outline.
+  window->DrawList->AddRectFilled(start, max, setAlpha(IM_COL32_WHITE, 0.02f), t.radiusLg);
   detail::drawDashedRoundedRect(window->DrawList, start, max, t.radiusLg, t.border, 1.0f, 4.0f, 4.0f);
   split.Merge(window->DrawList);
   ImGui::PopID();

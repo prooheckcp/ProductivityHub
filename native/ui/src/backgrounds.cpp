@@ -1,6 +1,13 @@
-// The theme table (theme/themes/*.ts) and the window/sidebar backgrounds, in
-// dark mode: colour themes are near-black with the theme hues as deep glows;
-// bright animated scenes get a night grade (Grade table below).
+// The theme table (theme/themes/*.ts) and the window/sidebar backgrounds.
+//
+// Two strengths (Linear / Raycast skin, native/DESIGN.md "Canvas"):
+//   - quiet (the interface is shown): colour themes are the flat #0d0e11 canvas
+//     with a soft glow in the theme's hues near the top (renderQuiet); animated
+//     themes keep animating, graded, under a canvas-coloured scrim (kSceneScrim)
+//     so they read as ambience.
+//   - full (wallpaper mode, the eye toggle): the full wallpaper as before:
+//     colour themes near-black with the theme hues as deep glows, bright animated
+//     scenes with a night grade (Grade table below).
 // Moved out of theme.cpp so the background look can evolve on its own; the
 // public declarations stay in shiba/ui/theme.hpp (plus the cache accessors in
 // shiba/ui/backgrounds.hpp, which documents the glass contract).
@@ -26,6 +33,7 @@
 #include <map>
 #include <vector>
 
+#include "shiba/ui/app_context.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "themes/common/scene_kit.hpp"
 
@@ -490,6 +498,76 @@ void renderBackground(const Gradient& g, int w, int h, unsigned char* out, float
   }
 }
 
+// The quiet canvas for a colour theme: flat #0d0e11 with two soft glows in the
+// theme's first two hues near the top (~16% / ~11% at their centres, blended in
+// OKLab), a faint third one at the bottom right, and light grain as dither.
+void renderQuiet(const Gradient& g, int w, int h, unsigned char* out) {
+  const Look* look = lookFor(g.id);
+  struct Glow {
+    float x, y, rx, ry, s;
+    Vec3 lab;
+  };
+  auto colorOf = [&](int i) {
+    return look != nullptr && static_cast<int>(look->fields.size()) > i ? hex(look->fields[i].color) : g.stops[std::min(i, 1)];
+  };
+  const Glow glows[] = {
+      {0.46f * w, -0.10f * h, 0.42f * w, 0.46f * h, 0.17f, toOklab(toVec(colorOf(0)))},
+      {0.90f * w, -0.06f * h, 0.30f * w, 0.36f * h, 0.12f, toOklab(toVec(colorOf(1)))},
+      {1.00f * w, 1.08f * h, 0.40f * w, 0.36f * h, 0.06f, toOklab(toVec(colorOf(2)))},
+  };
+  const Vec3 base = toOklab(toVec(hex("#0d0e11")));
+  const int step = 6;
+  const int gw = w / step + 2, gh = h / step + 2;
+  std::vector<float> grid(static_cast<size_t>(gw) * gh * 3);
+  for (int gy = 0; gy < gh; ++gy)
+    for (int gx = 0; gx < gw; ++gx) {
+      const float x = static_cast<float>(gx * step) + 0.5f, y = static_cast<float>(gy * step) + 0.5f;
+      Vec3 lab = base;
+      for (const Glow& f : glows) {
+        const float d2 = (x - f.x) * (x - f.x) / (f.rx * f.rx) + (y - f.y) * (y - f.y) / (f.ry * f.ry);
+        const float k = f.s * std::exp(-2.2f * d2);
+        lab.x += (f.lab.x - lab.x) * k;
+        lab.y += (f.lab.y - lab.y) * k;
+        lab.z += (f.lab.z - lab.z) * k;
+      }
+      const Vec3 c = fromOklab(lab);
+      float* o = &grid[(static_cast<size_t>(gy) * gw + gx) * 3];
+      o[0] = c.x * 255.0f;
+      o[1] = c.y * 255.0f;
+      o[2] = c.z * 255.0f;
+    }
+  const std::vector<float>& tile = grainTile();
+  const float inv = 1.0f / step;
+  constexpr float kGrain = 1.6f;
+  for (int y = 0; y < h; ++y) {
+    const float fy = y * inv;
+    const int y0 = std::min(static_cast<int>(fy), gh - 2);
+    const float ty = fy - y0;
+    const float* r0 = &grid[static_cast<size_t>(y0) * gw * 3];
+    const float* r1 = r0 + static_cast<size_t>(gw) * 3;
+    const float* trow = &tile[static_cast<size_t>(y & 127) * 128];
+    unsigned char* o = out + static_cast<size_t>(y) * w * 4;
+    for (int x = 0; x < w; ++x) {
+      const float fx = x * inv;
+      const int x0 = std::min(static_cast<int>(fx), gw - 2);
+      const float tx = fx - x0;
+      const float* a = r0 + x0 * 3;
+      const float* b = r1 + x0 * 3;
+      const float n = trow[x & 127] * kGrain;
+      for (int c = 0; c < 3; ++c) {
+        const float top = a[c] + (a[c + 3] - a[c]) * tx;
+        const float bot = b[c] + (b[c + 3] - b[c]) * tx;
+        o[c] = static_cast<unsigned char>(std::clamp(top + (bot - top) * ty + n + 0.5f, 0.0f, 255.0f));
+      }
+      o[3] = 255;
+      o += 4;
+    }
+  }
+}
+
+// Canvas-coloured scrim over an animated theme while the interface is shown.
+constexpr float kSceneScrim = 0.70f;
+
 // ---- Cache -------------------------------------------------------------------------
 
 struct Cache {
@@ -500,7 +578,8 @@ struct Cache {
   std::chrono::steady_clock::time_point pendingSince;
   uint64_t version = 0;
 };
-Cache g_cache;
+Cache g_cache;  // the full wallpaper (wallpaper mode, effect themes' sky)
+Cache g_quiet;  // the quiet canvas of a colour theme
 
 bool screenshotRun() {
   static const bool on = [] {
@@ -525,38 +604,41 @@ void pixelSize(ImVec2 pts, int& w, int& h) {
 
 // Makes sure the cached image matches the theme and (once a resize settles) the
 // window size. Returns false when there is nothing to draw yet.
-bool ensureCache(ImVec2 windowPts) {
+bool ensureCache(ImVec2 windowPts, Cache& cache, bool quiet) {
   scene::pumpTextures();
   const Gradient* g = tokens().gradient;
   if (g == nullptr) return false;
   int w, h;
   pixelSize(windowPts, w, h);
-  const bool themeChanged = g != g_cache.gradient;
-  const bool sizeChanged = w != g_cache.wantW || h != g_cache.wantH;
-  bool render = themeChanged || !g_cache.tex.valid();
+  const bool themeChanged = g != cache.gradient;
+  const bool sizeChanged = w != cache.wantW || h != cache.wantH;
+  bool render = themeChanged || !cache.tex.valid();
   if (!render && sizeChanged) {
     // Live resize: keep stretching the old image until the size holds still.
     const auto now = std::chrono::steady_clock::now();
-    if (w != g_cache.pendingW || h != g_cache.pendingH) {
-      g_cache.pendingW = w;
-      g_cache.pendingH = h;
-      g_cache.pendingSince = now;
+    if (w != cache.pendingW || h != cache.pendingH) {
+      cache.pendingW = w;
+      cache.pendingH = h;
+      cache.pendingSince = now;
     }
-    if (screenshotRun() || now - g_cache.pendingSince >= std::chrono::milliseconds(150))
+    if (screenshotRun() || now - cache.pendingSince >= std::chrono::milliseconds(150))
       render = true;
     else
       requestRedrawIn(160);
   }
   if (!render) return true;
-  unsigned char* px = g_cache.tex.begin(w, h);
-  renderBackground(*g, w, h, px);
-  g_cache.tex.commit();
-  g_cache.gradient = g;
-  g_cache.wantW = g_cache.pendingW = w;
-  g_cache.wantH = g_cache.pendingH = h;
-  ++g_cache.version;
+  unsigned char* px = cache.tex.begin(w, h);
+  if (quiet) renderQuiet(*g, w, h, px);
+  else renderBackground(*g, w, h, px);
+  cache.tex.commit();
+  cache.gradient = g;
+  cache.wantW = cache.pendingW = w;
+  cache.wantH = cache.pendingH = h;
+  ++cache.version;
   return true;
 }
+
+bool ensureCache(ImVec2 windowPts) { return ensureCache(windowPts, g_cache, false); }
 
 // The window rectangle in ImGui coordinates (the image always maps onto it).
 void windowRect(ImVec2& min, ImVec2& max) {
@@ -580,18 +662,27 @@ AppBackgroundImage appBackgroundImage() {
 
 uint64_t appBackgroundVersion() { return g_cache.version; }
 
+bool appBackgroundFullStrength() { return app().wallpaperOnly; }
+
 void drawAppBackground(ImDrawList* dl, ImVec2 min, ImVec2 max) {
   ImVec2 wmin, wmax;
   windowRect(wmin, wmax);
-  if (ensureCache(ImVec2(wmax.x - wmin.x, wmax.y - wmin.y))) {
-    dl->AddImage(g_cache.tex.ref(), min, max);
+  const Tokens& t = tokens();
+  const Gradient* g = t.gradient;
+  // Wallpaper mode shows the full wallpaper; otherwise colour themes are the
+  // quiet canvas and animated themes go under a scrim.
+  const bool full = appBackgroundFullStrength();
+  const bool quietCanvas = !full && g != nullptr && g->kind == ThemeKind::Color;
+  Cache& cache = quietCanvas ? g_quiet : g_cache;
+  if (ensureCache(ImVec2(wmax.x - wmin.x, wmax.y - wmin.y), cache, quietCanvas)) {
+    dl->AddImage(cache.tex.ref(), min, max);
   } else {
-    const Tokens& t = tokens();
     dl->AddRectFilled(min, max, t.bg);
   }
   // DecorationOverlay: fixed, full window, z-index -1, pointer-events none: over
   // the body background, under everything else.
-  if (drawActiveThemeScene(dl, min, max) && tokens().gradient != nullptr) drawThemeGrade(dl, min, max, *tokens().gradient);
+  if (drawActiveThemeScene(dl, min, max) && g != nullptr) drawThemeGrade(dl, min, max, *g);
+  if (!full && g != nullptr && g->kind == ThemeKind::Effect) dl->AddRectFilled(min, max, setAlpha(t.bg, kSceneScrim));
 }
 
 void drawThemeGrade(ImDrawList* dl, ImVec2 min, ImVec2 max, const Gradient& g, float strength) {

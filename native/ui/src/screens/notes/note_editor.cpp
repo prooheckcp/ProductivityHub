@@ -895,7 +895,7 @@ bool noteEditor(const Note& note, const NotesData& data, float width) {
     detail::PanelStyle ps;
     ps.width = 200;
     ps.padding = ImVec2(11, 11);
-    ps.rounding = 12;
+    ps.rounding = 8;
     if (detail::beginPanelPopup("##color-pop", ImVec2(b.x - 200, b.y + 6), ps)) {
       std::optional<std::string> picked;
       if (colorSwatchGrid(g_ed.color, true, 8.0f, &picked)) {

@@ -214,7 +214,7 @@ void calendarPopover(StatsState& st) {
   split.SetCurrentChannel(dl, 0);
   GlassStyle gs;
   gs.level = GlassLevel::Raised;
-  gs.rounding = 12.0f;
+  gs.rounding = 8.0f;
   gs.elevation = 0.6f;
   glassPanel(dl, panel.Min, panel.Max, gs);
   split.Merge(dl);

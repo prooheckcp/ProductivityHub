@@ -139,7 +139,7 @@ bool drawToasts() {
     // Floating raised glass card (the toast recipe).
     GlassStyle gs;
     gs.level = GlassLevel::Raised;
-    gs.rounding = 14.0f;
+    gs.rounding = 10.0f;
     gs.elevation = 1.0f;
     glassPanel(dl, mn, mx, gs);
     // Badge: 42px accent tile, category icon 20, trophy dot bottom-right.

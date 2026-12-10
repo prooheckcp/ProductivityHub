@@ -268,7 +268,7 @@ void textColorPicker() {
   detail::PanelStyle ps;
   ps.width = 236;
   ps.padding = ImVec2(12, 12);
-  ps.rounding = 12.0f;
+  ps.rounding = 8.0f;
   if (detail::beginPanelPopup("##text-color-popup", ImVec2(p.x, p.y + 40), ps)) {
     const ImU32 c = hex(g_page.colorEdit);
     float col[3] = {static_cast<float>((c >> IM_COL32_R_SHIFT) & 0xFF) / 255.0f,
@@ -347,8 +347,8 @@ void appearanceCard() {
   const float top = ImGui::GetCursorScreenPos().y;
   sectionTitle(IconId::Palette, 16.0f, tr("settings.appearance"));
   sectionDescription(
-      "Every theme comes in dark mode: its colours become deep glows behind the glass. What you see below is what your "
-      "workspace will look like.");
+      "Your theme sets the accent colour and a quiet glow behind the interface. The previews below show the full "
+      "wallpaper, which you see when you hide the interface (the eye button on Home).");
 
   const std::vector<const Gradient*> colors = colorGradients(), effects = effectGradients();
   const std::string current = app().backgroundGradient().id;

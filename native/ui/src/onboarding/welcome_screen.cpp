@@ -440,20 +440,19 @@ void drawStepBody(float left, float innerW) {
           ImGui::PopID();
           const Gradient& g = *themes[i];
           const bool active = g.id == app().settings().backgroundGradient;
-          const float lift = tween(hid, s.hovered ? -2.0f : 0.0f, 160, Ease::Spring);
           const float hoverT = tween(hid + 1, s.hovered ? 1.0f : 0.0f, 160, Ease::Ease);
-          const ImVec2 min(p.x, p.y + lift), max(p.x + 44, p.y + 44 + lift);
+          const ImVec2 min(p.x, p.y), max(p.x + 44, p.y + 44);
           // Swatch: the theme's gradient clipped to a rounded box, hairline edge,
           // selected = accent ring + focus ring (no solid mask, so it sits on glass).
           const float r = t.radiusMd;
-          drawGlassShadow(dl, min, max, r, 0.7f + 0.3f * hoverT, hoverT);
           const ClipMark mark = clipMark(dl);
           drawThemeSwatch(dl, min, max, g);
           clipToRoundedRect(dl, mark, min, max, r);
           drawInnerHighlight(dl, min, max, r, t.glassHighlight);
-          dl->AddRect(min, max, active ? setAlpha(t.accentText, 0.9f) : t.border, r, active ? 2.0f : 1.0f);
+          dl->AddRect(min, max, active ? setAlpha(t.accentText, 0.9f) : detail::lerpColor(t.border, t.borderHover, hoverT), r,
+                      active ? 2.0f : 1.0f);
           if (active) {
-            dl->AddRect(ImVec2(min.x - 1.5f, min.y - 1.5f), ImVec2(max.x + 1.5f, max.y + 1.5f), t.focusRing, r + 1.5f, 3.0f);
+            dl->AddRect(ImVec2(min.x - 1.0f, min.y - 1.0f), ImVec2(max.x + 1.0f, max.y + 1.0f), t.focusRing, r + 1.0f, 2.0f);
             drawIcon(dl, IconId::Check, ImVec2(min.x + 15, min.y + 15), 14.0f, luminance(g.contrast) > 0.45f ? g.contrast : t.textPrimary);
           }
           if (s.hovered) tooltip(g.name.c_str());
@@ -683,7 +682,7 @@ void drawWelcomeScreen() {
     requestRedraw();
   }
   split.SetCurrentChannel(dl, 0);
-  // .welcome__card: a raised glass panel (radius 20), scaled and faded in.
+  // .welcome__card: a raised flat panel (radiusXl), scaled and faded in.
   const float s = 0.985f + 0.015f * cardE;
   const ImVec2 c((cardX + cardW * 0.5f), cardY + cardH * 0.5f);
   const ImVec2 cmin(std::round(c.x - cardW * 0.5f * s), std::round(c.y - cardH * 0.5f * s)),

@@ -87,14 +87,13 @@ void pageHeader(const std::string& title, const std::string& subtitle, const std
   const float actionsH = actions ? window->StateStorage.GetFloat(heightKey, 0.0f) : 0.0f;
   const float leftW = std::max(40.0f, avail - (actions ? actionsW + 16.0f : 0.0f));  // gap: 16px
 
-  // Page title: 28/700 with -0.5px tracking, on the wallpaper (onBgText + soft shadow).
+  // Page title: 21/600 with -0.3px tracking; subtitle 13px secondary.
   TextStyle title_ = t.type.title;
   title_.color = t.onBgText;
   title_.wrap = true;
   title_.wrapWidth = leftW;
-  title_.shadow = true;
-  TextStyle sub{13.5f, 450, t.onBgText, 1.5f, true, leftW, false, 0.0f, true};
-  sub.opacity = 0.78f;
+  title_.shadow = t.gradient != nullptr && t.gradient->kind == ThemeKind::Effect;
+  TextStyle sub{13.0f, 400, t.textSecondary, 1.5f, true, leftW, false, 0.0f, title_.shadow};
 
   // Glow behind the header text (and the actions block), drawn first so the
   // text lands on top. Sizes are measured up front; the actions use last
@@ -105,7 +104,7 @@ void pageHeader(const std::string& title, const std::string& subtitle, const std
     if (!subtitle.empty()) {
       const ImVec2 ss = textSize(subtitle, sub.size, sub.weight, leftW);
       w = std::max(w, ss.x);
-      h += 4.0f + std::max(ss.y, lineBox(sub));
+      h += 2.0f + std::max(ss.y, lineBox(sub));
     }
     ImDrawList* dl = window->DrawList;
     legibilityGlow(dl, start, ImVec2(start.x + std::min(w, leftW), start.y + h));
@@ -116,7 +115,7 @@ void pageHeader(const std::string& title, const std::string& subtitle, const std
   ImGui::BeginGroup();
   text(title, title_);
   if (!subtitle.empty()) {
-    gap(4);
+    gap(2);
     text(subtitle, sub);
   }
   ImGui::EndGroup();
@@ -137,9 +136,9 @@ void pageHeader(const std::string& title, const std::string& subtitle, const std
     bottom = std::max(bottom, ImGui::GetItemRectMax().y);
   }
   ImGui::PopID();
-  // margin-bottom: 24px
+  // margin-bottom: 20px
   ImGui::SetCursorScreenPos(ImVec2(start.x, bottom));
-  ImGui::Dummy(ImVec2(fullW, 24.0f));
+  ImGui::Dummy(ImVec2(fullW, 20.0f));
 }
 
 }  // namespace shiba::ui

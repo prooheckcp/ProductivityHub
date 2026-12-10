@@ -143,6 +143,9 @@ struct Tokens {
   TypeScale type;
   // ---- polish additions (append only) ----
   ImU32 accentSoftText;     // text/icons on accentSoft / accentSoftHover: >= 4.5:1 (selected chip, active nav icon)
+  // ---- flat skin additions (append only) ----
+  ImU32 fillActive;         // white 6%: active nav row, selected neutral row
+  ImU32 borderHover;        // white 12%: card / panel border on hover
 };
 
 // Recomputes the tokens and the ImGui style for a theme (and the optional

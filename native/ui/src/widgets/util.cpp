@@ -105,7 +105,7 @@ bool beginPanelPopup(const char* id, ImVec2 panelPos, const PanelStyle& style) {
   GlassStyle gs;
   gs.level = GlassLevel::Raised;
   gs.rounding = style.rounding;
-  gs.elevation = 0.6f;
+  gs.elevation = 0.3f;
   glassPanel(dl, r.Min, r.Max, gs);
   // Clicks in the transparent margin are outside the panel too.
   if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !r.Contains(ImGui::GetIO().MousePos) &&

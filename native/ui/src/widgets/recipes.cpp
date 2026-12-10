@@ -81,7 +81,7 @@ void sectionHeader(const std::string& title, const std::string& meta, const std:
   }
   ImGui::PopID();
   ImGui::SetCursorScreenPos(start);
-  ImGui::Dummy(ImVec2(avail, bottom - start.y + 12.0f));
+  ImGui::Dummy(ImVec2(avail, bottom - start.y + 10.0f));
 }
 
 void sectionLabel(const std::string& label) {
@@ -101,7 +101,7 @@ void divider(float margin) {
 }
 
 float chipWidth(const std::string& label, bool selected, bool hasIcon) {
-  return textSize(label, 12.5f, selected ? 600 : 500).x + 2 * 11.0f + (hasIcon ? 13.0f + 5.0f : 0.0f);
+  return textSize(label, 12.5f, 500).x + 2 * 10.0f + (hasIcon ? 13.0f + 5.0f : 0.0f);
 }
 
 bool chip(const char* idStr, const std::string& label, bool selected, std::optional<IconId> icon) {
@@ -109,8 +109,8 @@ bool chip(const char* idStr, const std::string& label, bool selected, std::optio
   if (window->SkipItems) return false;
   const Tokens& t = tokens();
   const ImGuiID id = window->GetID(idStr);
-  const TextStyle ts{12.5f, selected ? 600 : 500, 0, 1.4f};
-  const float h = 26.0f, padX = 11.0f, iconSz = 13.0f;
+  const TextStyle ts{12.5f, 500, 0, 1.4f};
+  const float h = 24.0f, padX = 10.0f, iconSz = 13.0f;
   const float tw = textSize(label, ts.size, ts.weight).x;
   const float w = tw + 2 * padX + (icon ? iconSz + 5.0f : 0.0f);
   const ImRect bb(window->DC.CursorPos, ImVec2(window->DC.CursorPos.x + w, window->DC.CursorPos.y + h));
@@ -122,12 +122,11 @@ bool chip(const char* idStr, const std::string& label, bool selected, std::optio
   const detail::Interaction in = detail::interaction(id, hovered, held);
   const float selT = tween(detail::subId(id, "sel"), selected ? 1.0f : 0.0f, 160, Ease::Ease);
   ImDrawList* dl = window->DrawList;
-  const float r = h * 0.5f;
-  dl->AddRectFilled(bb.Min, bb.Max, t.fillSubtle, r);
+  const float r = t.radiusSm;
   if (in.hover > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillHover, in.hover), r);
-  if (selT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.accentSoftHover, selT), r);
+  if (selT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.accentSoft, selT), r);
   if (in.press > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillPressed, in.press), r);
-  dl->AddRect(bb.Min, bb.Max, detail::lerpColor(t.hairline, setAlpha(t.accentText, 0.35f), selT), r, 1.0f);
+  dl->AddRect(bb.Min, bb.Max, detail::lerpColor(t.border, setAlpha(t.accent, 0.45f), selT), r, 1.0f);
   const ImU32 col = detail::lerpColor(detail::lerpColor(t.textSecondary, t.textPrimary, in.hover), t.accentSoftText, selT);
   float x = bb.Min.x + padX;
   if (icon) {
@@ -136,43 +135,44 @@ bool chip(const char* idStr, const std::string& label, bool selected, std::optio
   }
   TextStyle s = ts;
   s.color = col;
-  drawText(dl, ImVec2(x, bb.Min.y + (h - lineBox(ts)) * 0.5f), label, s);
+  drawText(dl, ImVec2(x, std::round(bb.Min.y + (h - lineBox(ts)) * 0.5f)), label, s);
   return pressed;
 }
 
 float badgeWidth(const std::string& label) {
-  TextStyle ts{11.5f, 600, 0, 1.3f};
-  return textSize(label, ts).x + 16.0f;
+  TextStyle ts{11.0f, 500, 0, 1.3f};
+  return textSize(label, ts).x + 12.0f;
 }
 
 void badge(const std::string& label, Tone tone) {
   ImGuiWindow* window = ImGui::GetCurrentWindow();
   if (window->SkipItems) return;
   const Tokens& t = tokens();
-  TextStyle ts{11.5f, 600, toneColor(tone), 1.3f};
-  const float h = 20.0f;
+  TextStyle ts{11.0f, 500, toneColor(tone), 1.3f};
+  const float h = 18.0f;
   const float w = badgeWidth(label);
   const ImRect bb(window->DC.CursorPos, ImVec2(window->DC.CursorPos.x + w, window->DC.CursorPos.y + h));
   ImGui::ItemSize(bb);
   ImGui::ItemAdd(bb, 0);
   window->DrawList->AddRectFilled(bb.Min, bb.Max, toneFill(tone), t.radiusXs);
-  drawText(window->DrawList, ImVec2(bb.Min.x + 8.0f, bb.Min.y + (h - lineBox(ts)) * 0.5f), label, ts);
+  drawText(window->DrawList, ImVec2(bb.Min.x + 6.0f, std::round(bb.Min.y + (h - lineBox(ts)) * 0.5f)), label, ts);
 }
 
 void statTile(const char* id, const std::string& value, const std::string& label, std::optional<IconId> icon, float width) {
   const Tokens& t = tokens();
   CardOptions co;
-  co.padding = ImVec2(18.0f, 16.0f);
+  co.padding = ImVec2(16.0f, 14.0f);
   co.width = width;
   co.lift = false;
   beginCard(id, co);
   if (icon) {
     ImGuiWindow* window = ImGui::GetCurrentWindow();
     const ImVec2 p = window->DC.CursorPos;
-    window->DrawList->AddRectFilled(p, ImVec2(p.x + 30, p.y + 30), t.accentSoft, t.radiusSm);
-    drawIcon(window->DrawList, *icon, ImVec2(p.x + 7, p.y + 7), 16.0f, t.accentSoftText);
-    ImGui::Dummy(ImVec2(30, 30));
-    gap(12);
+    window->DrawList->AddRectFilled(p, ImVec2(p.x + 26, p.y + 26), t.fillSubtle, t.radiusSm);
+    window->DrawList->AddRect(p, ImVec2(p.x + 26, p.y + 26), t.hairline, t.radiusSm);
+    drawIcon(window->DrawList, *icon, ImVec2(p.x + 5, p.y + 5), 16.0f, t.textSecondary);
+    ImGui::Dummy(ImVec2(26, 26));
+    gap(10);
   }
   text(value, t.type.stat);
   gap(2);
@@ -185,7 +185,7 @@ bool listRow(const char* idStr, const ListRowOptions& o) {
   if (window->SkipItems) return false;
   const Tokens& t = tokens();
   const ImGuiID id = window->GetID(idStr);
-  const float h = o.height > 0 ? o.height : (o.subtitle.empty() ? 36.0f : 48.0f);
+  const float h = o.height > 0 ? o.height : (o.subtitle.empty() ? 32.0f : 44.0f);
   const float w = ImGui::GetContentRegionAvail().x;
   const ImRect bb(window->DC.CursorPos, ImVec2(window->DC.CursorPos.x + w, window->DC.CursorPos.y + h));
   ImGui::ItemSize(bb);
@@ -196,16 +196,17 @@ bool listRow(const char* idStr, const ListRowOptions& o) {
   const detail::Interaction in = detail::interaction(id, hovered, held);
   ImDrawList* dl = window->DrawList;
   const float r = t.radiusMd;
-  if (o.selected) dl->AddRectFilled(bb.Min, bb.Max, t.accentSoft, r);
+  if (o.selected) dl->AddRectFilled(bb.Min, bb.Max, t.fillActive, r);
   if (in.hover > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillHover, in.hover), r);
   if (in.press > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillPressed, in.press), r);
   float x = bb.Min.x + 8.0f;
   if (o.icon) {
-    const float s = 30.0f;
-    const ImVec2 im(x, bb.Min.y + (h - s) * 0.5f);
-    dl->AddRectFilled(im, ImVec2(im.x + s, im.y + s), o.iconColor ? setAlpha(o.iconColor, t.dark ? 0.22f : 0.14f) : t.accentSoft, t.radiusSm);
-    drawIcon(dl, *o.icon, ImVec2(im.x + 7, im.y + 7), 16.0f, o.iconColor ? o.iconColor : t.accentSoftText);
-    x += s + 12.0f;
+    const float s = 26.0f;
+    const ImVec2 im(x, std::round(bb.Min.y + (h - s) * 0.5f));
+    dl->AddRectFilled(im, ImVec2(im.x + s, im.y + s), o.iconColor ? setAlpha(o.iconColor, 0.16f) : t.fillSubtle, t.radiusSm);
+    if (!o.iconColor) dl->AddRect(im, ImVec2(im.x + s, im.y + s), t.hairline, t.radiusSm);
+    drawIcon(dl, *o.icon, ImVec2(im.x + 5, im.y + 5), 16.0f, o.iconColor ? o.iconColor : t.textSecondary);
+    x += s + 10.0f;
   } else {
     x += 4.0f;
   }
