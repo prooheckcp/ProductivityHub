@@ -174,6 +174,7 @@ class Layer {
   void releaseTexture();
   ImDrawList* list_ = nullptr;
   scene::OwnedTexture tex_;
+  bool baked_ = false;  // the recording lives in tex_
   ImVec4 texRect_{0, 0, 0, 0};  // layer-space rectangle the texture covers
   Canvas canvas_;
   std::vector<Chunk> chunks_;

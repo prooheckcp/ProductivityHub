@@ -19,6 +19,9 @@
 
 namespace shiba::ui::timers {
 
+// The file behind a stored image path, or "" when it is not inside <userData>.
+// A path recorded under another <userData> (a copied data folder) maps to ours.
+std::string storedImageFile(const std::string& storedPath);
 // The decoded photo for a stored image path, or nullptr when missing/undecodable.
 // Cached per path; decoded on the UI thread and downscaled for display.
 std::shared_ptr<Texture> userImage(const std::string& storedPath);

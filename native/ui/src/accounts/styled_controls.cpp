@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "../widgets/util.hpp"
+#include "shiba/ui/flags.hpp"
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/fonts.hpp"
@@ -164,7 +165,10 @@ bool nativeSelect(const char* idStr, std::string* value, const std::vector<Selec
   TextStyle vs = t.type.body;
   vs.size = st.fontSize;
   vs.lineHeight = 1.2f;
-  drawText(dl, ImVec2(x, y), ellipsize(selected ? selected->label : "", chevronX - 6 - x, vs), vs);
+  const float labelX = selected != nullptr && drawFlag(dl, selected->flag, ImVec2(x, bb.Min.y + (h - kFlagH) * 0.5f))
+                           ? x + kFlagW + 8.0f
+                           : x;
+  drawText(dl, ImVec2(labelX, y), ellipsize(selected ? selected->label : "", chevronX - 6 - labelX, vs), vs);
   drawIcon(dl, IconId::ChevronDown, ImVec2(chevronX, y + (lineH - 12.0f) * 0.5f), 12.0f,
            detail::lerpColor(t.textTertiary, t.textSecondary, hoverT));
 
@@ -201,7 +205,12 @@ bool nativeSelect(const char* idStr, std::string* value, const std::vector<Selec
       rs.weight = sel ? 600 : 400;
       rs.color = sel ? t.accentText : t.textPrimary;
       const float checkW = sel ? 14.0f + 8.0f : 0.0f;
-      drawText(mdl, ImVec2(p.x + 10, std::round(p.y + (itemH - lineBox(rs)) * 0.5f)), ellipsize(o.label, innerW - 20 - checkW, rs), rs);
+      const float indent = ImGui::IsItemVisible() && drawFlag(mdl, o.flag, ImVec2(p.x + 10, p.y + (itemH - kFlagH) * 0.5f),
+                                                              ImGui::GetStyle().Alpha)
+                               ? kFlagW + 8.0f
+                               : 0.0f;
+      drawText(mdl, ImVec2(p.x + 10 + indent, std::round(p.y + (itemH - lineBox(rs)) * 0.5f)),
+               ellipsize(o.label, innerW - 20 - checkW - indent, rs), rs);
       if (sel) drawIcon(mdl, IconId::Check, ImVec2(rmax.x - 10 - 14.0f, p.y + (itemH - 14.0f) * 0.5f), 14.0f, t.accentText);
       if (sel && ImGui::IsWindowAppearing()) ImGui::SetScrollHereY(0.5f);
       ImGui::PopID();

@@ -115,3 +115,22 @@ if(APP_TEST_SRCS)
   endif()
   add_test(NAME app_tests COMMAND app_tests)
 endif()
+
+# ---- overlay_tests: the overlay window on SDL's dummy video driver ----
+# Needs shiba_ui; nothing is put on screen.
+if(SHIBA_BUILD_TESTS)
+  add_executable(overlay_tests ${CMAKE_SOURCE_DIR}/tests/main.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/overlay_window_test.cpp
+    ${CMAKE_CURRENT_SOURCE_DIR}/src/overlay_window.cpp ${CMAKE_CURRENT_SOURCE_DIR}/src/render_draw_data.cpp)
+  target_include_directories(overlay_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  target_link_libraries(overlay_tests PRIVATE shiba_ui shiba_net shiba_platform shiba_core SDL3::SDL3-static
+    shiba::doctest)
+  if(APPLE)
+    target_sources(overlay_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/tray_test_mac.mm
+      ${CMAKE_CURRENT_SOURCE_DIR}/src/mac/tray_mac.mm)
+    set_source_files_properties(${CMAKE_CURRENT_SOURCE_DIR}/tests/ui/tray_test_mac.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    target_link_libraries(overlay_tests PRIVATE "-framework AppKit")
+  endif()
+  target_compile_definitions(overlay_tests PRIVATE SHIBA_ASSETS_DIR="${CMAKE_SOURCE_DIR}/assets")
+  add_test(NAME overlay_tests COMMAND overlay_tests)
+endif()

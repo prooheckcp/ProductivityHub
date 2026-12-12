@@ -36,6 +36,9 @@
     "devtools": "開発ツール",
     "games": "ゲーム",
     "settings": "設定",
+    "sectionWork": "ワークスペース",
+    "sectionTime": "時間",
+    "sectionInsights": "分析",
     "hideSidebar": "サイドバーを隠す"
   },
   "welcome": {

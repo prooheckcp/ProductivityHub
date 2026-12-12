@@ -23,12 +23,8 @@
 #include "overlay_fonts.hpp"
 #include "shiba/core/achievements.hpp"
 #include "shiba/core/events.hpp"
-#include "shiba/core/logic/time_math.hpp"
 #include "shiba/core/main_queue.hpp"
 #include "shiba/core/paths.hpp"
-#include "shiba/core/stores/clock.hpp"
-#include "shiba/core/stores/overlay_pins.hpp"
-#include "shiba/core/stores/timers.hpp"
 #include "shiba/core/time_util.hpp"
 #include "shiba/ui/anim.hpp"
 #include "shiba/ui/app_context.hpp"
@@ -36,6 +32,7 @@
 #include "shiba/ui/format.hpp"
 #include "shiba/ui/glass.hpp"
 #include "shiba/ui/icons.hpp"
+#include "shiba/ui/quick_timers.hpp"
 #include "shiba/ui/theme.hpp"
 
 namespace shiba::ui::overlay {
@@ -54,9 +51,8 @@ int64_t wallMs() {
 
 // ---- CSS constants (overlay.css, cornerTimers.css) -------------------------------------
 
-constexpr float kPadX = 12.0f, kPadY = 10.0f;  // .timer-overlay padding: 10px 12px
 constexpr float kGap = 10.0f;                  // .timer-overlay / .corner-timers gap
-constexpr float kCardW = 288.0f;               // .corner-timer / .timer-overlay__ach width
+constexpr float kCardW = kWidth;               // .corner-timer / .timer-overlay__ach width
 constexpr float kCardH = 58.0f;                // 40 content + 8+8 padding + 1+1 border
 constexpr float kAchH = 55.0f;                 // 34.75 text column + 9+9 padding + 1+1 border
 constexpr float kIdleOpacity = 0.32f;          // .corner-timer--overlay
@@ -64,7 +60,7 @@ constexpr double kHoverFadeS = 0.16;           // transition: opacity 160ms ease
 constexpr double kCardInS = 0.3;               // corner-timer-in 0.3s
 constexpr double kAchInS = 0.4;                // ach popup 0.4s
 constexpr int64_t kAchVisibleMs = 5000;        // ACH_VISIBLE_MS
-constexpr int64_t kInteractHoldMs = 600;       // TimerOverlay pointerup -> 600 ms
+constexpr int64_t kInteractHoldMs = 250;       // after release; covers an activation caused by the press
 
 // ---- Textures owned by the overlay context ------------------------------------------------
 
@@ -153,24 +149,6 @@ struct Cover {
 std::unordered_map<std::string, Cover> g_covers;
 std::set<std::string> g_coversUsed;  // this frame
 
-// Development runs point SHIBA_USER_DATA_DIR at a scratch copy, but stored image
-// paths are absolute and name the real data folder. Map them into the scratch
-// copy so a dev run never reads the real folder.
-std::string localImagePath(const std::string& path) {
-  const char* override = std::getenv(core::kUserDataEnvVar);
-  if (override == nullptr || *override == '\0') return path;
-  const core::EnvLookup noOverride = [](const char* name) -> std::optional<std::string> {
-    if (std::strcmp(name, core::kUserDataEnvVar) == 0) return std::nullopt;
-    const char* v = std::getenv(name);
-    return (v && *v) ? std::optional<std::string>(v) : std::nullopt;
-  };
-  const auto real = core::resolveUserDataDir(core::currentOsKind(), noOverride);
-  if (!real) return path;
-  const std::string realStr = real->string();
-  if (path.rfind(realStr, 0) == 0) return std::string(override) + path.substr(realStr.size());
-  return path;
-}
-
 OvTexture loadCover(const std::string& file) {
   int w = 0, h = 0, n = 0;
   unsigned char* src = stbi_load(file.c_str(), &w, &h, &n, 4);
@@ -199,8 +177,8 @@ OvTexture loadCover(const std::string& file) {
 }
 
 const OvTexture* cover(const std::optional<std::string>& imagePath) {
-  static const std::string kDefault = ui::assetsDir() + "/images/shiba-clock.png";
-  std::string file = imagePath ? localImagePath(*imagePath) : kDefault;
+  static const std::string kDefault = quick::coverFile(std::nullopt);
+  const std::string file = quick::coverFile(imagePath);
   g_coversUsed.insert(file);
   auto it = g_covers.find(file);
   if (it == g_covers.end()) {
@@ -217,11 +195,6 @@ const OvTexture* cover(const std::optional<std::string>& imagePath) {
 }
 
 // ---- Data (useOverlayPins + CornerTimers polling, event driven here) ---------------------
-
-std::atomic<bool> g_dirty{true};
-std::vector<Timer> g_timers;
-std::vector<CountdownTimer> g_countdowns;
-std::set<std::string> g_pins;
 
 struct AchPopup {
   std::string key;
@@ -242,33 +215,12 @@ struct CardAnim {
 std::unordered_map<std::string, CardAnim> g_cardAnim;
 int64_t g_lastFrameMs = 0;
 
-std::vector<HitRect> g_hitRects;
 bool g_forceHover = false;
 bool g_pressed = false;
 int64_t g_interactUntil = 0;
 FontChoice g_fontChoice = FontChoice::System;
 std::string g_fontLanguage;
 bool g_subscribed = false;
-
-void refresh() {
-  if (!g_dirty.exchange(false)) return;
-  auto db = app().db();
-  if (!db) {
-    g_timers.clear();
-    g_countdowns.clear();
-    g_pins.clear();
-    return;
-  }
-  g_timers = core::listTimers(*db);
-  g_countdowns = core::listCountdownTimers(*db);
-  auto pins = core::listOverlayPins(*db);
-  g_pins = std::set<std::string>(pins.begin(), pins.end());
-}
-
-void markDirty() {
-  g_dirty = true;
-  requestRedrawIn(0);
-}
 
 void addAchievements(const std::vector<std::string>& ids) {
   const int64_t stamp = steadyMs();
@@ -298,10 +250,8 @@ void subscribeOnce() {
   if (g_subscribed) return;
   g_subscribed = true;
   auto& bus = core::EventBus::instance();
-  for (const char* topic : {core::topics::kTimersChanged, core::topics::kClockChanged,
-                            core::topics::kOverlayPinsChanged, core::topics::kIdentityChanged,
-                            core::topics::kSettingsChanged})
-    bus.subscribe(topic, [](const nlohmann::json&) { markDirty(); });
+  quick::init();
+  bus.subscribe(core::topics::kSettingsChanged, [](const nlohmann::json&) { requestRedrawIn(0); });
   bus.subscribe(core::topics::kAchievementsUnlocked, [](const nlohmann::json& payload) {
     std::vector<std::string> ids;
     if (payload.is_array())
@@ -310,61 +260,6 @@ void subscribeOnce() {
     if (ids.empty()) return;
     core::MainQueue::instance().post([ids] { addAchievements(ids); });
   });
-}
-
-struct Item {
-  std::string key;
-  bool isTimer = true;
-  std::string id;
-  std::string name;
-  std::optional<std::string> imagePath;
-  bool running = false;
-  int64_t ms = 0;
-};
-
-std::vector<Item> pinnedItems(int64_t now) {
-  std::vector<Item> items;
-  for (const auto& t : g_timers) {
-    std::string key = "t:" + t.id;
-    if (!g_pins.count(key)) continue;
-    items.push_back(Item{key, true, t.id, t.name, t.imagePath, t.runningSince.has_value(), core::currentElapsedMs(t, now)});
-  }
-  for (const auto& c : g_countdowns) {
-    std::string key = "c:" + c.id;
-    if (!g_pins.count(key)) continue;
-    items.push_back(Item{key, false, c.id, c.name, std::nullopt, c.status == CountdownTimerStatus::Running,
-                         core::currentRemainingMs(c, now)});
-  }
-  return items;
-}
-
-// ---- Actions ----------------------------------------------------------------------------------
-
-// togglePlay(): applies the returned record right away so the icon flips this frame.
-void togglePlay(const Item& item) {
-  auto db = app().db();
-  if (!db) return;
-  if (item.isTimer) {
-    auto updated = item.running ? core::pauseTimer(*db, item.id) : core::startTimer(*db, item.id);
-    if (updated)
-      for (auto& t : g_timers)
-        if (t.id == item.id) t = *updated;
-    // ipc 'timers:start' auto-pins (already pinned here, the overlay only shows pins).
-  } else {
-    auto updated = item.running ? core::pauseCountdownTimer(*db, item.id) : core::startCountdownTimer(*db, item.id);
-    if (updated)
-      for (auto& c : g_countdowns)
-        if (c.id == item.id) c = *updated;
-  }
-  requestRedrawIn(0);
-}
-
-void setPinned(const std::string& key, bool pinned) {
-  // Optimistic local update; the kOverlayPinsChanged reload confirms it.
-  if (pinned) g_pins.insert(key);
-  else g_pins.erase(key);
-  if (auto db = app().db()) core::setOverlayPin(*db, key, pinned);
-  requestRedrawIn(0);
 }
 
 // ---- Drawing helpers --------------------------------------------------------------------------
@@ -391,15 +286,14 @@ void drawAchPopup(ImDrawList* dl, AchPopup& p, float y, int64_t nowSteady) {
   const float in = ease(Ease::Spring, static_cast<float>(std::min(1.0, age / kAchInS)));
   if (age < kAchInS) requestRedrawIn(16);
   const float a = in;
-  const float dx = (1.0f - in) * 18.0f;
-  const ImVec2 min(kPadX + dx, y), max(kPadX + kCardW + dx, y + kAchH);
-  // Flat raised surface with a hairline and a small shadow (the overlay window
-  // is transparent over the desktop).
+  const ImVec2 min(0, y), max(kCardW, y + kAchH);
+  // Flat raised surface with a hairline. No shadow: the window is exactly as
+  // big as its cards, so it never takes clicks meant for what is around them.
   GlassStyle gs;
   gs.level = GlassLevel::Raised;
   gs.rounding = 10.0f;
   gs.opacity = a;
-  gs.elevation = 0.5f;
+  gs.elevation = 0.0f;
   glassPanel(dl, min, max, gs);
   // Badge: 32px, radius 6, flat accent, category icon 16px.
   const ImVec2 bMin(min.x + 1 + 12, std::round(min.y + (kAchH - 32.0f) * 0.5f));
@@ -430,10 +324,9 @@ void drawAchPopup(ImDrawList* dl, AchPopup& p, float y, int64_t nowSteady) {
   const float maxW = max.x - 1 - 12 - tx;
   ovDrawText(dl, ImVec2(tx, std::round(ty + 9.5f * 1.5f + 1.0f)), ovEllipsize(p.def.title, maxW, 13.0f, 650), 13.0f, 650,
              fade(t.textPrimary, a));
-  g_hitRects.push_back(HitRect{min.x, min.y, max.x, max.y});
 }
 
-void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, float dtS) {
+void drawCard(ImDrawList* dl, const quick::Item& item, float y, int64_t nowSteady, float dtS) {
   const Tokens& t = tokens();
   CardAnim& anim = g_cardAnim[item.key];
   if (anim.appearedAt < 0) anim.appearedAt = nowSteady;
@@ -441,17 +334,14 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   const float in = ease(Ease::Spring, static_cast<float>(std::min(1.0, age / kCardInS)));
   if (age < kCardInS) requestRedrawIn(16);
 
-  const ImVec2 baseMin(kPadX, y), baseMax(kPadX + kCardW, y + kCardH);
-  const bool hovered = g_forceHover || ImGui::IsMouseHoveringRect(baseMin, baseMax, false);
+  const ImVec2 min(0, y), max(kCardW, y + kCardH);
+  const bool hovered = g_forceHover || ImGui::IsMouseHoveringRect(min, max, false);
   const float target = hovered ? 1.0f : kIdleOpacity;
   if (anim.opacity != target) {
     anim.opacity = animateTowards(anim.opacity, target, dtS, kHoverFadeS);
     requestRedrawIn(16);
   }
   const float a = anim.opacity * in;
-  // corner-timer-in: from translateX(18px) scale(.97).
-  const float dx = (1.0f - in) * 18.0f;
-  const ImVec2 min(baseMin.x + dx, baseMin.y), max(baseMax.x + dx, baseMax.y);
   const float r = 10.0f;
 
   ImGui::PushID(item.key.c_str());
@@ -466,19 +356,21 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   const bool playHover = ImGui::IsItemHovered();
   const bool pinClicked = roundButton("pin", pinMin, 32.0f);
   const bool pinHover = ImGui::IsItemHovered();
-  // Card body (click opens the timer in the app).
-  ImGui::SetCursorScreenPos(baseMin);
-  const bool bodyClicked = ImGui::InvisibleButton("body", ImVec2(kCardW, kCardH));
+  // Open area: the cover, the name and the clock. The strip around the buttons
+  // does nothing, so a near miss never opens the app.
+  ImGui::SetCursorScreenPos(min);
+  const bool bodyClicked = ImGui::InvisibleButton("body", ImVec2(playMin.x - 8.0f - min.x, kCardH));
+  const bool bodyHover = ImGui::IsItemHovered();
 
-  // Flat raised surface, hairline border, small shadow; an accent hairline
-  // while hovered.
+  // Flat raised surface and hairline border; an accent hairline while a click
+  // would open the timer.
   GlassStyle gs;
   gs.level = GlassLevel::Raised;
   gs.rounding = r;
   gs.opacity = a;
-  gs.elevation = hovered ? 0.6f : 0.0f;
+  gs.elevation = 0.0f;
   glassPanel(dl, min, max, gs);
-  if (hovered) dl->AddRect(min, max, fade(setAlpha(t.accentText, 0.5f), a), r, 1.0f);
+  if (bodyHover) dl->AddRect(min, max, fade(setAlpha(t.accentText, 0.5f), a), r, 1.0f);
 
   // Cover: 40px circle.
   const ImVec2 cMin(min.x + 1 + 8, min.y + 1 + 8), cMax(cMin.x + 40, cMin.y + 40);
@@ -501,8 +393,7 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
     dl->AddCircleFilled(dc, 3.5f, fade(t.accentText, a), 16);
     clockX += 7.0f + 6.0f;
   }
-  const ClockParts clock = formatClock(static_cast<double>(item.ms));
-  ovDrawText(dl, ImVec2(clockX, std::round(clockTop)), clock.hh + ":" + clock.mm + ":" + clock.ss, 12.0f, 400,
+  ovDrawText(dl, ImVec2(clockX, std::round(clockTop)), quick::clockText(item), 12.0f, 400,
              fade(t.textSecondary, a));
 
   // Play / pause: flat accent, radius 6, hover opacity .85.
@@ -521,15 +412,12 @@ void drawCard(ImDrawList* dl, const Item& item, float y, int64_t nowSteady, floa
   drawIconOv(dl, IconId::Pin, ImVec2(pinMin.x + 9, pinMin.y + 9), 14.0f, fade(pinHover ? t.textPrimary : t.accentText, a));
   ImGui::PopID();
 
-  g_hitRects.push_back(HitRect{baseMin.x, baseMin.y, baseMax.x, baseMax.y});
-
   if (playClicked) {
-    togglePlay(item);
+    quick::togglePlay(item.key);
   } else if (pinClicked) {
-    setPinned(item.key, false);
+    quick::setPinned(item.key, false);
   } else if (bodyClicked) {
-    core::EventBus::instance().publish(core::topics::kOverlayOpenTimer,
-                                       {{"kind", item.isTimer ? "timer" : "countdown"}, {"id", item.id}});
+    quick::openInApp(item);
   }
 }
 
@@ -553,7 +441,6 @@ ImGuiContext* createContext() {
   g_fontLanguage = app().language();
   buildOverlayFonts(g_fontChoice, g_fontLanguage);
   subscribeOnce();
-  g_dirty = true;
   ImGui::SetCurrentContext(prev);
   return ctx;
 }
@@ -582,7 +469,6 @@ void destroyContext(ImGuiContext* ctx) {
 }
 
 void beginFrame() {
-  refresh();
   const AppSettings& s = app().settings();
   // The CoreText glyph tone follows light/dark, so a theme flip re-bakes too.
   static bool fontDark = tokens().dark;
@@ -596,7 +482,6 @@ void beginFrame() {
 
 FrameResult draw() {
   FrameResult out;
-  g_hitRects.clear();
   const int64_t nowSteady = steadyMs();
   const int64_t now = wallMs();
   const float dtS = g_lastFrameMs > 0 ? std::min(0.1f, static_cast<float>(nowSteady - g_lastFrameMs) / 1000.0f) : 0.0f;
@@ -625,7 +510,7 @@ FrameResult draw() {
                    ImGuiWindowFlags_NoFocusOnAppearing);
   ImDrawList* dl = ImGui::GetWindowDrawList();
 
-  float y = kPadY;
+  float y = 0.0f;
   bool any = false;
   for (auto& p : g_ach) {
     if (any) y += kGap;
@@ -633,20 +518,14 @@ FrameResult draw() {
     y += kAchH;
     any = true;
   }
-  const auto items = pinnedItems(now);
+  const auto items = quick::pinned(now);
   std::set<std::string> live;
-  int64_t nextTick = -1;
   for (const auto& item : items) {
     if (any) y += kGap;
     drawCard(dl, item, y, nowSteady, dtS);
     y += kCardH;
     any = true;
     live.insert(item.key);
-    if (item.running) {
-      // The displayed second changes at the next whole second of this value.
-      const int64_t phase = item.isTimer ? (1000 - (item.ms % 1000)) : (item.ms % 1000 + 1);
-      if (nextTick < 0 || phase < nextTick) nextTick = phase;
-    }
   }
   std::erase_if(g_cardAnim, [&](const auto& kv) { return !live.count(kv.first); });
   // Covers of timers no longer pinned are freed.
@@ -661,9 +540,8 @@ FrameResult draw() {
   g_coversUsed.clear();
   ImGui::End();
 
-  if (nextTick >= 0) requestRedrawIn(static_cast<int>(std::max<int64_t>(nextTick, 50) + 5));
-  out.contentHeight = any ? y + kPadY : kPadY * 2;
-  out.hitRects = g_hitRects;
+  if (const int tick = quick::msToNextTick(items); tick >= 0) requestRedrawIn(tick);
+  out.contentHeight = any ? y : kCardH;
   return out;
 }
 
@@ -692,14 +570,8 @@ void endFrame() {
 void init() { subscribeOnce(); }
 
 bool hasContent() {
-  refresh();
   pruneAchievements(steadyMs());
-  if (!g_ach.empty()) return true;
-  for (const auto& t : g_timers)
-    if (g_pins.count("t:" + t.id)) return true;
-  for (const auto& c : g_countdowns)
-    if (g_pins.count("c:" + c.id)) return true;
-  return false;
+  return !g_ach.empty() || quick::anyPinned();
 }
 
 void requestRedrawIn(int ms) {
@@ -719,9 +591,14 @@ int takeRedrawTimeout() {
   return static_cast<int>(left);
 }
 
-const std::vector<HitRect>& lastHitRects() { return g_hitRects; }
-
 bool isInteracting() { return g_pressed || (g_interactUntil != 0 && steadyMs() < g_interactUntil); }
+
+bool pressActive() { return g_pressed; }
+
+void cancelPress() {
+  g_pressed = false;
+  g_interactUntil = 0;
+}
 
 void setForceHover(bool on) { g_forceHover = on; }
 

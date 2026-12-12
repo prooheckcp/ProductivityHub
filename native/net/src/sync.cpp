@@ -203,6 +203,12 @@ FlushReport PushEngine::flushImpl(bool forceLeaderboards, bool allowBackup) {
       else report.error = a.error ? a.error : b.error;
     }
     if (report.backupDue) {
+      struct Finished {  // declared before the bundle, so it runs after the bundle is freed
+        const std::function<void()>& fn;
+        ~Finished() {
+          if (fn) fn();
+        }
+      } finished{source_.backupFinished};
       std::optional<nlohmann::json> bundle;
       std::string sig;
       if (source_.signature) {
@@ -225,6 +231,10 @@ FlushReport PushEngine::flushImpl(bool forceLeaderboards, bool allowBackup) {
           backupFailures_ = 0;
           backupRetryAt_ = 0;
         }
+      } else {
+        // Nothing new to upload. It stays due, but comparing means exporting
+        // everything, so an idle app must not do that every tick.
+        backupRetryAt_ = t + kBackupRetryBaseMs;
       }
     }
   } catch (const std::exception& e) {

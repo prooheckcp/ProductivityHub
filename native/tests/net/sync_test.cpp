@@ -154,6 +154,9 @@ TEST_CASE("sync pacing: an unchanged snapshot is not re-uploaded") {
   CHECK_FALSE(r.backupUploaded);  // same signature
   CHECK(f.backups() == 1);
   f.bundle["timerSessions"].push_back({{"id", "s2"}, {"durationMs", 10}});
+  // The comparison exports everything, so it runs every 15 minutes, not every tick.
+  f.clock.advance(14 * kMin);
+  CHECK_FALSE(engine.flush(false).backupDue);
   f.clock.advance(kMin);
   CHECK(engine.flush(false).backupUploaded);
   CHECK(f.backups() == 2);
@@ -366,6 +369,27 @@ TEST_CASE("sync: a failed snapshot upload backs off instead of re-sending every 
   // Then the normal 6-hour pacing.
   f.clock.advance(kMin);
   CHECK_FALSE(engine.flush(false).backupDue);
+}
+
+TEST_CASE("sync: caches are dropped after every backup attempt") {
+  SyncFixture f;
+  int finished = 0;
+  auto source = f.source();
+  source.backupFinished = [&finished] { ++finished; };
+  PushEngine engine(f.client, "user-1", std::move(source), f.kv, f.options());
+  f.server.reply("POST", "/rest/v1/user_data", 500, R"({"message":"boom"})");
+  engine.flush(true);
+  CHECK(finished == 1);  // failed
+  f.server.reply("POST", "/rest/v1/user_data", 201, "");
+  f.clock.advance(15 * kMin);
+  CHECK(engine.flush(false).backupUploaded);
+  CHECK(finished == 2);  // uploaded
+  f.clock.advance(kMin);
+  engine.flush(true);
+  CHECK(finished == 2);  // leaderboards only
+  f.clock.advance(7 * kHour);
+  CHECK_FALSE(engine.flush(false).backupUploaded);
+  CHECK(finished == 3);  // unchanged
 }
 
 TEST_CASE("sync: quitting sends leaderboards only, never the snapshot") {

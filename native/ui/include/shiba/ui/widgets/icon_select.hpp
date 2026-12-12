@@ -14,6 +14,7 @@ struct IconOption {
   std::string label;
   std::shared_ptr<Texture> icon;  // bundled image, takes precedence over emoji
   std::string emoji;
+  std::string flag = {};  // two-letter country code, takes precedence over both
 };
 
 // Returns true when the value changed. Width: all available (flex: 1).

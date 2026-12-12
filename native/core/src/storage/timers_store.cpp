@@ -28,7 +28,10 @@ template <class T>
 std::vector<T> readOverlapping(Database& db, TimeMs startMs, TimeMs endMs) {
   std::vector<T> out;
   db.read([&] {
-    out = rows::select<T>(db, "WHERE ended_at > ?1 AND started_at < ?2 ORDER BY seq", [&](Statement& st) {
+    // The unary pluses keep SQLite on the ended_at index: most ranges end near
+    // now, so ended_at > start leaves few rows, while the planner would
+    // otherwise walk the whole table in seq order.
+    out = rows::select<T>(db, "WHERE ended_at > ?1 AND +started_at < ?2 ORDER BY +seq", [&](Statement& st) {
       st.bind(1, startMs).bind(2, endMs);
     });
   });

@@ -100,36 +100,31 @@ const std::vector<RouteDef>& routeTable() {
 const std::vector<NavItem>& navItems() {
   // Add a new page by appending one entry here — the sidebar reads this list.
   static const std::vector<NavItem> items = {
-      {"/", "nav.home", IconId::Home, NavAnim::Bob, {}},
-      {"/todo", "nav.todo", IconId::Checklist, NavAnim::Pop, {}},
-      {"/notes", "nav.notes", IconId::Note, NavAnim::Tilt, {}},
+      {"/", "nav.home", IconId::Home, NavAnim::Bob, {}, 0x6366F1},
+      {"/todo", "nav.todo", IconId::Checklist, NavAnim::Pop, {}, 0x22B573, "nav.sectionWork"},
+      {"/notes", "nav.notes", IconId::Note, NavAnim::Tilt, {}, 0xEC6FA9},
       {"/calendar", "nav.calendar", IconId::Calendar, NavAnim::Pop,
        {{"/calendar/month", "nav.calendarMonth", IconId::Calendar, NavAnim::Pop},
         {"/calendar/week", "nav.calendarWeek", IconId::Calendar, NavAnim::Pop},
         {"/calendar/day", "nav.calendarDay", IconId::Calendar, NavAnim::Pop},
-        {"/calendar/agenda", "nav.calendarSchedule", IconId::Checklist, NavAnim::Tilt}}},
-      // Time Tracker leads the group, so clicking the section header lands there.
-      {"/clock", "nav.clock", IconId::Alarm, NavAnim::Wobble,
-       {{"/time-tracker", "nav.timeTracker", IconId::Timer, NavAnim::Spin},
-        {"/clock/alarms", "nav.alarms", IconId::Alarm, NavAnim::Wobble},
-        {"/clock/timers", "nav.timers", IconId::Timer, NavAnim::Spin}}},
+        {"/calendar/agenda", "nav.calendarSchedule", IconId::Checklist, NavAnim::Tilt}},
+       0xEF5B5B},
+      {"/time-tracker", "nav.timeTracker", IconId::Timer, NavAnim::Spin, {}, 0x3B82F6, "nav.sectionTime"},
+      {"/clock/alarms", "nav.alarms", IconId::Alarm, NavAnim::Wobble, {}, 0xF58A3C},
+      {"/clock/timers", "nav.timers", IconId::Hourglass, NavAnim::Spin, {}, 0x1FA8DC},
       {"/stats", "nav.stats", IconId::Chart, NavAnim::Grow,
        {{"/stats/timers", "nav.timers", IconId::Timer, NavAnim::Spin},
         {"/stats/apps", "nav.apps", IconId::Apps, NavAnim::Pop},
         {"/stats/todo", "nav.todo", IconId::Checklist, NavAnim::Pop},
-        {"/stats/code", "nav.code", IconId::Code, NavAnim::Tilt}}},
-      {"/achievements", "nav.achievements", IconId::Trophy, NavAnim::Swing, {}},
+        {"/stats/code", "nav.code", IconId::Code, NavAnim::Tilt}},
+       0x14B0A0, "nav.sectionInsights"},
+      {"/achievements", "nav.achievements", IconId::Trophy, NavAnim::Swing, {}, 0xE0A526},
       {"/leaderboard", "nav.leaderboards", IconId::Leaderboard, NavAnim::Grow,
        {{"/leaderboard/code", "nav.code", IconId::Code, NavAnim::Tilt},
         {"/leaderboard/devtools", "nav.devtools", IconId::Settings, NavAnim::Spin},
-        {"/leaderboard/games", "nav.games", IconId::Trophy, NavAnim::Swing}}},
+        {"/leaderboard/games", "nav.games", IconId::Trophy, NavAnim::Swing}},
+       0x9B6BF2},
   };
-  return items;
-}
-
-const std::vector<NavItem>& secondaryNavItems() {
-  // Pinned to the bottom of the sidebar, separate from the main page list.
-  static const std::vector<NavItem> items = {{"/settings", "nav.settings", IconId::Settings, NavAnim::Spin, {}}};
   return items;
 }
 

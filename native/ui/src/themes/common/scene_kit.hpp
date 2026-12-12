@@ -234,8 +234,8 @@ int spriteGeneration();
 // only after the backend has destroyed it.
 class OwnedTexture {
  public:
-  OwnedTexture() = default;
-  ~OwnedTexture() { release(); }
+  OwnedTexture();
+  ~OwnedTexture();
   OwnedTexture(const OwnedTexture&) = delete;
   OwnedTexture& operator=(const OwnedTexture&) = delete;
   // Allocates w x h RGBA8 (straight alpha) pixels; fill them, then commit().
@@ -251,6 +251,8 @@ class OwnedTexture {
   ImTextureData* tex_ = nullptr;
   int w_ = 0, h_ = 0;
 };
+// Releases every OwnedTexture; owners see valid() == false and bake again.
+void releaseOwnedTextures();
 // Frees uploaded CPU copies and destroyed textures; cheap, call once a frame.
 void pumpTextures();
 

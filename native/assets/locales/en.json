@@ -36,6 +36,9 @@
     "devtools": "Developer Tools",
     "games": "Games",
     "settings": "Settings",
+    "sectionWork": "Workspace",
+    "sectionTime": "Time",
+    "sectionInsights": "Insights",
     "hideSidebar": "Hide sidebar"
   },
   "welcome": {

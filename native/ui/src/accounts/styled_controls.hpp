@@ -62,6 +62,7 @@ struct SelectStyle {
 struct SelectOption {
   std::string value;
   std::string label;
+  std::string flag = {};  // two-letter country code: its flag goes before the label
 };
 bool nativeSelect(const char* id, std::string* value, const std::vector<SelectOption>& options, const SelectStyle& style);
 

@@ -29,9 +29,10 @@
 // SHIBA_ALERTS_LOG_ONLY=1 (log notifications and alarm rings instead),
 // SHIBA_LOOP_DEBUG=1 (log why each frame rendered), SHIBA_RENDER_STATS=1 (draw
 // counts per second), SHIBA_STOCK_RENDER=1 (stock ImGui SDL_Renderer backend),
-// SHIBA_GLASS=0 (no cached backdrop texture), SHIBA_GLASS_BLUR=1 (also build the
-// blurred backdrop copy; the flat skin does not sample it), --hidden
-// (start in the tray).
+// SHIBA_GLASS=0 (no cached backdrop texture), SHIBA_GLASS_BLUR=0 (no
+// blurred copy: the sidebar turns near-solid), --hidden (start in the tray).
+// SHIBA_BENCH_HIDE_AFTER_MS=<ms> (with the next one): stop drawing then, as a
+// hidden window does, to measure the app out of sight.
 // SHIBA_BENCH_OFFSCREEN=1 (dev builds): the normal live loop and pacing, but the
 // window stays hidden and every frame renders into an off-screen target of the
 // window's pixel size (flushed instead of presented); no tray, no overlay. For
@@ -70,12 +71,14 @@
 #include "shiba/core/stores/settings.hpp"
 #include "shiba/core/stores/store_context.hpp"
 #include "shiba/platform/login_item.hpp"
+#include "shiba/platform/memory.hpp"
 #include "shiba/platform/notifications.hpp"
 #include "shiba/platform/url_scheme.hpp"
 #include "shiba/platform/app.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/app_layout.hpp"
 #include "shiba/ui/glass.hpp"
+#include "shiba/ui/memory_trim.hpp"
 #include "shiba/ui/overlay.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/router.hpp"
@@ -247,8 +250,11 @@ void drawImGui(ImDrawData* dd, SDL_Renderer* r) {
 // sample `blurA`; the main pass draws `sharp` as the background quad. (Drawing the
 // background straight into the main pass and blurring a half-size copy was tried:
 // it submits a busy scene twice, which costs more than the passes it saves.)
-// The flat skin draws solid panels, so by default only `sharp` is built and the
-// blur passes are skipped (SHIBA_GLASS_BLUR=1 brings them back).
+// Only the sidebar samples the blur, so it is skipped while the sidebar is
+// hidden, and over an animated scene it follows at most every kBlurEveryMs: at
+// this radius the difference does not show. SHIBA_GLASS_BLUR=0 turns it off.
+
+constexpr Uint64 kBlurEveryMs = 66;
 
 struct GlassPipeline {
   SDL_Texture* sharp = nullptr;
@@ -258,6 +264,9 @@ struct GlassPipeline {
   SDL_Texture* blurB = nullptr;
   int w = 0, h = 0, shift = 0;
   bool failed = false;
+  bool blurValid = false;  // blurA holds some version of the background
+  bool blurStale = false;  // ... but an older one than `sharp`
+  Uint64 blurredAt = 0;
 
   static SDL_Texture* make(SDL_Renderer* r, int tw, int th) {
     SDL_Texture* t = SDL_CreateTexture(r, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, std::max(1, tw), std::max(1, th));
@@ -277,6 +286,7 @@ struct GlassPipeline {
     if (blurB) SDL_DestroyTexture(blurB);
     sharp = blurA = blurB = nullptr;
     w = h = shift = 0;
+    blurValid = blurStale = false;
   }
 
   // (Re)creates the targets for a window of pw x ph pixels at `density` pixels
@@ -360,12 +370,25 @@ struct GlassPipeline {
     SDL_SetRenderDrawColor(r, 0, 0, 0, 255);
     SDL_RenderClear(r);
     drawImGui(dd, r);
-    if (blurA == nullptr) {  // no blur wanted: the sharp copy is all the UI samples
-      SDL_SetTextureBlendMode(sharp, SDL_BLENDMODE_BLEND);
-      SDL_SetTextureAlphaModFloat(sharp, 1.0f);
-      SDL_SetRenderTarget(r, prev);
+    SDL_SetRenderTarget(r, prev);
+    blurStale = blurA != nullptr;
+    if (!ui::app().sidebarCollapsed && !ui::app().wallpaperOnly) refreshBlur(r);
+    SDL_SetTextureBlendMode(sharp, SDL_BLENDMODE_BLEND);
+    SDL_SetTextureAlphaModFloat(sharp, 1.0f);
+  }
+
+  // Brings the blur up to date with `sharp`, unless it was done a moment ago.
+  void refreshBlur(SDL_Renderer* r) {
+    if (!blurStale) return;
+    const Uint64 now = SDL_GetTicks();
+    if (blurValid && now - blurredAt < kBlurEveryMs) {
+      ui::requestRedrawIn(static_cast<int>(kBlurEveryMs - (now - blurredAt)) + 1);
       return;
     }
+    blurStale = false;
+    blurValid = true;
+    blurredAt = now;
+    SDL_Texture* prev = SDL_GetRenderTarget(r);
     SDL_Texture* src = sharp;
     for (size_t i = 0; i < chain.size(); ++i) {
       reduce(r, src, chain[i], chainStep[i]);
@@ -389,9 +412,7 @@ void prepareGlass(SDL_Renderer* renderer) {
   SDL_GetWindowSize(window, &lw, &lh);
   SDL_GetWindowSizeInPixels(window, &pw, &ph);
   static const bool disabled = env("SHIBA_GLASS") == "0";  // no cached backdrop, for comparisons
-  // The flat skin samples no blur; SHIBA_GLASS_BLUR=1 still builds it (for
-  // drawBlurredBackdrop experiments).
-  static const bool blur = env("SHIBA_GLASS_BLUR") == "1";
+  static const bool blur = env("SHIBA_GLASS_BLUR") != "0";
   ui::glass_backend::Targets t;
   if (!disabled && lw > 0 && g_glass.ensure(renderer, pw, ph, static_cast<float>(pw) / static_cast<float>(lw), blur)) {
     t.sharp = static_cast<ImTextureID>(reinterpret_cast<intptr_t>(g_glass.sharp));
@@ -442,6 +463,8 @@ void renderFrame(SDL_Renderer* renderer, bool fixedStep) {
   if (ImDrawData* backdrop = ui::glass_backend::pendingBackdrop()) {
     g_glass.render(renderer, backdrop);
     ui::glass_backend::backdropRendered();
+  } else if (!ui::app().sidebarCollapsed && !ui::app().wallpaperOnly) {
+    g_glass.refreshBlur(renderer);
   }
   // ImGui works in window points; the renderer draws in pixels (also sets the
   // off-screen target's own view scale in screenshot mode).
@@ -470,6 +493,31 @@ bool writeScreenshot(SDL_Renderer* renderer, const std::string& path) {
   const bool ok = ui::writePng(path, rgba->w, rgba->h, pixels.data());
   SDL_DestroySurface(rgba);
   return ok;
+}
+
+// The window has been out of sight for a while: drop everything that only
+// matters on screen (window-sized targets, scene bakes, decoded images, the
+// stats snapshot). The first frame after it comes back rebuilds what it needs.
+constexpr Uint64 kTrimAfterMs = 15 * 1000;
+
+void trimWhileHidden(SDL_Renderer* renderer) {
+  ui::trimMemory();
+  g_glass.destroy();
+  ui::glass_backend::setTargets({});
+  ui::invalidateBackdrop();
+  // No frame follows, so the backend is told directly to destroy the textures
+  // just released.
+  ImVector<ImTextureData*>& textures = ImGui::GetPlatformIO().Textures;
+  for (ImTextureData* tex : textures) {
+    if (!tex->WantDestroyNextFrame || tex->Status == ImTextureStatus_Destroyed) continue;
+    tex->SetStatus(ImTextureStatus_WantDestroy);
+    ImGui_ImplSDLRenderer3_UpdateTexture(tex);
+  }
+  textures.resize(0);  // rebuilt by the next frame; some of these are deleted now
+  ui::endFrame();
+  SDL_FlushRenderer(renderer);
+  platform::releaseFreeMemory();
+  SDL_Log("[memory] trimmed while out of sight");
 }
 
 int minTimeout(int a, int b) {
@@ -748,15 +796,52 @@ int main(int argc, char** argv) {
     uint32_t lastEventType = 0;
     bool timerFired = false;
     const SDL_WindowID mainId = SDL_GetWindowID(window);
+    // On screen and not completely covered by other windows.
+    bool occluded = false;
+    const auto inSight = [&occluded] { return g_visible && !occluded; };
+    Uint64 outOfSightSince = 0;  // 0: in sight, or already trimmed
+    bool drewSinceTrim = false;
+    // SHIBA_BENCH_HIDE_AFTER_MS: an off-screen run goes "out of sight" by itself.
+    const Uint64 benchHideAt = g_benchOffscreen ? static_cast<Uint64>(std::atoi(env("SHIBA_BENCH_HIDE_AFTER_MS").c_str())) : 0;
+    // SHIBA_BENCH_SHOW_AFTER_MS brings it back; SHIBA_BENCH_SHOT=<png> saves what
+    // it then draws, two seconds later, and quits.
+    const Uint64 benchShowAt = benchHideAt != 0 ? static_cast<Uint64>(std::atoi(env("SHIBA_BENCH_SHOW_AFTER_MS").c_str())) : 0;
     while (running) {
+      if (benchHideAt != 0) {
+        const Uint64 now = SDL_GetTicks();
+        const bool back = benchShowAt != 0 && now > benchShowAt;
+        if (occluded && back) g_pendingFrames = 3;
+        occluded = now > benchHideAt && !back;
+        if (back && now > benchShowAt + 2000 && benchTarget != nullptr && !env("SHIBA_BENCH_SHOT").empty()) {
+          SDL_SetRenderTarget(renderer, benchTarget);
+          writeScreenshot(renderer, env("SHIBA_BENCH_SHOT"));
+          SDL_SetRenderTarget(renderer, nullptr);
+          break;
+        }
+      }
+      if (inSight()) {
+        outOfSightSince = 0;
+      } else if (drewSinceTrim) {
+        const Uint64 now = SDL_GetTicks();
+        if (outOfSightSince == 0) outOfSightSince = now;
+        if (now - outOfSightSince >= kTrimAfterMs) {
+          ImGui::SetCurrentContext(mainContext);
+          trimWhileHidden(renderer);
+          drewSinceTrim = false;
+          outOfSightSince = 0;
+        }
+      }
       // Main window: a screen's requested frame (ignored while hidden).
       int mainTimeout = ui::takeRedrawTimeout();
-      if (mainTimeout == 0 && g_visible) {
+      if (mainTimeout == 0 && inSight()) {
         g_pendingFrames = std::max(g_pendingFrames, 1);
         timerFired = true;
       }
       int timeout = overlayWindow.timeoutMs();
-      if (g_visible) timeout = (g_pendingFrames > 0) ? 0 : minTimeout(timeout, mainTimeout);
+      if (inSight()) timeout = (g_pendingFrames > 0) ? 0 : minTimeout(timeout, mainTimeout);
+      if (outOfSightSince != 0)
+        timeout = minTimeout(timeout, static_cast<int>(kTrimAfterMs - std::min(kTrimAfterMs, SDL_GetTicks() - outOfSightSince)) + 1);
+      if (benchHideAt != 0) timeout = minTimeout(timeout, 100);
 
       SDL_Event ev;
       bool got;
@@ -790,22 +875,29 @@ int main(int argc, char** argv) {
             case SDL_EVENT_WINDOW_MINIMIZED:
               if (isMain) {
                 g_visible = false;
-                overlayWindow.setMainFocused(false);
                 ui::accountsOnWindowHidden();
               }
               break;
             case SDL_EVENT_WINDOW_SHOWN:
             case SDL_EVENT_WINDOW_RESTORED:
             case SDL_EVENT_WINDOW_EXPOSED:
-              if (isMain) g_visible = true;
+              if (isMain) {
+                g_visible = true;
+                occluded = false;
+              }
+              break;
+            case SDL_EVENT_WINDOW_OCCLUDED:
+              if (isMain && !g_benchOffscreen) occluded = true;  // a bench window is always hidden
               break;
             case SDL_EVENT_WINDOW_FOCUS_GAINED:
-              // A press on the overlay can activate the app and focus the main
-              // window; the overlay stays up for that interaction.
-              if (isMain && !overlayWindow.interacting()) overlayWindow.setMainFocused(true);
+              if (isMain) occluded = false;
               break;
-            case SDL_EVENT_WINDOW_FOCUS_LOST:
-              if (isMain) overlayWindow.setMainFocused(false);
+            case SDL_EVENT_MOUSE_MOTION:
+            case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            case SDL_EVENT_MOUSE_WHEEL:
+            case SDL_EVENT_KEY_DOWN:
+            case SDL_EVENT_TEXT_INPUT:
+              ui::noteUserInput();
               break;
             case SDL_EVENT_RENDER_TARGETS_RESET:
             case SDL_EVENT_RENDER_DEVICE_RESET:
@@ -832,10 +924,11 @@ int main(int argc, char** argv) {
 
       // Posted work runs even while hidden (identity switch, deep links...).
       core::MainQueue::instance().drain();
+      overlayWindow.setMainFocused(g_visible && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0);
       overlayWindow.update();
 
-      if (!g_visible) {
-        // Hidden or minimised: no rendering at all.
+      if (!inSight()) {
+        // Hidden, minimised or covered: no rendering at all.
         g_pendingFrames = 0;
         continue;
       }
@@ -850,6 +943,7 @@ int main(int argc, char** argv) {
         timerFired = false;
       }
       --g_pendingFrames;
+      drewSinceTrim = true;
       ImGui::SetCurrentContext(mainContext);
       if (benchTarget != nullptr) {
         SDL_SetRenderTarget(renderer, benchTarget);

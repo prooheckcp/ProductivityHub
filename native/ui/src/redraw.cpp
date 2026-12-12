@@ -33,6 +33,13 @@ void requestRedrawIn(int ms, std::source_location where) {
   }
 }
 
+namespace {
+std::atomic<int64_t> g_lastInput{nowMs()};
+}
+
+void noteUserInput() { g_lastInput = nowMs(); }
+int64_t msSinceUserInput() { return nowMs() - g_lastInput; }
+
 int takeRedrawTimeout() {
   const int64_t d = g_deadline.load();
   if (d == kNone) return -1;

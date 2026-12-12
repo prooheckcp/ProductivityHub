@@ -20,18 +20,15 @@ assert route /calendar/agenda
 test "nav: Calendar > Month"
 click "/calendar>/calendar/month"
 assert route /calendar/month
-test "nav: Alarms & Timers (opens Time Tracker)"
-click "/clock"
+test "nav: Time Tracker"
+click "/time-tracker"
 assert route /time-tracker
-test "nav: Clock > Alarms"
-click "/clock>/clock/alarms"
+test "nav: Alarms"
+click "/clock/alarms"
 assert route /clock/alarms
-test "nav: Clock > Timers"
-click "/clock>/clock/timers"
+test "nav: Timers"
+click "/clock/timers"
 assert route /clock/timers
-test "nav: Clock > Time Tracker"
-click "/clock>/time-tracker"
-assert route /time-tracker
 test "nav: Stats (opens Timers)"
 click "/stats"
 assert route /stats/timers

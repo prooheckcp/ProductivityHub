@@ -81,26 +81,23 @@ bool menuItem(const char* id, IconId icon, const char* label, bool danger, float
 
 }  // namespace
 
-void userChip() {
+void userChip(float w) {
   ImGuiWindow* window = ImGui::GetCurrentWindow();
   const UserChipInfo& user = app().user;
-  const float w = ImGui::GetContentRegionAvail().x;
   const ImVec2 top = window->DC.CursorPos;
   ImDrawList* dl = window->DrawList;
   const Tokens& t = tokens();
-  // margin-top 8px, padding-top 8px, hairline above; a 40px button.
-  dl->AddLine(ImVec2(top.x, top.y + 8.0f + 0.5f), ImVec2(top.x + w, top.y + 8.0f + 0.5f), t.hairline);
-  const ImVec2 bpos(top.x, top.y + 8.0f + 1.0f + 8.0f);
-  const float bh = 40.0f;
+  const ImVec2 bpos = top;
+  const float bh = kUserChipHeight;
   ImGui::SetCursorScreenPos(bpos);
   const ImGuiID id = ImGui::GetID("##user-chip");
   const bool clicked = ImGui::InvisibleButton("##user-chip", ImVec2(w, bh));
   const bool hovered = ImGui::IsItemHovered();
   if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
   const float ht = tween(id, hovered || g_open ? 1.0f : 0.0f, 140, Ease::Ease);
-  if (ht > 0) dl->AddRectFilled(bpos, ImVec2(bpos.x + w, bpos.y + bh), withAlpha(t.fillHover, ht), t.radiusSm);
-  // Avatar: 26px circle.
-  constexpr float av = 26.0f;
+  if (ht > 0) dl->AddRectFilled(bpos, ImVec2(bpos.x + w, bpos.y + bh), withAlpha(t.fillHover, ht * 1.3f), 8.0f);
+  // Avatar: 28px circle.
+  constexpr float av = 28.0f;
   const ImVec2 amin(bpos.x + 6.0f, bpos.y + (bh - av) * 0.5f), amax(amin.x + av, amin.y + av);
   const ImVec2 ac((amin.x + amax.x) * 0.5f, (amin.y + amax.y) * 0.5f);
   dl->AddCircleFilled(ac, av * 0.5f, t.accentSoftHover, 48);
@@ -118,7 +115,7 @@ void userChip() {
   const float ly = std::round(bpos.y + (bh - nameH - subH) * 0.5f);
   drawText(dl, ImVec2(lx, ly), ellipsize(user.name, lw, 12.5f, 550), TextStyle{12.5f, 550, t.textPrimary, 1.4f});
   if (!user.subtitle.empty())
-    drawText(dl, ImVec2(lx, ly + nameH), ellipsize(user.subtitle, lw, 11.0f, 400), TextStyle{11.0f, 400, t.textTertiary, 1.4f});
+    drawText(dl, ImVec2(lx, ly + nameH), ellipsize(user.subtitle, lw, 11.0f, 400), TextStyle{11.0f, 400, setAlpha(t.ink, 0.62f), 1.4f});
 
   if (clicked) {
     g_open = !g_open;
@@ -128,11 +125,12 @@ void userChip() {
   const float itemH = 30.0f;
   const float menuH = 4.0f * 2 + itemH * 2 + 2.0f + 2.0f;
   detail::PanelStyle ps;
-  ps.width = w;
+  const float menuW = std::max(w, 190.0f);
+  ps.width = menuW;
   ps.padding = ImVec2(4, 4);
   ps.rounding = 8.0f;
-  if (detail::beginPanelPopup("##user-chip-menu", ImVec2(top.x, top.y + 8.0f - 6.0f - menuH), ps)) {
-    const float iw = w - 2 - 8;
+  if (detail::beginPanelPopup("##user-chip-menu", ImVec2(top.x, top.y - 6.0f - menuH), ps)) {
+    const float iw = menuW - 2 - 8;
     if (menuItem("##account", IconId::Settings, "Account settings", false, iw)) {
       g_open = false;
       ImGui::CloseCurrentPopup();

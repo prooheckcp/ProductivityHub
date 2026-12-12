@@ -1,15 +1,15 @@
-// components/Sidebar.tsx, reskinned Linear / Raycast style: a full-height solid
-// panel attached to the window's left edge with a 1px right hairline: brand,
-// nav sections with expandable children, the pinned Settings entry and the
-// UserChip. Reads navItems() and the router.
+// The sidebar: a floating, slightly see-through panel of frosted glass at the
+// window's left edge. Brand, the pages in labelled groups with coloured icon
+// tiles and expandable children, then the account chip with Settings beside it.
+// Reads navItems() and the router.
 #pragma once
 
 #include <imgui.h>
 
 namespace shiba::ui {
 
-inline constexpr float kSidebarWidth = 220.0f;   // the panel's width
-inline constexpr float kSidebarInset = 0.0f;     // attached: no gap to the window edges
+inline constexpr float kSidebarWidth = 212.0f;   // the panel's width
+inline constexpr float kSidebarInset = 8.0f;     // gap to the window edges
 // Width of the column the sidebar takes from the window (inset + panel).
 inline constexpr float kSidebarColumn = kSidebarInset + kSidebarWidth;
 

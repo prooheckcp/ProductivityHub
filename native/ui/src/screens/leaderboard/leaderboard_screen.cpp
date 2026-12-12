@@ -23,6 +23,7 @@
 #include "shiba/net/encoding.hpp"
 #include "shiba/net/leaderboard.hpp"
 #include "shiba/platform/app_icons.hpp"
+#include "shiba/ui/flags.hpp"
 #include "shiba/ui/format.hpp"
 #include "shiba/ui/router.hpp"
 #include "shiba/ui/services.hpp"
@@ -516,7 +517,7 @@ void filtersCard(const CategoryMeta& meta) {
   for (const auto& it : sorted) itemOptions.push_back({it, it, itemIcon(it), ""});
   std::vector<IconOption> countryOptions;
   countryOptions.push_back({"", "All countries", nullptr, ""});
-  for (const auto& c : g_lb.countries) countryOptions.push_back({c, core::countryName(c), nullptr, ""});
+  for (const auto& c : g_lb.countries) countryOptions.push_back({c, core::countryName(c), nullptr, "", c});
 
   // .lb-filter: min-width 160, the trigger's intrinsic width otherwise.
   auto triggerWidth = [&](const std::string& label, bool hasIcon) {
@@ -526,7 +527,7 @@ void filtersCard(const CategoryMeta& meta) {
   const std::string itemLabel = g_lb.item.empty() ? itemPlaceholder : g_lb.item;
   const float itemW = std::round(std::max(160.0f, triggerWidth(itemLabel, !g_lb.item.empty() && itemIcon(g_lb.item) != nullptr)));
   const std::string countryLabel = g_lb.country.empty() ? "All countries" : core::countryName(g_lb.country);
-  const float countryW = std::round(std::max(160.0f, triggerWidth(countryLabel, false)));
+  const float countryW = std::round(std::max(160.0f, triggerWidth(countryLabel, !g_lb.country.empty()) + 4));
 
   // formLabel()'s look, drawn in place.
   const TextStyle lab{12.5f, 550, t.textSecondary, 1.45f};
@@ -702,7 +703,16 @@ void entryRow(const LeaderboardEntry& e, const std::string& myId) {
   drawText(dl, ImVec2(std::round(right - timeW), std::round(cy - lineBox(timeSt) * 0.5f)), time, timeSt);
   float countryW = 0;
   if (e.country && e.country->size() == 2) {
-    // Flag stand-in: the ISO code on a small tag; hover shows the country name.
+    if (hasFlag(*e.country)) {
+      countryW = kFlagW;
+      const ImVec2 fmin(std::round(right - timeW - 12 - countryW), std::round(cy - kFlagH * 0.5f));
+      drawFlag(dl, *e.country, fmin);
+      if (ImGui::IsMouseHoveringRect(fmin, ImVec2(fmin.x + kFlagW, fmin.y + kFlagH)) && ImGui::IsWindowHovered())
+        tooltip(core::countryName(e.country).c_str());
+    }
+  }
+  if (countryW == 0 && e.country && e.country->size() == 2) {
+    // No such flag: the ISO code on a small tag; hover shows the country name.
     std::string cc = *e.country;
     for (char& ch : cc) ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
     TextStyle st = t.type.label;

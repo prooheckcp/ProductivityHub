@@ -2,7 +2,8 @@
 // (components/DecorationOverlay.tsx + theme/themes/*.tsx).
 //
 // Pacing (plan rule 3.11): while a scene is on screen and the window has focus we
-// ask for the next frame 16 ms out (60 fps cap). Unfocused or paused: the scene
+// ask for the next frame 16 ms out (60 fps cap; 30 fps once the user has not
+// touched the app for 10 s, held after 3 minutes). Unfocused or paused: the scene
 // keeps drawing its frozen state whenever something else causes a frame, and asks
 // for none itself, so the loop goes back to sleeping. Hidden or minimised windows
 // render nothing at all (app/src/main.cpp), so no request is ever renewed and the
@@ -27,20 +28,30 @@
 #include <map>
 #include <vector>
 
+#include "shiba/ui/app_context.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/theme.hpp"
 
 namespace shiba::ui {
 
 namespace {
+// Nobody touching the app: half the frame rate after a few seconds, and the
+// scene holds still after some minutes (not in wallpaper mode, which is for
+// watching it). Any input brings it back with the next frame.
+constexpr int64_t kCalmAfterMs = 10 * 1000;
+constexpr int64_t kHoldAfterMs = 3 * 60 * 1000;
+
 int sceneFrameIntervalMs() {
-  static const int ms = [] {
+  static const int forced = [] {
     const char* v = std::getenv("SHIBA_SCENE_FPS");
-    const int fps = v ? std::atoi(v) : 60;
-    return fps > 0 ? std::max(8, 1000 / fps) : 16;
+    const int fps = v ? std::atoi(v) : 0;
+    return fps > 0 ? std::max(8, 1000 / fps) : 0;
   }();
-  return ms;
+  if (forced > 0) return forced;
+  return msSinceUserInput() > kCalmAfterMs ? 33 : 16;
 }
+
+bool sceneHeld() { return msSinceUserInput() > kHoldAfterMs && !app().wallpaperOnly; }
 }  // namespace
 
 namespace {
@@ -223,7 +234,7 @@ bool drawActiveThemeScene(ImDrawList* dl, ImVec2 min, ImVec2 max) {
   const ImGuiIO& io = ImGui::GetIO();
   const bool screenshot = screenshotMode();
   // The screenshot window is hidden and never focused; it always animates.
-  const bool paused = !screenshot && (g_rt.userPaused || (io.AppFocusLost && !ignoreFocus()));
+  const bool paused = !screenshot && (g_rt.userPaused || (io.AppFocusLost && !ignoreFocus()) || sceneHeld());
 
   SceneFrame f{dl, min, max, 0.0, 0.0f};
   f.paused = paused;

@@ -204,7 +204,8 @@ void applyTheme(const Gradient& g, const std::optional<std::string>& textColor) 
   const ImU32 cardSolid = dark ? hex("#141519") : hex("#ffffff");
   const ImU32 card = setAlpha(cardSolid, 0.94f);
   const ImU32 raised = dark ? hex("#1a1b1f") : hex("#ffffff");
-  const ImU32 chrome = dark ? setAlpha(hex("#0a0b0d"), 0.93f) : setAlpha(hex("#f7f8fa"), 0.92f);
+  // Over the blurred background (sidebar.cpp), so it can let more through.
+  const ImU32 chrome = dark ? setAlpha(hex("#0c0d11"), 0.66f) : setAlpha(hex("#f6f7fa"), 0.68f);
   const ImU32 onAccentDark = hex("#0b0c0f");  // label colour on light accents
 
   // ---- UI accent ----

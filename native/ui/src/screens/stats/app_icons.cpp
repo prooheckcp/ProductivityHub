@@ -15,6 +15,7 @@
 
 #include "shiba/core/main_queue.hpp"
 #include "shiba/platform/app_icons.hpp"
+#include "shiba/ui/memory_trim.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/theme.hpp"
 #include "stats_data.hpp"
@@ -90,6 +91,8 @@ void runIconJob(std::function<void()> job) {
 }
 
 void store(const std::string& path, const std::vector<std::uint8_t>* png) {
+  static const bool trimmed = (onMemoryTrim([] { std::erase_if(g_cache, [](const auto& kv) { return !kv.second.pending; }); }), true);
+  (void)trimmed;
   CacheEntry& e = g_cache[path];
   e.pending = false;
   e.at = nowMs();

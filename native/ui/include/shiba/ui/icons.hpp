@@ -18,7 +18,7 @@ enum class IconId {
   Trophy, Paw, SakuraFlower, Code, Globe, Chat, Palette, Wrench, Tag, ChevronDown, Lock, Calendar, Filter,
   BeachBall, Bubble, Snowflake, Sun, Tree, Leaf, Gift, Search, Alarm, Restart, Apps, ArrowLeft, Eye, Wave,
   Note, Table, File, Trash, Grip, Music, Folder, Draw, Paperclip, Sidebar, User, LogOut, EyeOff,
-  Leaderboard, Google, GitHub,
+  Leaderboard, Google, GitHub, Hourglass,
   Count
 };
 

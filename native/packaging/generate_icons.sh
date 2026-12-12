@@ -25,9 +25,13 @@ resize() { # <size> <out>
 # ---- macOS .icns ----
 iconset="$work/AppIcon.iconset"
 mkdir -p "$iconset"
+# macOS gets the artwork in Apple's icon shape; a plain square is drawn shrunk
+# inside a grey tile on macOS 26.
+clang -fobjc-arc -framework AppKit -framework QuartzCore "$here/macos/tools/shape_icon.m" -o "$work/shape_icon"
+"$work/shape_icon" "$src" "$work/shaped.png"
 for s in 16 32 128 256 512; do
-  resize "$s" "$iconset/icon_${s}x${s}.png"
-  resize $((s * 2)) "$iconset/icon_${s}x${s}@2x.png"
+  sips -z "$s" "$s" "$work/shaped.png" --out "$iconset/icon_${s}x${s}.png" >/dev/null
+  sips -z $((s * 2)) $((s * 2)) "$work/shaped.png" --out "$iconset/icon_${s}x${s}@2x.png" >/dev/null
 done
 iconutil -c icns "$iconset" -o "$here/macos/AppIcon.icns"
 

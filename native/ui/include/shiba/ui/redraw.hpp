@@ -3,6 +3,7 @@
 // another thread, or the earliest deadline requested here.
 #pragma once
 
+#include <cstdint>
 #include <source_location>
 
 namespace shiba::ui {
@@ -17,5 +18,10 @@ inline void requestRedraw(std::source_location where = std::source_location::cur
 // For the app loop: milliseconds until the earliest requested frame (0 when it
 // is due), or -1 when nothing is scheduled. Due requests are consumed.
 int takeRedrawTimeout();
+
+// The app loop reports mouse and keyboard input of the main window; animations
+// slow down, then stop, when nobody has touched the app for a while.
+void noteUserInput();
+int64_t msSinceUserInput();
 
 }  // namespace shiba::ui

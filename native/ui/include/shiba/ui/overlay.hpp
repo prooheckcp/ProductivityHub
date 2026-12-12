@@ -26,8 +26,8 @@
 
 namespace shiba::ui::overlay {
 
-inline constexpr float kWidth = 312.0f;          // overlayWindow.ts WIDTH
-inline constexpr float kInitialHeight = 120.0f;  // overlayWindow.ts HEIGHT
+inline constexpr float kWidth = 288.0f;         // one card; the window has no margin of its own
+inline constexpr float kInitialHeight = 58.0f;  // one card
 
 // Subscribes to the data topics (pins, timers, countdowns, achievement unlocks).
 // Call once at startup, before the window exists: popups queued while the
@@ -39,14 +39,8 @@ void destroyContext(ImGuiContext* ctx);
 
 void beginFrame();
 
-struct HitRect {
-  float x0 = 0, y0 = 0, x1 = 0, y1 = 0;  // window points
-  bool contains(float x, float y) const { return x >= x0 && x < x1 && y >= y0 && y < y1; }
-};
-
 struct FrameResult {
   float contentHeight = 0.0f;   // the window should be this tall (TimerOverlay's ResizeObserver)
-  std::vector<HitRect> hitRects; // cards and achievement popups: where click-through turns off
 };
 FrameResult draw();
 void endFrame();
@@ -59,11 +53,13 @@ bool hasContent();
 int takeRedrawTimeout();
 // Any thread.
 void requestRedrawIn(int ms);
-// The last hit rects drawn (window points), for the app's click-through poll.
-const std::vector<HitRect>& lastHitRects();
-// TS overlayInteracting: true from a mouse press on the overlay until 600 ms
-// after its release. The app then ignores activation (no main-window raise).
+// True from a mouse press on the overlay until shortly after its release. The
+// app then ignores activation (no main-window raise).
 bool isInteracting();
+// A press whose release has not arrived, and a way to drop it: a release can get
+// lost (the window hides under the pointer), and must not hold the overlay up.
+bool pressActive();
+void cancelPress();
 
 // Screenshot / debug helpers (SHIBA_OVERLAY_SCREENSHOT): draw every card as
 // hovered, and queue an achievement popup without unlocking anything.

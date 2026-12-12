@@ -689,6 +689,7 @@ void Layer::checkFlush() {
 
 void Layer::endRecord() {
   releaseTexture();
+  baked_ = false;
   finish();
 }
 
@@ -709,7 +710,8 @@ void Layer::endRecordBaked(ImVec4 clip) {
   y0 = std::max(y0, clip.y);
   x1 = std::min(x1, clip.z);
   y1 = std::min(y1, clip.w);
-  if (x1 <= x0 || y1 <= y0) {
+  baked_ = x1 > x0 && y1 > y0;
+  if (!baked_) {
     chunks_.clear();
     return;
   }
@@ -790,6 +792,7 @@ void Layer::finish() {
 bool Layer::valid() const {
   pumpTextures();
   if (!recorded_) return false;
+  if (baked_ && !tex_.valid()) return false;  // trimmed while the window was hidden
   if (tex_.width() > 0)  // baked: independent of the atlas, not of the pixel density
     return ImGui::GetBackgroundDrawList()->_InvFringeScale == density_ && tex_.valid();
   // Atlas growth moves the white pixel and the line textures: re-record then.

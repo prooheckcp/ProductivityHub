@@ -13,6 +13,7 @@
 
 #include "shiba/core/ids.hpp"
 #include "shiba/core/main_queue.hpp"
+#include "shiba/ui/memory_trim.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "worker.hpp"
@@ -158,6 +159,8 @@ std::string resolveStoredPath(const std::string& stored) {
 
 std::shared_ptr<Texture> imageTexture(const std::string& storedPath) {
   if (storedPath.empty()) return nullptr;
+  static const bool trimmed = (onMemoryTrim([] { std::erase_if(g_images, [](const auto& kv) { return !kv.second.pending; }); }), true);
+  (void)trimmed;
   ImageEntry& e = g_images[storedPath];
   if (e.texture || e.pending || e.missing) return e.texture;
   const std::string path = resolveStoredPath(storedPath);

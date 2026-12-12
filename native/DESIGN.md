@@ -107,22 +107,27 @@ else that sits straight on the background must bring its own surface: the
 empty state and the segmented / tabs tracks paint `glassTint` under themselves
 for that reason.
 
-**Sidebar** (`sidebar.cpp`): attached at x = 0, full window height,
-`kSidebarWidth` 220, `kSidebarInset` 0. `glassTintChrome` (dark `#0a0b0d` at
-93%, light `#f7f8fa` at 92%: a trace of the theme shows through) with a 1px
-right hairline (`glassBorder`). Brand row at y 48 (the macOS traffic lights sit at x 19-73, y 18-34 in
-the 52pt unified toolbar band, inside the sidebar's top). Nav rows: 30px high,
-13px text (450, active 550), 16px icons in muted grey, radius 6, 8px side
-padding; sub-rows 28px, 12.5px text, 14px icons, indented 22px. Active row:
-`fillActive` (ink 6%) + `textPrimary` text and icon; hover: `fillSubtle`
-(ink 4%). An open section whose child is active gets primary text but no
-fill (the child row carries it). Settings row and the user chip (26px avatar,
-40px button) sit at the bottom under hairlines.
+**Sidebar** (`sidebar.cpp`): a floating panel of frosted glass, 8px inside the
+window (`kSidebarInset` 8, `kSidebarWidth` 212, radius 14). It draws the blurred
+background (`drawBlurredBackdrop`), `glassTintChrome` over it (dark `#0c0d11` at
+66%, light `#f6f7fa` at 68%), a hairline and a light top edge. Without a blurred
+copy the tint goes to 94%. The collapse button is level with the macOS traffic
+lights (x 19-73, y 18-34); the brand row is at y 48.
+
+- Pages sit in labelled groups (`NavItem::section`): Home, Workspace, Time,
+  Insights. Rows are 32px, 13px text (500, active 600), radius 8.
+- Each page has a colour (`NavItem::rgb`) for its 22px icon tile: a 20% tint at
+  rest, solid with a white icon when active. The active row is a raised pill.
+- Child pages are text on a guide line under the parent's tile; the current one
+  lights its piece of the line in the parent's colour and carries the pill.
+- Quiet text here is the ink thinned to 62-78% (`quietInk`, `softInk`), not
+  `textTertiary`: solid greys sink into a colourful background.
+- Footer (44px): the account chip and the Settings button beside it.
 
 **Window drag.** The whole sidebar column is the drag region
 (`app_layout.cpp`, `g_dragRect`), minus every interactive item: each control in
 the sidebar calls `markNoDrag()` right after it is submitted (brand, collapse
-button, the two nav child windows, the user chip). Any new interactive item in
+button, the nav child window, the user chip, Settings). Any new interactive item in
 the sidebar needs `markNoDrag()` too, or SDL swallows its mouse events on
 macOS. Only the `##sidebar` root window drags.
 
@@ -143,7 +148,7 @@ for the dark interface and the light one.
 | `glassTint` | `#141519` at 94% | white at 94% | cards, panels (`GlassLevel::Card`) |
 | `surface` | `#141519` | `#ffffff` | the opaque card colour: ImGui popups, contrast reference |
 | `glassTintRaised` | `#1a1b1f` | `#ffffff` | popovers, menus, toasts, modals, tooltips (`Raised`, opaque) |
-| `glassTintChrome` | `#0a0b0d` at 93% | `#f7f8fa` at 92% | the sidebar (`Chrome`) |
+| `glassTintChrome` | `#0c0d11` at 66% | `#f6f7fa` at 68% | the sidebar (`Chrome`) |
 | `controlBg` / `controlBgHover` | `#18191d` / `#1f2025` | `#ffffff` / `#f4f5f7` | secondary buttons, selected segment |
 | `inputBg` | black 24% | black 3.5% | inputs, selects, segmented/tabs track (an inset on any surface) |
 | `surfaceSunken` / `surfaceHover` / `surfaceActive` | `#0f1013` / `#1a1b1f` / `#202126` | `#f4f5f7` / `#f4f5f7` / `#eceef1` | legacy opaque fills |

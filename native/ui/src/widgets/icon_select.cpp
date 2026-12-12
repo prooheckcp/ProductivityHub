@@ -1,3 +1,4 @@
+#include "shiba/ui/flags.hpp"
 #include "shiba/ui/widgets/icon_select.hpp"
 
 #include <imgui_internal.h>
@@ -18,7 +19,9 @@ namespace {
 constexpr float kPadX = 10.0f, kGap = 8.0f, kIcon = 16.0f, kFont = 13.0f;
 
 void drawGlyph(ImDrawList* dl, const IconOption& o, ImVec2 pos, float lineH, float* x) {
-  if (o.icon) {
+  if (drawFlag(dl, o.flag, ImVec2(pos.x, pos.y + (lineH - kFlagH) * 0.5f), ImGui::GetStyle().Alpha)) {
+    *x += kFlagW + kGap;
+  } else if (o.icon) {
     drawImage(dl, *o.icon, ImVec2(pos.x, pos.y + (lineH - kIcon) * 0.5f), ImVec2(pos.x + kIcon, pos.y + (lineH + kIcon) * 0.5f),
               ImageFit::Contain);
     *x += kIcon + kGap;

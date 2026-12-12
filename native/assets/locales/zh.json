@@ -36,6 +36,9 @@
     "devtools": "开发工具",
     "games": "游戏",
     "settings": "设置",
+    "sectionWork": "工作区",
+    "sectionTime": "时间",
+    "sectionInsights": "洞察",
     "hideSidebar": "隐藏侧边栏"
   },
   "welcome": {

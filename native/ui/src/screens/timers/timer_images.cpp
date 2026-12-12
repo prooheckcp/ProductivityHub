@@ -14,6 +14,7 @@
 #include "shiba/core/main_queue.hpp"
 #include "shiba/core/paths.hpp"
 #include "shiba/ui/app_context.hpp"
+#include "shiba/ui/memory_trim.hpp"
 
 namespace fs = std::filesystem;
 
@@ -104,10 +105,14 @@ struct CacheEntry {
 };
 std::unordered_map<std::string, CacheEntry>& cache() {
   static std::unordered_map<std::string, CacheEntry> c;
+  static const bool trimmed = (onMemoryTrim([] { c.clear(); }), true);
+  (void)trimmed;
   return c;
 }
 
 }  // namespace
+
+std::string storedImageFile(const std::string& storedPath) { return resolveInside(storedPath).string(); }
 
 std::shared_ptr<Texture> userImage(const std::string& storedPath) {
   if (storedPath.empty()) return nullptr;

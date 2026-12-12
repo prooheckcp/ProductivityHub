@@ -5,26 +5,18 @@
 #include <imgui_internal.h>
 
 #include <algorithm>
-#include <atomic>
-#include <optional>
-#include <set>
 #include <string>
 #include <vector>
 
 #include "screens/timers/controls.hpp"
 #include "screens/timers/timer_images.hpp"
-#include "shiba/core/events.hpp"
-#include "shiba/core/logic/time_math.hpp"
 #include "shiba/core/main_queue.hpp"
-#include "shiba/core/stores/clock.hpp"
-#include "shiba/core/stores/overlay_pins.hpp"
-#include "shiba/core/stores/timers.hpp"
 #include "shiba/core/time_util.hpp"
-#include "shiba/ui/app_context.hpp"
 #include "shiba/ui/draw.hpp"
 #include "shiba/ui/format.hpp"
 #include "shiba/ui/glass.hpp"
 #include "shiba/ui/icons.hpp"
+#include "shiba/ui/quick_timers.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/router.hpp"
 #include "shiba/ui/text.hpp"
@@ -40,85 +32,20 @@ namespace {
 constexpr int kOrder = 0;
 constexpr float kCardW = 288.0f, kCardH = 58.0f, kGap = 10.0f, kBtn = 32.0f;
 
-std::atomic<bool> g_dirty{true};
-std::vector<Timer> g_timers;
-std::vector<CountdownTimer> g_countdowns;
-std::set<std::string> g_pins;
-
-struct Item {
-  std::string key;
-  bool isTimer = true;
-  std::string id;
-  std::string name;
-  Opt<std::string> imagePath;
-  bool running = false;
-  bool pinned = false;
-  int64_t ms = 0;
-};
-
-void refresh() {
-  if (!g_dirty.exchange(false)) return;
-  auto db = app().db();
-  if (!db) {
-    g_timers.clear();
-    g_countdowns.clear();
-    g_pins.clear();
-    return;
-  }
-  g_timers = core::listTimers(*db);
-  g_countdowns = core::listCountdownTimers(*db);
-  const auto pins = core::listOverlayPins(*db);
-  g_pins = std::set<std::string>(pins.begin(), pins.end());
-}
-
-std::vector<Item> items(int64_t now) {
-  std::vector<Item> out;
-  for (const auto& t : g_timers) {
-    Item it{"t:" + t.id, true, t.id, t.name, t.imagePath, t.runningSince.has_value(), false, core::currentElapsedMs(t, now)};
-    it.pinned = g_pins.count(it.key) > 0;
-    if (it.pinned || it.running) out.push_back(std::move(it));
-  }
-  for (const auto& c : g_countdowns) {
-    Item it{"c:" + c.id, false, c.id, c.name, std::nullopt, c.status == CountdownTimerStatus::Running, false,
-            core::currentRemainingMs(c, now)};
-    it.pinned = g_pins.count(it.key) > 0;
-    if (it.pinned || it.running) out.push_back(std::move(it));
-  }
+std::vector<quick::Item> items(int64_t now) {
+  std::vector<quick::Item> out = quick::all(now);
+  // Pinned timers are in one place at a time: on the desktop overlay while it
+  // shows, here otherwise.
+  const bool onDesktop = quick::overlayShowing();
+  std::erase_if(out, [&](const quick::Item& i) { return i.pinned ? onDesktop : !i.running; });
   return out;
 }
 
-void togglePlay(const Item& item) {
-  auto db = app().db();
-  if (!db) return;
-  if (item.isTimer) {
-    auto updated = item.running ? core::pauseTimer(*db, item.id) : core::startTimer(*db, item.id);
-    if (updated)
-      for (auto& t : g_timers)
-        if (t.id == item.id) t = *updated;
-  } else {
-    auto updated = item.running ? core::pauseCountdownTimer(*db, item.id) : core::startCountdownTimer(*db, item.id);
-    if (updated)
-      for (auto& c : g_countdowns)
-        if (c.id == item.id) c = *updated;
-  }
-  requestRedraw();
-}
-
-void setPinned(const std::string& key, bool pinned) {
-  if (pinned) g_pins.insert(key);
-  else g_pins.erase(key);
-  if (auto db = app().db()) core::setOverlayPin(*db, key, pinned);
-  requestRedraw();
-}
-
 bool drawCornerTimers() {
-  refresh();
-  const int64_t now = core::nowMs();
-  const std::vector<Item> list = items(now);
+  const std::vector<quick::Item> list = items(core::nowMs());
   if (list.empty()) return false;
   // Running clocks tick on the second.
-  if (std::any_of(list.begin(), list.end(), [](const Item& i) { return i.running; }))
-    requestRedrawIn(static_cast<int>(1000 - now % 1000) + 5);
+  if (const int tick = quick::msToNextTick(list); tick >= 0) requestRedrawIn(tick);
 
   const Tokens& t = tokens();
   const float n = static_cast<float>(list.size());
@@ -139,7 +66,7 @@ bool drawCornerTimers() {
 
   // column-reverse: the first item sits at the bottom.
   for (size_t i = 0; i < list.size(); ++i) {
-    const Item& item = list[i];
+    const quick::Item& item = list[i];
     const float y = origin.y + totalH - kCardH * static_cast<float>(i + 1) - kGap * static_cast<float>(i);
     const ImVec2 min(origin.x, y), max(origin.x + kCardW, y + kCardH);
     const ImVec2 pinMin(max.x - 1 - 12 - kBtn, min.y + (kCardH - kBtn) * 0.5f);
@@ -149,12 +76,13 @@ bool drawCornerTimers() {
 
     ImGui::PushID(item.key.c_str());
     // The buttons are submitted before the card body, so they always own the
-    // hover and the click over their own rects (no same-frame hover race).
+    // hover and the click over their own rects (no same-frame hover race); the
+    // strip around them does nothing, so a near miss never opens the timer.
     const timers::Press play = timers::pressable("play", playBB);
     if (play.hovered) tooltip(item.running ? "Pause" : "Resume");
     const timers::Press pin = timers::pressable("pin", pinBB);
     if (pin.hovered) tooltip(item.pinned ? "Unpin from overlay" : "Pin to overlay");
-    const timers::Press body = timers::pressable("body", ImRect(min, max));
+    const timers::Press body = timers::pressable("body", ImRect(min, ImVec2(playMin.x - 8.0f, max.y)));
     if (body.hovered) tooltip("Open in app");
     ImGui::PopID();
     const bool cardHover = body.hovered || play.hovered || pin.hovered;
@@ -164,7 +92,7 @@ bool drawCornerTimers() {
     gs.rounding = 10.0f;
     gs.elevation = cardHover ? 0.6f : 0.0f;
     glassPanel(dl, min, max, gs);
-    if (cardHover) dl->AddRect(min, max, setAlpha(t.accentText, 0.5f), 10.0f, 1.0f);
+    if (body.hovered) dl->AddRect(min, max, setAlpha(t.accentText, 0.5f), 10.0f, 1.0f);
 
     // Cover: 40px, radius 8.
     const ImVec2 cMin(min.x + 9, min.y + 9), cMax(cMin.x + 40, cMin.y + 40);
@@ -197,9 +125,9 @@ bool drawCornerTimers() {
              item.pinned ? t.accentText : (pin.hovered ? t.textPrimary : t.textSecondary));
 
     if (play.pressed) {
-      togglePlay(item);
+      quick::togglePlay(item.key);
     } else if (pin.pressed) {
-      setPinned(item.key, !item.pinned);
+      quick::setPinned(item.key, !item.pinned);
     } else if (body.pressed) {
       navigate(item.isTimer ? "/time-tracker" : "/clock/timers", {{"openTimerId", item.id}});
     }
@@ -212,13 +140,7 @@ bool drawCornerTimers() {
 // clock widgets do.
 const bool kRegistered = [] {
   core::MainQueue::instance().post([] {
-    auto& bus = core::EventBus::instance();
-    for (const char* topic : {core::topics::kTimersChanged, core::topics::kClockChanged,
-                              core::topics::kOverlayPinsChanged, core::topics::kIdentityChanged})
-      bus.subscribe(topic, [](const nlohmann::json&) {
-        g_dirty = true;
-        requestRedraw();
-      });
+    quick::init();
     addFloatingWidget("corner-timers", kOrder, drawCornerTimers);
   });
   return true;

@@ -703,6 +703,23 @@ void pumpTextures() {
   }
 }
 
+namespace {
+std::vector<OwnedTexture*>& ownedTextures() {
+  static auto* v = new std::vector<OwnedTexture*>();  // leaked: outlives the static owners
+  return *v;
+}
+}  // namespace
+
+OwnedTexture::OwnedTexture() { ownedTextures().push_back(this); }
+OwnedTexture::~OwnedTexture() {
+  release();
+  std::erase(ownedTextures(), this);
+}
+
+void releaseOwnedTextures() {
+  for (OwnedTexture* t : ownedTextures()) t->release();
+}
+
 unsigned char* OwnedTexture::begin(int w, int h) {
   release();
   tex_ = new ImTextureData();

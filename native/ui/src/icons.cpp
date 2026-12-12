@@ -1,4 +1,5 @@
 #include "shiba/ui/icons.hpp"
+#include "shiba/ui/memory_trim.hpp"
 
 #include <imgui_internal.h>
 #include <nanosvg.h>
@@ -262,6 +263,7 @@ void drawImage(ImDrawList* dl, const Texture& tex, ImVec2 min, ImVec2 max, Image
 
 void initIcons(const std::string& dir) {
   g_assetsDir = dir;
+  onMemoryTrim(shutdownIcons);
   for (size_t i = 0; i < std::size(kIconSources); ++i) {
     // Fixed colours of their own: any hex colour literal in the SVG.
     std::string_view svg = kIconSources[i].svg;

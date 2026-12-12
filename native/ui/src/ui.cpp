@@ -4,6 +4,7 @@
 #include <stb_image_write.h>
 
 #include "debug_panel.hpp"
+#include "themes/common/scene_kit.hpp"
 #include "widgets/modal_internal.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/app_layout.hpp"
@@ -47,7 +48,10 @@ void drawFrame() {
   if (ImGui::GetIO().WantTextInput) requestRedrawIn(400);
 }
 
-void endFrame() { collectTextures(); }
+void endFrame() {
+  collectTextures();
+  scene::pumpTextures();
+}
 
 void shutdown() {
   shutdownIcons();

@@ -33,6 +33,7 @@
 #include "shiba/core/stores/todo.hpp"
 #include "shiba/core/time_util.hpp"
 #include "shiba/platform/memory.hpp"
+#include "shiba/ui/memory_trim.hpp"
 #include "shiba/ui/app_context.hpp"
 #include "shiba/ui/redraw.hpp"
 #include "shiba/ui/services.hpp"
@@ -114,6 +115,8 @@ uint64_t versionOf(uint32_t bits) {
   return v;
 }
 
+void dropSnapshot();  // below
+
 void ensureSubscribed() {
   static bool done = false;
   if (done) return;
@@ -127,6 +130,7 @@ void ensureSubscribed() {
   bus.subscribe(core::topics::kAchievementsChanged, [](const nlohmann::json&) { markChanged(kAchievementsBit); });
   bus.subscribe(core::topics::kAchievementsUnlocked, [](const nlohmann::json&) { markChanged(kAchievementsBit); });
   bus.subscribe(core::topics::kIdentityChanged, [](const nlohmann::json&) { markChanged(kAllBits); });
+  onMemoryTrim([] { runInBackground(dropSnapshot); });
 }
 
 // ---- Worker-side snapshot of the stores --------------------------------------------------------
@@ -154,6 +158,17 @@ struct Snapshot {
 Snapshot& snapshot() {
   static Snapshot* s = new Snapshot();
   return *s;
+}
+
+// Window out of sight: the session logs (tens of MB) go, the category cache
+// (one mdls process per app to rebuild) stays.
+void dropSnapshot() {
+  Snapshot& s = snapshot();
+  if (s.loaded == 0) return;
+  Snapshot empty;
+  empty.categoryCache = std::move(s.categoryCache);
+  s = std::move(empty);
+  platform::releaseFreeMemory();
 }
 
 // Folds an incremental read into `dst`. True when it was a full read.

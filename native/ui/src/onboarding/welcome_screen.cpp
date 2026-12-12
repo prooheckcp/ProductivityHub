@@ -384,12 +384,12 @@ void drawStepBody(float left, float innerW) {
       centeredText(tr("welcome.countryHelp"), helpSt, innerW, helpMax);
       gap(kGapBody + 9.6f);
       std::vector<SelectOption> opts;
-      opts.push_back({"", tr("welcome.countryNone")});
+      opts.push_back({"", tr("welcome.countryNone"), ""});
       std::vector<core::Country> sorted = core::countries();
       std::sort(sorted.begin(), sorted.end(), [](const core::Country& a, const core::Country& b) {
         return std::string(a.name) < std::string(b.name);
       });
-      for (const auto& c : sorted) opts.push_back({c.code, c.name});
+      for (const auto& c : sorted) opts.push_back({c.code, c.name, c.code});
       std::string value = g_w.country.value_or("");
       SelectStyle ss;
       ss.width = std::min(272.0f, innerW);

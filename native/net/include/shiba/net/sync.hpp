@@ -89,6 +89,9 @@ struct SyncDataSource {
   std::function<nlohmann::json()> bundle;
   // Optional cheap signature. When empty, bundleSignature(bundle()) is used.
   std::function<std::string()> signature;
+  // Optional. Runs after every backup attempt (uploaded, unchanged or failed),
+  // once the engine's own copy of the bundle is gone: drop caches here.
+  std::function<void()> backupFinished;
 };
 
 struct PushEngineOptions {

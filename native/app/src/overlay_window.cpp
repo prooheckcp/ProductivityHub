@@ -14,13 +14,16 @@
 
 #include "shiba/platform/overlay.hpp"
 #include "shiba/ui/overlay.hpp"
+#include "shiba/ui/quick_timers.hpp"
 #include "shiba/ui/ui.hpp"
 
 namespace overlay = shiba::ui::overlay;
 
 namespace {
 
-constexpr int64_t kPollIntervalMs = 100;  // 10 Hz pointer check while visible
+// The cards keep this distance from the work area corner. It is window position,
+// not transparent window content, so clicks there reach whatever is below.
+constexpr int kMarginRight = 12, kMarginBottom = 10;
 constexpr int64_t kReassertMs = 350;      // overlayWindow.ts re-assert after showInactive()
 
 int64_t nowMs() { return static_cast<int64_t>(SDL_GetTicks()); }
@@ -52,9 +55,7 @@ void OverlayWindow::setEnabled(bool enabled) {
   if (!enabled_) destroy();  // TS setOverlayEnabled(false) -> destroyOverlayWindow()
 }
 
-void OverlayWindow::setMainFocused(bool focused) {
-  mainFocused_ = focused;
-}
+void OverlayWindow::setMainFocused(bool focused) { mainFocused_ = focused; }
 
 bool OverlayWindow::interacting() const { return overlay::isInteracting(); }
 
@@ -102,7 +103,10 @@ bool OverlayWindow::ensureCreated() {
     ImGui_ImplSDL3_InitForSDLRenderer(window_, renderer_);
     ImGui_ImplSDLRenderer3_Init(renderer_);
   }
-  clickThrough_ = true;
+  // The window is exactly its cards, so it takes the mouse whenever it shows.
+  // (It used to be click-through until a 10 Hz poll saw the pointer on a card,
+  // so a quick click went to the window below instead.)
+  shiba::platform::setClickThrough(nativeOf(window_), false);
   height_ = 0;
   reposition(static_cast<int>(overlay::kInitialHeight));
   return true;
@@ -137,9 +141,9 @@ void OverlayWindow::reposition(int height) {
   SDL_Rect area{};
   if (!SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &area)) return;
   const int w = static_cast<int>(overlay::kWidth);
-  const int h = std::max(1, std::min(height, area.h));
+  const int h = std::max(1, std::min(height, area.h - kMarginBottom));
   if (h != height_) SDL_SetWindowSize(window_, w, h);
-  SDL_SetWindowPosition(window_, area.x + area.w - w, area.y + area.h - h);
+  SDL_SetWindowPosition(window_, area.x + area.w - w - kMarginRight, area.y + area.h - h - kMarginBottom);
   height_ = h;
 }
 
@@ -150,55 +154,40 @@ void OverlayWindow::displaysChanged() {
   reposition(h);
 }
 
-void OverlayWindow::setClickThrough(bool on) {
-  if (window_ == nullptr || clickThrough_ == on) return;
-  clickThrough_ = on;
-  shiba::platform::setClickThrough(nativeOf(window_), on);
-  if (on) {
-    // No more mouse events reach the window: drop the stale hover position.
-    ContextScope scope(ctx_);
-    ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
-  }
-  pendingFrames_ = std::max(pendingFrames_, 2);
-}
-
-void OverlayWindow::pollPointer() {
-  float gx = 0, gy = 0;
-  SDL_GetGlobalMouseState(&gx, &gy);
-  int wx = 0, wy = 0;
-  SDL_GetWindowPosition(window_, &wx, &wy);
-  const float lx = gx - static_cast<float>(wx), ly = gy - static_cast<float>(wy);
-  bool over = false;
-  for (const auto& r : overlay::lastHitRects()) over = over || r.contains(lx, ly);
-  if (over && clickThrough_) {
-    setClickThrough(false);
-    ContextScope scope(ctx_);
-    ImGui::GetIO().AddMousePosEvent(lx, ly);
-  } else if (!over && !clickThrough_ && !overlay::isInteracting()) {
-    setClickThrough(true);
-  }
-}
-
 void OverlayWindow::processEvent(const SDL_Event& ev) {
   if (ctx_ == nullptr) return;
   {
     ContextScope scope(ctx_);
+    // A click uses its own position. SDL reports the right one on the button
+    // event, but the last motion can be older (the window just appeared under
+    // the pointer, or the pointer moved and clicked between two frames), and
+    // ImGui would hit-test the press there: on the card instead of the button.
+    if (ev.type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev.type == SDL_EVENT_MOUSE_BUTTON_UP)
+      ImGui::GetIO().AddMousePosEvent(ev.button.x, ev.button.y);
     ImGui_ImplSDL3_ProcessEvent(&ev);
   }
   pendingFrames_ = std::max(pendingFrames_, 2);  // hover/active state settles on the second frame
-  if (ev.type == SDL_EVENT_MOUSE_MOTION) {
-    bool over = false;
-    for (const auto& r : overlay::lastHitRects()) over = over || r.contains(ev.motion.x, ev.motion.y);
-    if (!over && !overlay::isInteracting()) setClickThrough(true);
-  } else if (ev.type == SDL_EVENT_WINDOW_MOUSE_LEAVE && !overlay::isInteracting()) {
-    setClickThrough(true);
+}
+
+// A press whose release never arrived must not keep the overlay up.
+void OverlayWindow::dropLostPress() {
+  if (!overlay::pressActive()) return;
+  if ((SDL_GetGlobalMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0) return;
+  if (pendingFrames_ > 0) return;  // the release is still being drawn
+  overlay::cancelPress();
+  if (ctx_ != nullptr) {
+    ContextScope scope(ctx_);
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
   }
 }
 
 void OverlayWindow::apply() {
-  if (!enabled_) return;
-  // Pressing a card can activate the app (a plain NSWindow, not a panel), which
-  // focuses the main window: keep the overlay while that interaction lasts.
+  if (!enabled_) {
+    shiba::ui::quick::setOverlayShowing(false);
+    return;
+  }
+  // Where windows cannot refuse activation, pressing a card focuses the main
+  // window: keep the overlay while that interaction lasts.
   const bool shouldShow = (!mainFocused_ || overlay::isInteracting()) && overlay::hasContent();
   if (shouldShow && !visible_) {
     if (!ensureCreated()) return;
@@ -209,15 +198,18 @@ void OverlayWindow::apply() {
     visible_ = true;
     SDL_Log("[overlay] shown");
     reassertAtMs_ = nowMs() + kReassertMs;
-    nextPollMs_ = 0;
     pendingFrames_ = std::max(pendingFrames_, 1);
   } else if (!shouldShow && visible_) {
     SDL_HideWindow(window_);
     visible_ = false;
     SDL_Log("[overlay] hidden");
     reassertAtMs_ = 0;
-    setClickThrough(true);
+    overlay::cancelPress();
+    ContextScope scope(ctx_);
+    ImGui::GetIO().AddMouseButtonEvent(0, false);
+    ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);  // no stale hover next time
   }
+  shiba::ui::quick::setOverlayShowing(visible_);
 }
 
 int OverlayWindow::timeoutMs() {
@@ -226,20 +218,19 @@ int OverlayWindow::timeoutMs() {
   if (t == 0) due_ = true;
   if (due_ || pendingFrames_ > 0) return 0;
   const int64_t now = nowMs();
-  int64_t best = std::max<int64_t>(0, nextPollMs_ - now);
-  if (t > 0) best = std::min<int64_t>(best, t);
-  if (reassertAtMs_ != 0) best = std::min<int64_t>(best, std::max<int64_t>(0, reassertAtMs_ - now));
+  int64_t best = -1;
+  const auto consider = [&best](int64_t ms) { best = best < 0 ? std::max<int64_t>(0, ms) : std::min(best, std::max<int64_t>(0, ms)); };
+  if (t > 0) consider(t);
+  if (reassertAtMs_ != 0) consider(reassertAtMs_ - now);
+  if (overlay::isInteracting()) consider(100);  // look again when the press ends
   return static_cast<int>(best);
 }
 
 void OverlayWindow::update() {
+  dropLostPress();
   apply();
   if (!visible_) return;
   const int64_t now = nowMs();
-  if (now >= nextPollMs_) {
-    pollPointer();
-    nextPollMs_ = now + kPollIntervalMs;
-  }
   if (reassertAtMs_ != 0 && now >= reassertAtMs_) {
     reassertAtMs_ = 0;
     shiba::platform::showWithoutActivating(nativeOf(window_));

@@ -67,9 +67,10 @@ struct NavItem {
   IconId icon;
   NavAnim anim;
   std::vector<NavChild> children;
+  unsigned rgb = 0x6366F1;       // the icon tile's colour
+  const char* section = nullptr;  // locale key: starts a labelled group
 };
 const std::vector<NavItem>& navItems();
-const std::vector<NavItem>& secondaryNavItems();
 
 // navigate(path, state): takes effect at the start of the next frame.
 void navigate(const std::string& path, nlohmann::json state = nullptr);

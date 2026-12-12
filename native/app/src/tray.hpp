@@ -1,26 +1,30 @@
-// Port of src/main/tray.ts on SDL3's SDL_Tray: a menu-bar / notification-area
-// icon with "Open Shiba Track", a separator and "Quit". tray.ts also opened the
-// window on a plain click; SDL_Tray always opens the menu on click (Windows
-// included), which is why "Open Shiba Track" stays the first entry.
+// The menu-bar / notification-area icon (port of src/main/tray.ts). Its menu
+// lists the running timers and the most recently used ones, each with start or
+// pause, pin and open, then "Open Shiba Track" and "Quit".
+//
+// macOS (mac/tray_mac.mm): an NSStatusItem whose menu is built when it opens,
+// with a cover, a live clock and buttons per row. Nothing runs while it is shut.
+// Elsewhere (tray.cpp): SDL_Tray, one submenu per timer, rebuilt on data events.
+//
 // Callbacks run on the main thread, from inside the SDL event pump.
 #pragma once
 
 #include <functional>
+#include <memory>
 #include <string>
-
-struct SDL_Tray;
-struct SDL_TrayEntry;
 
 class AppTray {
  public:
-  ~AppTray() { destroy(); }
-  bool create(const std::string& iconPath, std::function<void()> onOpen, std::function<void()> onQuit);
+  AppTray();
+  ~AppTray();
+  // `visible` false builds everything but the icon (tests).
+  bool create(const std::string& iconPath, std::function<void()> onOpen, std::function<void()> onQuit, bool visible = true);
   void destroy();
+  // macOS: the NSMenu, filled as if it were opening now. nullptr elsewhere.
+  void* openMenuForTest();
+
+  struct Impl;
 
  private:
-  static void openCallback(void* self, SDL_TrayEntry*);
-  static void quitCallback(void* self, SDL_TrayEntry*);
-  SDL_Tray* tray_ = nullptr;
-  std::function<void()> onOpen_;
-  std::function<void()> onQuit_;
+  std::unique_ptr<Impl> impl_;
 };

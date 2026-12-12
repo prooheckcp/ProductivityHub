@@ -26,16 +26,16 @@
 namespace shiba::ui {
 namespace {
 
-// Attached to the window's left edge, full height (Linear / Raycast). The macOS
-// traffic lights sit at x 19-73, y 18-34 inside the sidebar's top; the brand
-// row starts at y 48, below them.
-constexpr float kPadX = 10.0f, kBrandY = 48.0f, kBrandH = 28.0f, kPadBottom = 8.0f;
-constexpr float kLinkPadX = 8.0f, kLinkIcon = 16.0f, kLinkGap = 9.0f, kLinkFont = 13.0f, kLinkH = 30.0f;
-constexpr float kSubIndent = 22.0f, kSubPadX = 8.0f, kSubIcon = 14.0f, kSubGap = 8.0f, kSubFont = 12.5f, kSubH = 28.0f;
-constexpr float kLinkPadY = (kLinkH - kLinkFont * 1.5f) * 0.5f;
-constexpr float kSubPadY = (kSubH - kSubFont * 1.5f) * 0.5f;
+// A floating panel of frosted glass, 8px inside the window's left edge. The
+// macOS traffic lights sit at x 19-73, y 18-34 on its first row, with the
+// collapse button at the other end; the brand follows below.
+constexpr float kPadX = 8.0f, kToolY = 13.0f, kBrandY = 48.0f, kBrandH = 30.0f, kPadBottom = 8.0f;
+constexpr float kLinkPadX = 6.0f, kTile = 22.0f, kTileIcon = 13.0f, kLinkGap = 10.0f, kLinkFont = 13.0f, kLinkH = 32.0f;
+constexpr float kSubFont = 12.5f, kSubH = 27.0f;
 constexpr float kChevron = 12.0f;
-constexpr float kRowRadius = 6.0f;
+constexpr float kRowRadius = 8.0f, kTileRadius = 6.5f, kPanelRadius = 14.0f;
+constexpr float kSectionGap = 14.0f, kSectionFont = 11.0f;
+constexpr float kFooterH = 44.0f;
 
 std::map<std::string, bool> g_manuallyToggled;
 
@@ -112,51 +112,89 @@ struct LinkResult {
   bool chevronClicked = false;
 };
 
-LinkResult navLink(const char* key, IconId icon, const std::string& label, bool active, NavAnim anim, bool sub,
-                   int chevronState /* -1 none, 0 closed, 1 open */, bool filled = true) {
-  ImGuiWindow* window = ImGui::GetCurrentWindow();
-  const ImGuiID id = window->GetID(key);
-  const float w = ImGui::GetContentRegionAvail().x;
-  const float h = sub ? kSubH : kLinkH;
-  const ImRect bb(window->DC.CursorPos, ImVec2(window->DC.CursorPos.x + w, window->DC.CursorPos.y + h));
-  ImGui::ItemSize(bb);
-  LinkResult r;
-  if (!ImGui::ItemAdd(bb, id)) return r;
-  bool hovered = false, held = false;
-  r.clicked = ImGui::ButtonBehavior(bb, id, &hovered, &held);
-  if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-  ImDrawList* dl = window->DrawList;
-  // Active: a subtle white fill and primary text. Hover: a lighter fill. 140ms.
+// Text on the see-through panel: the solid greys of the cards would sink into a
+// colourful background, so the quieter levels are the ink itself, thinned.
+ImU32 quietInk() { return setAlpha(tokens().ink, tokens().dark ? 0.62f : 0.60f); }
+ImU32 softInk() { return setAlpha(tokens().ink, tokens().dark ? 0.78f : 0.74f); }
+
+ImU32 tileColor(unsigned rgb) { return IM_COL32((rgb >> 16) & 0xFF, (rgb >> 8) & 0xFF, rgb & 0xFF, 255); }
+
+// The coloured square behind a page's icon: tinted at rest, solid when active.
+void drawTile(ImDrawList* dl, ImGuiID id, IconId icon, ImVec2 pos, ImU32 color, float activeT, float hoverT, NavAnim anim, bool hovered) {
   const Tokens& t = tokens();
-  const float hoverT = tween(id, hovered && !(active && filled) ? 1.0f : 0.0f, 140, Ease::Ease);
-  const float activeT = tween(id + 3, active ? 1.0f : 0.0f, 160, Ease::Ease);
-  // An open section whose child is active: primary text only (the child row carries the fill).
-  const float fillT = tween(id + 5, active && filled ? 1.0f : 0.0f, 160, Ease::Ease);
-  const float pressT = tween(id + 4, held ? 1.0f : 0.0f, 90, Ease::EaseOut);
-  if (hoverT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillSubtle, hoverT), kRowRadius);
-  if (fillT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillActive, fillT), kRowRadius);
-  if (pressT > 0) dl->AddRectFilled(bb.Min, bb.Max, withAlpha(t.fillPressed, pressT), kRowRadius);
-  const ImU32 col = detail::lerpColor(detail::lerpColor(t.textSecondary, t.textPrimary, hoverT), t.textPrimary, activeT);
-  const ImU32 iconCol = detail::lerpColor(detail::lerpColor(withAlpha(t.textSecondary, 0.85f), t.textSecondary, hoverT), t.textPrimary, activeT);
-  const float padX = sub ? kSubPadX : kLinkPadX, padY = sub ? kSubPadY : kLinkPadY;
-  const float iconSz = sub ? kSubIcon : kLinkIcon, gap = sub ? kSubGap : kLinkGap, fs = sub ? kSubFont : kLinkFont;
-  const float lineH = fs * 1.5f;
-  float x = bb.Min.x + padX;
-  drawNavIcon(dl, id + 1, icon, ImVec2(x, std::round(bb.Min.y + padY + (lineH - iconSz) * 0.5f)), iconSz, iconCol, anim, hovered);
-  x += iconSz + gap;
-  float textMaxX = bb.Max.x - padX;
-  if (chevronState >= 0) textMaxX -= kChevron + gap;
-  const int weight = active ? 550 : 450;
-  drawText(dl, ImVec2(x, std::round(bb.Min.y + padY)), ellipsize(label, textMaxX - x, fs, weight), TextStyle{fs, weight, col, 1.5f});
+  const ImVec2 max(pos.x + kTile, pos.y + kTile);
+  dl->AddRectFilled(pos, max, withAlpha(color, (t.dark ? 0.20f : 0.15f) + 0.08f * hoverT), kTileRadius);
+  if (activeT > 0) {
+    const ImU32 top = withAlpha(mix(IM_COL32_WHITE, color, 0.16f), activeT);
+    fillRoundedGradient(dl, pos, max, kTileRadius, 180.0f, top, withAlpha(color, activeT));
+  }
+  // The icon at rest keeps the tile's hue, pushed away from the panel's tone.
+  const ImU32 rest = t.dark ? mix(IM_COL32_WHITE, color, 0.30f) : mix(IM_COL32_BLACK, color, 0.18f);
+  const float o = (kTile - kTileIcon) * 0.5f;
+  drawNavIcon(dl, id, icon, ImVec2(pos.x + o, pos.y + o), kTileIcon, detail::lerpColor(rest, IM_COL32_WHITE, activeT), anim, hovered);
+}
+
+struct RowState {
+  bool clicked = false, hovered = false;
+  float hoverT = 0, activeT = 0;
+  ImRect bb;
+  ImGuiID id = 0;
+};
+
+// A row's behaviour and its background pill.
+bool navRow(const char* key, float height, bool active, bool filled, RowState* s) {
+  ImGuiWindow* window = ImGui::GetCurrentWindow();
+  s->id = window->GetID(key);
+  const ImVec2 p = window->DC.CursorPos;
+  s->bb = ImRect(p, ImVec2(p.x + ImGui::GetContentRegionAvail().x, p.y + height));
+  ImGui::ItemSize(s->bb);
+  if (!ImGui::ItemAdd(s->bb, s->id)) return false;
+  bool held = false;
+  s->clicked = ImGui::ButtonBehavior(s->bb, s->id, &s->hovered, &held);
+  if (s->hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+  const Tokens& t = tokens();
+  ImDrawList* dl = window->DrawList;
+  s->hoverT = tween(s->id, s->hovered && !(active && filled) ? 1.0f : 0.0f, 140, Ease::Ease);
+  s->activeT = tween(s->id + 3, active ? 1.0f : 0.0f, 160, Ease::Ease);
+  const float fillT = tween(s->id + 5, active && filled ? 1.0f : 0.0f, 160, Ease::Ease);
+  const float pressT = tween(s->id + 4, held ? 1.0f : 0.0f, 90, Ease::EaseOut);
+  if (s->hoverT > 0) dl->AddRectFilled(s->bb.Min, s->bb.Max, withAlpha(t.fillHover, s->hoverT * 1.3f), kRowRadius);
+  if (fillT > 0) {
+    // The selected page: a raised pill, lighter than the panel on both tones.
+    dl->AddRectFilled(s->bb.Min, s->bb.Max, withAlpha(t.dark ? rgba(255, 255, 255, 0.11f) : rgba(255, 255, 255, 0.85f), fillT), kRowRadius);
+    dl->AddRect(s->bb.Min, s->bb.Max, withAlpha(t.dark ? rgba(255, 255, 255, 0.08f) : rgba(0, 0, 0, 0.07f), fillT), kRowRadius, 1.0f);
+  }
+  if (pressT > 0) dl->AddRectFilled(s->bb.Min, s->bb.Max, withAlpha(t.fillPressed, pressT), kRowRadius);
+  return true;
+}
+
+LinkResult navLink(const NavItem& item, const std::string& label, bool active, int chevronState /* -1 none, 0 closed, 1 open */,
+                   bool filled) {
+  LinkResult r;
+  RowState s;
+  if (!navRow(item.path, kLinkH, active, filled, &s)) return r;
+  r.clicked = s.clicked;
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const Tokens& t = tokens();
+  const ImRect& bb = s.bb;
+  drawTile(dl, s.id + 1, item.icon, ImVec2(bb.Min.x + kLinkPadX, bb.Min.y + (kLinkH - kTile) * 0.5f), tileColor(item.rgb), s.activeT,
+           s.hoverT, item.anim, s.hovered);
+  const float x = bb.Min.x + kLinkPadX + kTile + kLinkGap;
+  float textMaxX = bb.Max.x - kLinkPadX;
+  if (chevronState >= 0) textMaxX -= kChevron + 8.0f;
+  const int weight = active ? 600 : 500;
+  const ImU32 col = detail::lerpColor(softInk(), t.textPrimary, std::max(s.activeT, s.hoverT));
+  drawText(dl, ImVec2(x, std::round(bb.Min.y + (kLinkH - kLinkFont * 1.5f) * 0.5f)), ellipsize(label, textMaxX - x, kLinkFont, weight),
+           TextStyle{kLinkFont, weight, col, 1.5f});
   if (chevronState >= 0) {
-    // Chevron: 12px at the right, rotates 180deg when open (140ms).
-    const ImVec2 cpos(bb.Max.x - padX - kChevron, std::round(bb.Min.y + (h - kChevron) * 0.5f));
-    const float rot = tween(id + 2, chevronState == 1 ? 1.0f : 0.0f, 140, Ease::Ease);
+    // Points right when closed, down when open (140ms).
+    const ImVec2 cpos(bb.Max.x - kLinkPadX - kChevron - 2.0f, std::round(bb.Min.y + (kLinkH - kChevron) * 0.5f));
+    const float open = tween(s.id + 2, chevronState == 1 ? 1.0f : 0.0f, 140, Ease::Ease);
     const int v0 = dl->VtxBuffer.Size;
-    drawIcon(dl, IconId::ChevronDown, cpos, kChevron, t.textTertiary);
-    if (rot > 0) rotateVertices(dl, v0, ImVec2(cpos.x + kChevron * 0.5f, cpos.y + kChevron * 0.5f), rot * IM_PI);
+    drawIcon(dl, IconId::ChevronDown, cpos, kChevron, quietInk());
+    if (open < 1) rotateVertices(dl, v0, ImVec2(cpos.x + kChevron * 0.5f, cpos.y + kChevron * 0.5f), (open - 1.0f) * IM_PI * 0.5f);
     // The hit area is a little larger than the glyph (the whole right end of the row).
-    const ImRect chev(ImVec2(cpos.x - 4.0f, bb.Min.y), ImVec2(bb.Max.x, bb.Max.y));
+    const ImRect chev(ImVec2(cpos.x - 6.0f, bb.Min.y), ImVec2(bb.Max.x, bb.Max.y));
     if (r.clicked && chev.Contains(ImGui::GetIO().MousePos)) {
       r.chevronClicked = true;
       r.clicked = false;
@@ -165,61 +203,109 @@ LinkResult navLink(const char* key, IconId icon, const std::string& label, bool 
   return r;
 }
 
+// A child page: text on a guide line that hangs from the parent's tile. The
+// current one lights up its piece of the line in the parent's colour.
+bool subLink(const char* key, const std::string& label, bool active, ImU32 color) {
+  const float lineX = ImGui::GetCursorScreenPos().x + kLinkPadX + kTile * 0.5f;
+  const float indent = kLinkPadX + kTile + kLinkGap - 8.0f;
+  ImGui::Indent(indent);
+  RowState s;
+  const bool shown = navRow(key, kSubH, active, true, &s);
+  ImGui::Unindent(indent);
+  if (!shown) return false;
+  const Tokens& t = tokens();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  dl->AddRectFilled(ImVec2(lineX - 0.5f, s.bb.Min.y - 1), ImVec2(lineX + 0.5f, s.bb.Max.y), t.borderHover);
+  if (s.activeT > 0)
+    dl->AddRectFilled(ImVec2(lineX - 1.5f, s.bb.Min.y + 5), ImVec2(lineX + 1.5f, s.bb.Max.y - 5), withAlpha(color, s.activeT), 1.5f);
+  const int weight = active ? 600 : 450;
+  drawText(dl, ImVec2(s.bb.Min.x + 8.0f, std::round(s.bb.Min.y + (kSubH - kSubFont * 1.5f) * 0.5f)),
+           ellipsize(label, s.bb.GetWidth() - 16.0f, kSubFont, weight),
+           TextStyle{kSubFont, weight, detail::lerpColor(softInk(), t.textPrimary, std::max(s.activeT, s.hoverT)), 1.5f});
+  return s.clicked;
+}
+
+void sectionLabel(const std::string& label) {
+  gap(kSectionGap);
+  const ImVec2 p = ImGui::GetCursorScreenPos();
+  drawText(ImGui::GetWindowDrawList(), ImVec2(p.x + kLinkPadX + 2.0f, p.y), label,
+           TextStyle{kSectionFont, 600, quietInk(), 1.4f});
+  ImGui::Dummy(ImVec2(1, kSectionFont * 1.4f + 4.0f));
+}
+
 void navList(const std::vector<NavItem>& items) {
-  const std::string& path = currentRoute().path;
   for (size_t i = 0; i < items.size(); ++i) {
     const NavItem& item = items[i];
-    if (i > 0) gap(1);
-    // A child can live outside its parent's path prefix (Time Tracker sits
-    // under Alarms & Timers), so the section matches on child paths too.
-    bool sectionActive;
-    if (std::string_view(item.path) == "/") {
-      sectionActive = path == "/";
-    } else {
-      sectionActive = path.rfind(item.path, 0) == 0;
-      for (const NavChild& c : item.children) sectionActive = sectionActive || path.rfind(c.path, 0) == 0;
-    }
+    if (item.section != nullptr) sectionLabel(tr(item.section));
+    else if (i > 0) gap(2);
+    const bool home = std::string_view(item.path) == "/";
+    const bool active = isPathActive(item.path, home);
     const std::string label = tr(item.labelKey);
-    if (!item.children.empty()) {
-      auto manual = g_manuallyToggled.find(item.path);
-      const bool expanded = manual != g_manuallyToggled.end() ? manual->second : sectionActive;
-      const LinkResult r = navLink(item.path, item.icon, label, sectionActive, item.anim, false, expanded ? 1 : 0, !expanded);
-      if (r.chevronClicked) {
-        g_manuallyToggled[item.path] = !expanded;
-        requestRedraw();
-      } else if (r.clicked) {
-        g_manuallyToggled[item.path] = true;
-        navigate(item.children.front().path);
-      }
-      if (expanded) {
-        // Sub-list: margin 1px 0 4px, indented, gap 1px.
-        gap(1);
-        ImGui::Indent(kSubIndent);
-        for (size_t c = 0; c < item.children.size(); ++c) {
-          const NavChild& child = item.children[c];
-          if (c > 0) gap(1);
-          const std::string key = std::string(item.path) + ">" + child.path;
-          if (navLink(key.c_str(), child.icon, tr(child.labelKey), isPathActive(child.path), child.anim, true, -1).clicked)
-            navigate(child.path);
-        }
-        ImGui::Unindent(kSubIndent);
-        gap(4);
-      }
-    } else {
-      const bool active = isPathActive(item.path, std::string_view(item.path) == "/");
-      if (navLink(item.path, item.icon, label, active, item.anim, false, -1).clicked) navigate(item.path);
+    if (item.children.empty()) {
+      if (navLink(item, label, active, -1, true).clicked) navigate(item.path);
+      continue;
     }
+    auto manual = g_manuallyToggled.find(item.path);
+    const bool expanded = manual != g_manuallyToggled.end() ? manual->second : active;
+    // An open section leaves the pill to the child that is current.
+    const LinkResult r = navLink(item, label, active, expanded ? 1 : 0, !expanded);
+    if (r.chevronClicked) {
+      g_manuallyToggled[item.path] = !expanded;
+      requestRedraw();
+    } else if (r.clicked) {
+      g_manuallyToggled[item.path] = true;
+      navigate(item.children.front().path);
+    }
+    if (!expanded) continue;
+    gap(1);
+    for (size_t c = 0; c < item.children.size(); ++c) {
+      const NavChild& child = item.children[c];
+      if (c > 0) gap(1);
+      const std::string key = std::string(item.path) + ">" + child.path;
+      if (subLink(key.c_str(), tr(child.labelKey), isPathActive(child.path), tileColor(item.rgb))) navigate(child.path);
+    }
+    gap(3);
   }
-  gap(4);  // padding-bottom: 4px
+  gap(4);
+}
+
+// Frosted glass: the blurred background with the interface's tone over it, a
+// hairline and a soft light edge at the top.
+void drawPanel(ImDrawList* dl, ImVec2 min, ImVec2 max) {
+  const Tokens& t = tokens();
+  drawShadow(dl, min, max, kPanelRadius, t.glassShadowNear);
+  const bool frosted = drawBlurredBackdrop(dl, min, max, kPanelRadius);
+  // Without a blurred copy a sharp background would fight the text: near-solid.
+  dl->AddRectFilled(min, max, frosted ? t.glassTintChrome : setAlpha(t.glassTintChrome, 0.94f), kPanelRadius);
+  dl->AddRect(min, max, t.dark ? rgba(255, 255, 255, 0.10f) : rgba(0, 0, 0, 0.09f), kPanelRadius, 1.0f);
+  drawInnerHighlight(dl, ImVec2(min.x + 1, min.y + 1), ImVec2(max.x - 1, max.y - 1), kPanelRadius - 1,
+                     t.dark ? rgba(255, 255, 255, 0.14f) : rgba(255, 255, 255, 0.9f));
+}
+
+// A quiet square icon button (collapse, settings).
+bool chromeButton(const char* id, IconId icon, ImVec2 pos, float size, bool active, NavAnim anim) {
+  ImGui::SetCursorScreenPos(pos);
+  const bool clicked = ImGui::InvisibleButton(id, ImVec2(size, size));
+  markNoDrag();
+  const bool hov = ImGui::IsItemHovered();
+  if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+  const ImGuiID iid = ImGui::GetItemID();
+  const Tokens& t = tokens();
+  ImDrawList* dl = ImGui::GetWindowDrawList();
+  const float ht = tween(iid, hov || active ? 1.0f : 0.0f, 120, Ease::Ease);
+  if (ht > 0) dl->AddRectFilled(pos, ImVec2(pos.x + size, pos.y + size), withAlpha(active ? t.fillPressed : t.fillHover, ht * 1.3f), kRowRadius);
+  const float o = std::round((size - 16.0f) * 0.5f);
+  drawNavIcon(dl, iid + 1, icon, ImVec2(pos.x + o, pos.y + o), 16.0f, detail::lerpColor(softInk(), t.textPrimary, ht), anim, hov);
+  return clicked;
 }
 
 }  // namespace
 
 void sidebar(float height) {
   const float panelH = std::max(0.0f, height);
-  const ImVec2 O(0.0f, 0.0f);  // attached at the window's top-left
-  ImGui::SetNextWindowPos(O);
-  ImGui::SetNextWindowSize(ImVec2(kSidebarWidth, panelH));
+  // The window is the whole column: the gap around the panel drags the app too.
+  ImGui::SetNextWindowPos(ImVec2(0, 0));
+  ImGui::SetNextWindowSize(ImVec2(kSidebarColumn, panelH));
   ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
   ImGui::Begin("##sidebar", nullptr,
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
@@ -228,58 +314,45 @@ void sidebar(float height) {
   ImGui::PopStyleVar();
   const Tokens& t = tokens();
   ImDrawList* dl = ImGui::GetWindowDrawList();
-  // Solid surface a step darker than the canvas, 1px hairline on the right.
-  dl->AddRectFilled(O, ImVec2(O.x + kSidebarWidth, O.y + panelH), t.glassTintChrome);
-  dl->AddLine(ImVec2(O.x + kSidebarWidth - 0.5f, O.y), ImVec2(O.x + kSidebarWidth - 0.5f, O.y + panelH), t.glassBorder);
+  const ImVec2 pmin(kSidebarInset, kSidebarInset), pmax(kSidebarInset + kSidebarWidth, panelH - kSidebarInset);
+  drawPanel(dl, pmin, pmax);
 
-  const float innerW = kSidebarWidth - 2 * kPadX;
-  // ---- Top: brand + collapse ----
+  const float innerX = pmin.x + kPadX, innerW = kSidebarWidth - 2 * kPadX;
+  // ---- Top: collapse, level with the traffic lights ----
+  ImGui::PushID("##collapse");
+  if (chromeButton("btn", IconId::Sidebar, ImVec2(innerX + innerW - 28.0f, kToolY), 28.0f, false, NavAnim::None)) {
+    app().sidebarCollapsed = true;
+    requestRedraw();
+  }
+  ImGui::PopID();
+  tooltip(trc("nav.hideSidebar"));
+
+  // ---- Brand: links home ----
   {
-    const ImVec2 row(O.x + kPadX + kLinkPadX, O.y + kBrandY);
-    constexpr float logo = 22.0f;
+    const ImVec2 row(innerX + kLinkPadX, kBrandY);
+    constexpr float logo = 24.0f;
     if (auto img = image(ImageId::Logo)) {
       const ImVec2 lmin(row.x, row.y + (kBrandH - logo) * 0.5f);
-      drawImage(dl, *img, lmin, ImVec2(lmin.x + logo, lmin.y + logo), ImageFit::Cover, 6.0f);
+      drawImage(dl, *img, lmin, ImVec2(lmin.x + logo, lmin.y + logo), ImageFit::Cover, 7.0f);
     }
     float nameW = 0.0f;
     if (auto name = image(ImageId::LogoText)) {
-      const float h = 15.0f, w = h * name->size().x / name->size().y;
+      const float h = 16.0f, w = h * name->size().x / name->size().y;
       nameW = w;
       const ImVec2 nmin(row.x + logo + 9.0f, std::round(row.y + (kBrandH - h) * 0.5f));
       drawImage(dl, *name, nmin, ImVec2(nmin.x + w, nmin.y + h), ImageFit::Fill);
     }
-    // The brand links home.
     ImGui::SetCursorScreenPos(row);
     if (ImGui::InvisibleButton("##brand", ImVec2(logo + 9.0f + std::max(nameW, 60.0f), kBrandH))) navigate("/");
     markNoDrag();
     if (ImGui::IsItemHovered()) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX + innerW - 26.0f, row.y + (kBrandH - 26.0f) * 0.5f));
-    ImGui::PushID("##collapse");
-    const ImGuiID cid = ImGui::GetID("btn");
-    const bool clicked = ImGui::InvisibleButton("btn", ImVec2(26, 26));
-    markNoDrag();
-    const bool hov = ImGui::IsItemHovered();
-    ImGui::PopID();
-    const float ht = tween(cid, hov ? 1.0f : 0.0f, 120, Ease::Ease);
-    const ImVec2 cmin = ImGui::GetItemRectMin();
-    if (ht > 0) dl->AddRectFilled(cmin, ImVec2(cmin.x + 26, cmin.y + 26), withAlpha(t.fillHover, ht), kRowRadius);
-    drawIcon(dl, IconId::Sidebar, ImVec2(cmin.x + 5, cmin.y + 5), 16.0f, detail::lerpColor(t.textTertiary, t.textPrimary, ht));
-    if (hov) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    if (clicked) {
-      app().sidebarCollapsed = true;
-      requestRedraw();
-    }
-    tooltip(trc("nav.hideSidebar"));
   }
 
-  // ---- Bottom blocks, measured from the bottom up ----
-  const float chipH = kUserChipHeight;
-  const float secondaryH = 1.0f + 8.0f + kLinkH + 4.0f;  // hairline + padding-top + link + list padding
-  const float listTop = O.y + kBrandY + kBrandH + 16.0f;
-  const float listBottom = O.y + panelH - kPadBottom - chipH - secondaryH;
-
-  // ---- Main list: takes the free space and scrolls internally ----
-  ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX, listTop));
+  // ---- Pages: take the free space and scroll internally ----
+  const float listTop = kBrandY + kBrandH + 12.0f;
+  const float footerTop = pmax.y - kPadBottom - kFooterH;
+  const float listBottom = footerTop - 8.0f;
+  ImGui::SetCursorScreenPos(ImVec2(innerX, listTop));
   ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f);
   ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, withAlpha(t.textTertiary, 0.35f));
   ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, withAlpha(t.textTertiary, 0.55f));
@@ -291,27 +364,16 @@ void sidebar(float height) {
   ImGui::PopStyleColor(3);
   ImGui::PopStyleVar();
 
-  // ---- Secondary (Settings), hairline above ----
-  dl->AddLine(ImVec2(O.x + kPadX, listBottom + 0.5f), ImVec2(O.x + kPadX + innerW, listBottom + 0.5f), t.hairline);
-  ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX, listBottom + 1.0f + 8.0f));
-  ImGui::BeginChild("##nav2", ImVec2(innerW, kLinkH + 4.0f), ImGuiChildFlags_None,
-                    ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNav);
-  navList(secondaryNavItems());
-  ImGui::EndChild();
+  // ---- Footer: the account and, beside it, Settings ----
+  dl->AddLine(ImVec2(innerX + 4, footerTop - 4.5f), ImVec2(innerX + innerW - 4, footerTop - 4.5f), t.hairline);
+  constexpr float gear = 32.0f;
+  ImGui::SetCursorScreenPos(ImVec2(innerX, footerTop));
+  userChip(innerW - gear - 4.0f);
   markNoDrag();
-
-  // ---- UserChip ----
-  ImGui::SetCursorScreenPos(ImVec2(O.x + kPadX, O.y + panelH - kPadBottom - chipH));
-  ImGui::PushItemWidth(innerW);
-  ImGui::BeginGroup();
-  ImGuiWindow* win = ImGui::GetCurrentWindow();
-  const float savedMax = win->ContentRegionRect.Max.x;
-  win->ContentRegionRect.Max.x = O.x + kPadX + innerW;
-  userChip();
-  win->ContentRegionRect.Max.x = savedMax;
-  ImGui::EndGroup();
-  markNoDrag();
-  ImGui::PopItemWidth();
+  if (chromeButton("/settings", IconId::Settings, ImVec2(innerX + innerW - gear, footerTop + (kFooterH - gear) * 0.5f), gear,
+                   isPathActive("/settings"), NavAnim::Spin))
+    navigate("/settings");
+  tooltip(trc("nav.settings"));
   ImGui::End();
 }
 

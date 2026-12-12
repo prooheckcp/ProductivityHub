@@ -10,6 +10,7 @@
 #include "../achievements/achievements_common.hpp"
 #include "../stats/stats_data.hpp"
 #include "../stats/stats_widgets.hpp"
+#include "../timers/timer_images.hpp"
 #include "shiba/core/time_util.hpp"
 #include "shiba/ui/widgets.hpp"
 
@@ -57,29 +58,6 @@ void liveClock() {
 }
 
 // ---- Timer cover images ---------------------------------------------------------------------
-
-// Timer images are absolute paths into the identity's images folder. A path
-// recorded under another <userData> (a copied data folder) is looked up under
-// ours instead, so a scratch copy never reads the original folder.
-std::shared_ptr<Texture> timerCover(const Opt<std::string>& imagePath) {
-  static std::map<std::string, std::shared_ptr<Texture>> cache;
-  if (!imagePath || imagePath->empty()) return image(ImageId::ShibaClock);
-  auto it = cache.find(*imagePath);
-  if (it != cache.end()) return it->second;
-  std::string path = *imagePath;
-  const std::string& root = app().userDataDir;
-  if (!root.empty() && path.rfind(root, 0) != 0) {
-    const std::string marker = "/productivityhub/";
-    const auto at = path.find(marker);
-    path = at != std::string::npos ? (std::filesystem::path(root) / path.substr(at + marker.size())).string() : std::string();
-  }
-  std::shared_ptr<Texture> tex;
-  std::error_code ec;
-  if (!path.empty() && std::filesystem::exists(path, ec)) tex = Texture::fromFile(path);
-  if (!tex) tex = image(ImageId::ShibaClock);  // onError -> defaultCover
-  cache[*imagePath] = tex;
-  return tex;
-}
 
 // ---- Quick links ------------------------------------------------------------------------------
 
@@ -252,7 +230,7 @@ void drawHome(const Route&) {
       const std::string id = timer.id;
       links.push_back({timer.name, "Recent timer",
                        [img](ImDrawList* dl, ImRect r) {
-                         if (auto tex = timerCover(img)) drawImage(dl, *tex, r.Min, r.Max, ImageFit::Cover, tokens().radiusSm);
+                         if (auto tex = timers::timerCover(img)) drawImage(dl, *tex, r.Min, r.Max, ImageFit::Cover, tokens().radiusSm);
                        },
                        [id] { navigate("/time-tracker", {{"openTimerId", id}}); }});
     }

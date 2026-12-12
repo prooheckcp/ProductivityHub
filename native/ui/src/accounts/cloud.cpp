@@ -350,6 +350,12 @@ std::shared_ptr<net::PushEngine> makePushEngine(const std::string& userId) {
     auto db = ctx->db();
     return db ? bundleJson(core::buildBundle(*db)) : nlohmann::json::object();
   };
+  // The bundle is the user's whole history as JSON: don't keep it (or its freed
+  // pages) until the next backup.
+  src.backupFinished = [cached] {
+    cached->reset();
+    platform::releaseFreeMemory();
+  };
   return std::make_shared<net::PushEngine>(c.supabase, userId, std::move(src), kv);
 }
 

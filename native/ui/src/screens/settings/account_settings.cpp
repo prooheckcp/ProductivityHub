@@ -231,9 +231,9 @@ void accountSettingsCard() {
   {
     std::vector<accounts::SelectOption> opts;
     const auto detected = detectedCountry();
-    // (countryFlag() needs a colour-emoji font; the detected country is named.)
-    opts.push_back({"", detected ? "Not set (detected " + core::countryName(detected) + ")" : std::string("Not set")});
-    for (const auto& c : core::countries()) opts.push_back({c.code, c.name});
+    opts.push_back({"", detected ? "Not set (detected " + core::countryName(detected) + ")" : std::string("Not set"),
+                    detected.value_or("")});
+    for (const auto& c : core::countries()) opts.push_back({c.code, c.name, c.code});
     std::string value = prof.profile && prof.profile->country ? *prof.profile->country : "";
     accounts::SelectStyle ss;
     ss.fontSize = t.type.body.size;
