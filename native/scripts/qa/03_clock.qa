@@ -1,0 +1,126 @@
+# Alarms & Timers: alarms (create/edit/toggle/weekly/delete), countdown timers (create/start/pause/restart/pin/delete).
+route /clock/alarms
+let a0 sql "SELECT COUNT(*) FROM alarms"
+let c0 sql "SELECT COUNT(*) FROM countdown_timers"
+
+test "alarm: New Alarm opens the form"
+click "New Alarm##clock-header"
+assert modal alarm-form
+test "alarm: Cancel / Escape / x / outside close it"
+click "Cancel##alarm-form"
+assert nomodal alarm-form
+click "New Alarm##clock-header"
+key Escape
+assert nomodal alarm-form
+click "New Alarm##clock-header"
+click "##close" in ##modal_alarm-form
+assert nomodal alarm-form
+click "New Alarm##clock-header"
+clickat 1150 760
+assert nomodal alarm-form
+assert sql "SELECT COUNT(*) FROM alarms" == $a0
+test "alarm: create a weekly alarm"
+click "New Alarm##clock-header"
+click "##alarm-name"
+type "QA Alarm"
+click "##seg" index 0 in ##modal_alarm-form
+type "07"
+click "##seg" index 1 in ##modal_alarm-form
+type "45"
+click "##tab" index 1 in ##modal_alarm-form
+click "##day" index 1 in ##modal_alarm-form
+click "##day" index 3 in ##modal_alarm-form
+screenshot alarm-form-filled.png
+click "Create alarm##alarm-form"
+assert nomodal alarm-form
+assert sql "SELECT COUNT(*) FROM alarms" == $a0+1
+let aid sql "SELECT id FROM alarms ORDER BY seq DESC LIMIT 1"
+let arow sql "SELECT name||'|'||minute||'|'||repeat||'|'||days_of_week||'|'||enabled FROM alarms ORDER BY seq DESC LIMIT 1"
+assert sql "SELECT name||'|'||minute||'|'||repeat FROM alarms ORDER BY seq DESC LIMIT 1" == "QA Alarm|45|weekly"
+assert sql "SELECT hour % 12 FROM alarms ORDER BY seq DESC LIMIT 1" == 7
+screenshot alarms-list.png
+test "alarm: toggle disables / enables"
+click "${aid}>>##toggle" in ##content
+assert sql "SELECT enabled FROM alarms WHERE id='${aid}'" == 0
+click "${aid}>>##toggle" in ##content
+assert sql "SELECT enabled FROM alarms WHERE id='${aid}'" == 1
+test "alarm: row opens the edit form; rename + save"
+click "${aid}>>##body" in ##content
+assert modal alarm-form
+assert item "Save changes##alarm-form"
+click "##alarm-name"
+selectall
+type "QA Alarm 2"
+click "Save changes##alarm-form"
+assert nomodal alarm-form
+assert sql "SELECT name FROM alarms WHERE id='${aid}'" == "QA Alarm 2"
+test "alarm: Delete in the form asks; Cancel keeps"
+click "${aid}>>##body" in ##content
+click "Delete##alarm-form"
+assert modal "Delete this alarm?"
+click "Cancel##confirm-cancel"
+assert sql "SELECT COUNT(*) FROM alarms WHERE id='${aid}'" == 1
+key Escape
+test "alarm: row x deletes (after confirm if asked)"
+assert nomodal
+click "${aid}>>##delete" in ##content
+click "Delete##confirm-ok" optional
+assert sql "SELECT COUNT(*) FROM alarms WHERE id='${aid}'" == 0
+assert nomodal
+
+test "countdown: New Timer opens the form; Cancel closes"
+route /clock/timers
+click "New Timer##clock-header"
+assert modal countdown-form
+click "Cancel##cd-form"
+assert nomodal countdown-form
+test "countdown: zero duration cannot be created"
+click "New Timer##clock-header"
+click "##cd-name"
+type "QA Zero"
+click "##dur" index 1 in ##modal_countdown-form
+selectall
+type "0"
+click "Create timer##cd-form"
+assert sql "SELECT COUNT(*) FROM countdown_timers" == $c0
+key Escape
+assert nomodal countdown-form
+test "countdown: create 1m 30s"
+click "New Timer##clock-header"
+click "##cd-name"
+type "QA Countdown"
+click "##dur" index 1 in ##modal_countdown-form
+selectall
+type "1"
+click "##dur" index 2 in ##modal_countdown-form
+selectall
+type "30"
+click "Create timer##cd-form"
+assert nomodal countdown-form
+assert sql "SELECT COUNT(*) FROM countdown_timers" == $c0+1
+let cid sql "SELECT id FROM countdown_timers ORDER BY seq DESC LIMIT 1"
+assert sql "SELECT duration_ms FROM countdown_timers WHERE id='${cid}'" == 90000
+test "countdown: play starts it (and auto-pins c:<id>)"
+click "${cid}>>##play" in ##content
+assert sql "SELECT status FROM countdown_timers WHERE id='${cid}'" == running
+assert sql "SELECT instr(value, 'c:${cid}') > 0 FROM kv WHERE key='overlay-pins'" == 1
+waitms 1100
+screenshot countdown-running.png
+test "countdown: play again pauses"
+click "${cid}>>##play" in ##content
+assert sql "SELECT status FROM countdown_timers WHERE id='${cid}'" == paused
+assert sql "SELECT remaining_ms < 90000 FROM countdown_timers WHERE id='${cid}'" == 1
+test "countdown: restart resets the remaining time"
+click "${cid}>>##restart" in ##content
+assert sql "SELECT remaining_ms FROM countdown_timers WHERE id='${cid}'" == 90000
+test "countdown: pin chip toggles the overlay pin"
+let had sql "SELECT instr(value, 'c:${cid}') > 0 FROM kv WHERE key='overlay-pins'"
+click "${cid}>>##pin" in ##content
+assert sql "SELECT instr(value, 'c:${cid}') > 0 FROM kv WHERE key='overlay-pins'" != $had
+click "${cid}>>##pin" in ##content
+assert sql "SELECT instr(value, 'c:${cid}') > 0 FROM kv WHERE key='overlay-pins'" == $had
+test "countdown: x deletes it"
+click "${cid}>>##delete" in ##content
+click "Delete##confirm-ok" optional
+assert sql "SELECT COUNT(*) FROM countdown_timers WHERE id='${cid}'" == 0
+assert nomodal

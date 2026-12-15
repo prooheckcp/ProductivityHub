@@ -1,0 +1,68 @@
+# Text crispness: every glyph quad lands on whole device pixels and every baked
+# font size is rasterised at the framebuffer density; 4x zoom crops for review.
+test "crisp: home"
+route /
+wait 6
+zoom 255 30 400 60 4 home-title.png
+zoom 255 100 300 80 4 home-card.png
+checkglyphs
+test "crisp: sidebar"
+zoom 10 90 220 120 4 sidebar.png
+test "crisp: todo"
+route /todo
+wait 6
+zoom 255 150 400 120 4 todo.png
+checkglyphs
+test "crisp: notes"
+route /notes
+wait 6
+zoom 255 120 400 120 4 notes.png
+checkglyphs
+test "crisp: calendar month"
+route /calendar/month
+wait 6
+zoom 340 190 300 120 4 calendar.png
+checkglyphs
+test "crisp: stats apps"
+route /stats/apps
+wait 6
+zoom 700 220 420 120 4 stats.png
+checkglyphs
+test "crisp: clock"
+route /clock
+wait 6
+checkglyphs
+test "crisp: achievements"
+route /achievements
+wait 6
+checkglyphs
+test "crisp: settings"
+route /settings
+wait 6
+zoom 255 30 400 140 4 settings.png
+checkglyphs
+test "crisp: modal (timer form)"
+route /time-tracker
+wait 4
+click "New Timer##tt-header"
+wait 6
+zoom 400 150 400 160 4 modal.png
+checkglyphs
+key Escape
+test "crisp: midnight theme"
+route /settings
+wait 4
+click "int:8>>##swatch" index 0 in ##content
+route /
+wait 6
+zoom 255 100 300 80 4 midnight-card.png
+checkglyphs
+test "crisp: white theme"
+route /settings
+wait 4
+click "int:10>>##swatch" index 0 in ##content
+route /
+wait 6
+zoom 255 100 300 80 4 white-card.png
+
+checkglyphs

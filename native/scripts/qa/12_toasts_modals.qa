@@ -1,0 +1,64 @@
+# Generic, recurring-task and calendar-reminder toasts; generic modal behaviour
+# (Escape, click outside, close button) on a representative modal per screen.
+test "toast: a generic toast appears and expires on its own"
+route /
+wait 4
+moveto 1190 790
+let g0 pixhash 400 10 400 80
+publish ui:toast {"text":"QA toast","kind":"success"}
+wait 6
+moveto 1190 790
+let g1 pixhash 400 10 400 80
+assert sql "SELECT '${g1}'" != ${g0}
+screenshot generic-toast.png
+wait 50
+moveto 1190 790
+let g2 pixhash 400 10 400 80
+assert sql "SELECT '${g2}'" == ${g0}
+
+test "recurring toast: shows on todo:recurring-due; click dismisses"
+publish todo:recurring-due {"id":"x","name":"Water the plants"}
+wait 6
+assert window ##recurring-toasts
+screenshot recurring-toast.png
+clickat 150 50
+wait 4
+assert nowindow ##recurring-toasts
+
+test "recurring toast: expires on its own"
+publish todo:recurring-due {"id":"x","name":"Water the plants"}
+wait 6
+assert window ##recurring-toasts
+wait 120
+assert nowindow ##recurring-toasts
+
+test "calendar reminder toast: click opens the day view and dismisses"
+route /
+publish calendar:reminder {"eventId":"qa","title":"Team sync","detail":"Starts in 10 minutes","startMs":0,"minutesBefore":10}
+wait 6
+assert window ##calendar-reminder-toasts
+screenshot reminder-toast.png
+clickat 150 750
+wait 4
+assert route /calendar/day
+assert nowindow ##calendar-reminder-toasts
+
+test "modal: stats detail closes on outside click and on Escape"
+route /stats/apps
+wait 4
+click "##row" index 0 in ##app-leaderboard
+assert modal stats-app-detail
+clickat 1180 780
+assert nomodal
+click "##row" index 0 in ##app-leaderboard
+assert modal stats-app-detail
+key Escape
+assert nomodal
+
+test "modal: calendar Google modal closes on outside click"
+route /calendar/month
+wait 4
+click "##google-button"
+assert modal calendar-google
+clickat 1180 780
+assert nomodal

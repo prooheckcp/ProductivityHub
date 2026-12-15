@@ -1,0 +1,35 @@
+# Achievements: the page renders (it has no controls) and scrolls; the unlock toast
+# appears on achievements:unlocked and dismisses on click.
+test "achievements: page renders its grid and scrolls"
+route /achievements
+wait 4
+screenshot top.png
+moveto 1190 790
+let s0 pixhash 260 100 860 600
+wheel -10 at 700 500
+wait 4
+moveto 1190 790
+let s1 pixhash 260 100 860 600
+assert sql "SELECT '${s1}'" != ${s0}
+screenshot scrolled.png
+
+test "achievement toast: unlocked event shows a toast; click dismisses it"
+route /
+wait 4
+moveto 600 790
+let t0 pixhash 820 85 380 120
+publish achievements:unlocked ["timers-1","tasks-1"]
+wait 10
+moveto 600 790
+let t1 pixhash 820 85 380 120
+assert sql "SELECT '${t1}'" != ${t0}
+screenshot toasts.png
+assert window ##achievement-toasts
+clickat 1050 55
+wait 6
+clickat 1050 55
+wait 6
+moveto 600 790
+let t2 pixhash 820 85 380 120
+assert sql "SELECT '${t2}'" == ${t0}
+assert nowindow ##achievement-toasts

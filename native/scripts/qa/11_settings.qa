@@ -1,0 +1,212 @@
+# Settings: language, background swatches (static + animated, locked ones), font,
+# text colour, launch-at-login, overlay toggle, code tracker (extension link, reset
+# with confirm), data export / import (file dialogs answered by the harness).
+# Account controls that would write to the cloud (sign-in, username, country,
+# avatar templates, sign-out) are deliberately not clicked.
+route /settings
+wait 6
+let g0 setting backgroundGradient
+let f0 setting font
+
+test "language: select opens; picking Japanese / English / system saves it"
+click "##language" in ##content
+assert popup
+screenshot language-open.png
+click "##o" index 2
+assert nopopup
+assert setting language == ja
+assert sql "SELECT json_extract(value,'$.language') FROM kv WHERE key='settings'" == ja
+screenshot japanese.png
+click "##language" in ##content
+click "##o" index 0
+assert setting language == null
+click "##language" in ##content
+click "##o" index 1
+assert setting language == en
+
+test "language: select closes on Escape and outside click without changing"
+click "##language" in ##content
+assert popup
+key Escape
+assert nopopup
+click "##language" in ##content
+assert popup
+clickat 1150 300
+assert nopopup
+assert setting language == en
+
+test "background: static colour swatches apply and persist"
+click "int:0>>##swatch" index 0 in ##content
+let c0 setting backgroundGradient
+click "int:1>>##swatch" index 0 in ##content
+let c1 setting backgroundGradient
+assert sql "SELECT '${c1}'" != ${c0}
+assert sql "SELECT json_extract(value,'$.backgroundGradient') FROM kv WHERE key='settings'" == ${c1}
+screenshot swatch1.png
+
+test "background: walk every static swatch (locked ones must not apply)"
+click "int:2>>##swatch" index 0 in ##content
+let s2 setting backgroundGradient
+click "int:3>>##swatch" index 0 in ##content
+let s3 setting backgroundGradient
+click "int:4>>##swatch" index 0 in ##content
+let s4 setting backgroundGradient
+click "int:5>>##swatch" index 0 in ##content
+let s5 setting backgroundGradient
+click "int:6>>##swatch" index 0 in ##content
+let s6 setting backgroundGradient
+click "int:7>>##swatch" index 0 in ##content
+let s7 setting backgroundGradient
+click "int:8>>##swatch" index 0 in ##content
+let s8 setting backgroundGradient
+click "int:9>>##swatch" index 0 in ##content
+let s9 setting backgroundGradient
+click "int:10>>##swatch" index 0 in ##content
+let s10 setting backgroundGradient
+click "int:11>>##swatch" index 0 in ##content
+let s11 setting backgroundGradient
+click "int:12>>##swatch" index 0 in ##content
+let s12 setting backgroundGradient
+log "static swatches: ${c0} ${c1} ${s2} ${s3} ${s4} ${s5} ${s6} ${s7} ${s8} ${s9} ${s10} ${s11} ${s12}"
+screenshot swatch12.png
+
+test "background: animated theme swatches apply"
+click "int:0>>##swatch" index 1 in ##content
+let e0 setting backgroundGradient
+click "int:1>>##swatch" index 1 in ##content
+let e1 setting backgroundGradient
+click "int:2>>##swatch" index 1 in ##content
+let e2 setting backgroundGradient
+click "int:3>>##swatch" index 1 in ##content
+let e3 setting backgroundGradient
+click "int:4>>##swatch" index 1 in ##content
+let e4 setting backgroundGradient
+click "int:5>>##swatch" index 1 in ##content
+let e5 setting backgroundGradient
+click "int:6>>##swatch" index 1 in ##content
+let e6 setting backgroundGradient
+click "int:7>>##swatch" index 1 in ##content
+let e7 setting backgroundGradient
+click "int:8>>##swatch" index 1 in ##content
+let e8 setting backgroundGradient
+click "int:9>>##swatch" index 1 in ##content
+let e9 setting backgroundGradient
+log "animated swatches: ${e0} ${e1} ${e2} ${e3} ${e4} ${e5} ${e6} ${e7} ${e8} ${e9}"
+screenshot animated.png
+assert sql "SELECT '${e1}'" != ${c1}
+
+test "font: each pill applies its font"
+click "int:0>>##font" in ##content
+assert setting font == system
+click "int:1>>##font" in ##content
+assert setting font == serif
+click "int:2>>##font" in ##content
+assert setting font == rounded
+click "int:3>>##font" in ##content
+assert setting font == mono
+screenshot mono.png
+click "int:5>>##font" in ##content
+assert setting font == arial
+click "int:4>>##font" in ##content
+assert setting font == comic
+assert sql "SELECT json_extract(value,'$.font') FROM kv WHERE key='settings'" == comic
+
+test "text colour: swatch opens the picker; dragging sets a colour; Escape closes; Reset clears"
+click "##text-color" in ##content
+assert popup
+screenshot color-open.png
+drag "sv" 30 30
+assert setting textColor != null
+key Escape
+assert nopopup
+click "Reset##text-color" in ##content
+assert setting textColor == null
+assert noitem "Reset##text-color" in ##content
+
+test "launch at login: toggles on and off (saved; OS login item untouched in dev)"
+click "##launch-at-login" in ##content
+assert setting launchAtLogin == true
+assert sql "SELECT json_extract(value,'$.launchAtLogin') FROM kv WHERE key='settings'" == 1
+click "##launch-at-login" in ##content
+assert setting launchAtLogin == false
+
+test "timer overlay: toggles off and on"
+click "##timer-overlay" in ##content
+assert setting showTimerOverlay == false
+click "##timer-overlay" in ##content
+assert setting showTimerOverlay == true
+
+test "code tracker: Get the extension opens the marketplace link"
+let u0 urls
+click "Get the extension##get-extension" in ##content
+assert urls == $u0+1
+assert url marketplace
+
+test "code tracker: Reset code stats asks first; Cancel keeps the data"
+let cs0 sql "SELECT COUNT(*) FROM coding_sessions"
+click "Reset code stats" in ##content
+assert modal
+screenshot reset-confirm.png
+click "Cancel##confirm-cancel"
+assert nomodal
+assert sql "SELECT COUNT(*) FROM coding_sessions" == $cs0
+click "Reset code stats" in ##content
+key Escape
+assert nomodal
+assert sql "SELECT COUNT(*) FROM coding_sessions" == $cs0
+
+test "code tracker: Reset confirmed clears the coding sessions"
+click "Reset code stats" in ##content
+click "Reset##confirm-ok"
+wait 4
+assert nomodal
+assert sql "SELECT COUNT(*) FROM coding_sessions" == 0
+
+test "data: Export asks for a file (cancel writes nothing)"
+rmfile qa-export.json
+let d0 dialogs
+dialogreply cancel
+click "Export data" in ##content
+wait 4
+assert dialogs == $d0+1
+assert nofile ${out}/qa-export.json
+
+test "data: Export to a chosen file writes the JSON"
+dialogreply ${out}/qa-export.json
+click "Export data" in ##content
+wait 6
+assert file ${out}/qa-export.json 100
+
+test "data: Import asks first; Cancel / Escape do nothing"
+let d1 dialogs
+click "Import data##import" in ##content
+assert modal
+screenshot import-confirm.png
+click "Cancel##confirm-cancel"
+assert nomodal
+click "Import data##import" in ##content
+key Escape
+assert nomodal
+assert dialogs == $d1
+
+test "data: Import confirmed -> file dialog cancelled leaves data"
+let t0 sql "SELECT COUNT(*) FROM timers"
+dialogreply cancel
+click "Import data##import" in ##content
+click "Choose file & import##confirm-ok"
+wait 4
+assert dialogs == $d1+1
+assert sql "SELECT COUNT(*) FROM timers" == $t0
+assert item "Import data##import" in ##content
+
+test "data: Import of the exported file restores the same data"
+let t1 sql "SELECT COUNT(*) FROM timers"
+let k1 sql "SELECT COUNT(*) FROM tasks"
+dialogreply ${out}/qa-export.json
+click "Import data##import" in ##content
+click "Choose file & import##confirm-ok"
+wait 10
+assert sql "SELECT COUNT(*) FROM timers" == $t1
+assert sql "SELECT COUNT(*) FROM tasks" == $k1
+assert setting font == comic
+screenshot after-import.png

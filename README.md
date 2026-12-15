@@ -10,45 +10,48 @@
 
 ## 🌸 What is this?
 
-**Shiba Track** is a desktop app (built with Electron + React) that keeps all your productivity tools in one place:
+**Shiba Track** is a desktop app (native C++ with Dear ImGui and SDL3) that keeps all your productivity tools in one place:
 
 - ⏱️ **Time Tracker** — create timers, run them, and see where your time actually goes
 - ✅ **To-Do** — projects, categories, sprints, priorities, subtasks, and task states (to-do → in progress → under review → finished)
-- 📊 **Stats** — breakdowns for timers, tracked apps, and completed to-dos, with custom date ranges
-- 🏆 **Achievements** — small rewards for building good habits
-- 🎨 **Themes** — pick the look that fits your mood
+- 📝 **Notes** and 📅 **Calendar**
+- 📊 **Stats** — breakdowns for timers, tracked apps, coding time and completed to-dos, with custom date ranges
+- 🏆 **Achievements** and leaderboards
+- 🎨 **Themes** — static colours and animated scenes, each with its own light or dark interface
+- 📌 **Overlay and tray** — pinned timers on your desktop, timer controls in the menu bar
 
-No cloud, no accounts — everything is stored locally on your machine. 🔒
+Your data lives on your machine; signing in is optional and backs it up to the cloud.
 
 ## 🚀 Getting started
 
+Everything lives in [`native/`](native/). You need CMake 3.24+ and a C++20 compiler.
+
 ```bash
-npm install
-npm run dev
+cd native
+cmake -S . -B build/main -DCMAKE_BUILD_TYPE=Release
+cmake --build build/main -j
 ```
 
-This launches the app in development mode with hot reload.
+Cloud settings (Supabase URL and key, Google client id) are read from `.env` in the repo root at configure time; see [`.env.example`](.env.example). Without them the app runs in local-only mode.
 
 ## 📦 Bundling the app
 
 ```bash
-npm run build
-npx electron-builder
+native/packaging/macos/package.sh --universal     # .app and .dmg
+native/packaging/windows/package.ps1              # Windows
+native/packaging/linux/package.sh                 # Linux
 ```
 
-- `npm run build` compiles the main, preload, and renderer code into `out/`
-- `npx electron-builder` packages that build into an installer for your platform (`.dmg` on macOS, `.exe`/NSIS on Windows, `AppImage` on Linux), dropped into `release/`
+Output goes to `native/dist/`. See [`native/ARCHITECTURE.md`](native/ARCHITECTURE.md) for how the code is laid out.
 
-Other useful commands:
+## 🧩 Also in this repo
 
-```bash
-npm run typecheck   # type-check the whole project
-npm run preview     # preview the production build without packaging it
-```
+- [`vscode-extension/`](vscode-extension/) — sends coding time to the desktop app
+- [`supabase/`](supabase/) and [`docs/`](docs/) — cloud functions and database schema
 
 ## 🛠️ Tech stack
 
-Electron · React · TypeScript · Vite (via `electron-vite`) · React Router
+C++20 · Dear ImGui · SDL3 · SQLite · CMake
 
 ---
 

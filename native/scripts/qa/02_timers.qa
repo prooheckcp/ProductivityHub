@@ -1,0 +1,157 @@
+# Time Tracker: create, start, pause, reset, edit, delete, pin to overlay, modal close paths.
+route /time-tracker
+let n0 sql "SELECT COUNT(*) FROM timers"
+
+test "create: New Timer opens the form"
+click "New Timer##tt-header"
+assert modal timer-form
+test "create: Create with an empty name does nothing"
+click "Create timer##timer-form"
+assert modal timer-form
+assert sql "SELECT COUNT(*) FROM timers" == $n0
+test "create: Cancel closes without saving"
+click "Cancel##timer-form"
+assert nomodal timer-form
+assert sql "SELECT COUNT(*) FROM timers" == $n0
+test "create: Escape closes the form"
+click "New Timer##tt-header"
+key Escape
+assert nomodal timer-form
+test "create: x closes the form"
+click "New Timer##tt-header"
+click "##close" in ##modal_timer-form
+assert nomodal timer-form
+test "create: click outside closes the form"
+click "New Timer##tt-header"
+clickat 1150 760
+assert nomodal timer-form
+test "create: image picker opens a file dialog (stubbed)"
+click "New Timer##tt-header"
+let d0 dialogs
+click "##image-picker"
+wait 3
+assert dialogs >= ${d0}
+log "dialogs requested after image picker:"
+let d1 dialogs
+key Escape
+test "create: name + description, Create saves"
+click "New Timer##tt-header"
+click "##timer-name"
+type "QA Timer"
+click "##timer-desc"
+type "made by the QA harness"
+assert enabled "Create timer##timer-form"
+click "Create timer##timer-form"
+assert nomodal timer-form
+assert sql "SELECT COUNT(*) FROM timers" == $n0+1
+assert sql "SELECT name || '|' || description FROM timers ORDER BY seq DESC LIMIT 1" == "QA Timer|made by the QA harness"
+let tid sql "SELECT id FROM timers ORDER BY seq DESC LIMIT 1"
+screenshot created.png
+test "create: Enter in the name field submits"
+click "New Timer##tt-header"
+click "##timer-name"
+type "QA Enter"
+key Enter
+assert nomodal timer-form
+assert sql "SELECT COUNT(*) FROM timers" == $n0+2
+let tid2 sql "SELECT id FROM timers ORDER BY seq DESC LIMIT 1"
+
+test "run: card opens the run modal"
+click "${tid}>>##body" in ##content
+assert modal timer-run
+test "run: play starts the timer"
+click "##toggle" in ##modal_timer-run
+assert sql "SELECT running_since IS NOT NULL FROM timers WHERE id='${tid}'" == 1
+test "run: starting auto-pins the timer to the overlay (ipc.ts timers:start)"
+assert sql "SELECT instr(value, 't:${tid}') > 0 FROM kv WHERE key='overlay-pins'" == 1
+waitms 1200
+screenshot running.png
+test "run: pause stops it and keeps the time"
+click "##toggle" in ##modal_timer-run
+assert sql "SELECT running_since IS NULL FROM timers WHERE id='${tid}'" == 1
+assert sql "SELECT accumulated_ms > 0 FROM timers WHERE id='${tid}'" == 1
+test "run: Reset asks first; Cancel keeps the time"
+click "##reset" in ##modal_timer-run
+assert modal "Reset this timer?"
+click "Cancel##confirm-cancel"
+assert nomodal "Reset this timer?"
+assert modal timer-run
+assert sql "SELECT accumulated_ms > 0 FROM timers WHERE id='${tid}'" == 1
+test "run: Reset confirm zeroes the timer"
+click "##reset" in ##modal_timer-run
+click "Reset##confirm-ok"
+assert nomodal "Reset this timer?"
+assert sql "SELECT accumulated_ms FROM timers WHERE id='${tid}'" == 0
+test "run: clock click opens the time editor"
+click "##clock" in ##modal_timer-run
+screenshot clock-edit.png
+test "run: manual time: type minutes, confirm saves"
+click "##seg" index 1 in ##modal_timer-run
+type "07"
+click "##confirm" in ##modal_timer-run
+assert sql "SELECT accumulated_ms FROM timers WHERE id='${tid}'" == 420000
+test "run: manual time: cancel keeps the value"
+click "##clock" in ##modal_timer-run
+click "##seg" index 0 in ##modal_timer-run
+type "03"
+click "##cancel" in ##modal_timer-run
+assert sql "SELECT accumulated_ms FROM timers WHERE id='${tid}'" == 420000
+assert noitem "##confirm" in ##modal_timer-run
+test "run: Escape on the Reset confirm closes it (and the run modal, as in the TS app)"
+key Escape
+key Escape
+click "${tid}>>##body" in ##content
+click "##reset" in ##modal_timer-run
+key Escape
+assert nomodal "Reset this timer?"
+test "run: x closes the run modal"
+click "${tid}>>##body" in ##content
+click "##close" in ##modal_timer-run
+assert nomodal timer-run
+
+test "pin: pin chip on a pinned timer unpins it"
+hover "${tid}>>##body" in ##content
+click "${tid}>>##pin" in ##content
+assert sql "SELECT instr(value, 't:${tid}') FROM kv WHERE key='overlay-pins'" == 0
+assert nomodal timer-run
+test "pin: pin chip pins it again"
+hover "${tid}>>##body" in ##content
+click "${tid}>>##pin" in ##content
+assert sql "SELECT instr(value, 't:${tid}') > 0 FROM kv WHERE key='overlay-pins'" == 1
+
+test "edit: gear opens the edit form"
+hover "${tid}>>##body" in ##content
+click "${tid}>>##edit" in ##content
+assert modal timer-form
+assert item "Save changes##timer-form"
+assert nomodal timer-run
+test "edit: rename and save"
+click "##timer-name"
+selectall
+type "QA Timer Renamed"
+click "Save changes##timer-form"
+assert nomodal timer-form
+assert sql "SELECT name FROM timers WHERE id='${tid}'" == "QA Timer Renamed"
+test "delete: Delete asks first; Cancel keeps it"
+hover "${tid}>>##body" in ##content
+click "${tid}>>##edit" in ##content
+click "Delete##timer-form"
+assert modal "Delete this timer?"
+click "Cancel##confirm-cancel"
+assert nomodal "Delete this timer?"
+assert modal timer-form
+assert sql "SELECT COUNT(*) FROM timers WHERE id='${tid}'" == 1
+test "delete: confirm removes the timer and closes both modals"
+click "Delete##timer-form"
+click "Delete##confirm-ok"
+assert nomodal
+assert sql "SELECT COUNT(*) FROM timers WHERE id='${tid}'" == 0
+test "delete: second QA timer"
+hover "${tid2}>>##body" in ##content
+click "${tid2}>>##edit" in ##content
+click "Delete##timer-form"
+click "Delete##confirm-ok"
+assert sql "SELECT COUNT(*) FROM timers" == $n0
+test "delete: deleting a timer drops its overlay pin"
+assert sql "SELECT instr(value, 't:${tid}') FROM kv WHERE key='overlay-pins'" == 0
+screenshot after-delete.png

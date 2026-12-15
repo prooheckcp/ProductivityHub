@@ -1,0 +1,136 @@
+# Notes: create, title edit, text block (edit/preview toggle), table, drawing, file blocks,
+# groups (create/rename/delete), search, color, list hide/show, delete note.
+route /notes
+let n0 sql "SELECT COUNT(*) FROM notes"
+let g0 sql "SELECT COUNT(*) FROM note_groups"
+
+test "note: New Note creates and selects it"
+click "New Note##notes"
+waitms 300
+assert sql "SELECT COUNT(*) FROM notes" == $n0+1
+let nid sql "SELECT id FROM notes ORDER BY seq DESC LIMIT 1"
+assert item "##title"
+screenshot new-note.png
+test "note: title edit autosaves"
+click "##title"
+selectall
+type "QA Note"
+key Enter
+waitms 900
+assert sql "SELECT title FROM notes WHERE id='${nid}'" == "QA Note"
+test "note: list row shows and selects the note"
+assert item "${nid}>>##row"
+click "${nid}>>##row"
+assert item "##title"
+test "block: Text adds a markdown block in edit mode"
+let b0 sql "SELECT json_array_length(blocks) FROM notes WHERE id='${nid}'"
+click "Text" in ##content
+waitms 900
+assert sql "SELECT json_array_length(blocks) FROM notes WHERE id='${nid}'" == $b0+1
+dump ##blocks
+test "block: type in the text block; clicking outside commits and shows the preview"
+assert item "##md-edit"
+click "##md-edit" index -1
+type "hello **qa**"
+click "##title"
+key Escape
+waitms 900
+assert sql "SELECT instr(blocks, 'hello **qa**') > 0 FROM notes WHERE id='${nid}'" == 1
+assert item "##md-view"
+screenshot preview.png
+test "block: double-click on the preview goes back to edit"
+dclick "##md-view" index -1
+assert item "##md-edit"
+key Escape
+test "block: Table adds a table; add row / add column"
+click "Table" in ##content
+waitms 900
+assert sql "SELECT instr(blocks, '\"table\"') > 0 FROM notes WHERE id='${nid}'" == 1
+let tb sql "SELECT blocks FROM notes WHERE id='${nid}'"
+click "##add-row" index -1 in ##blocks
+click "##add-col" index -1 in ##blocks
+waitms 900
+let tb2 sql "SELECT length(blocks) FROM notes WHERE id='${nid}'"
+assert sql "SELECT length(blocks) > length('${tb}') FROM notes WHERE id='${nid}'" == 1
+screenshot table.png
+test "block: Draw adds a drawing block"
+click "Draw" in ##content
+waitms 900
+assert sql "SELECT instr(blocks, '\"drawing\"') > 0 OR instr(blocks, '\"draw\"') > 0 FROM notes WHERE id='${nid}'" == 1
+screenshot draw.png
+test "block: Image / PDF / Audio buttons (file picker; returns early in offline QA mode)"
+click "Image" in ##content
+click "PDF" in ##content
+click "Audio" in ##content
+wait 3
+assert nomodal
+test "note: color button opens the palette; a swatch sets the color"
+click "##color-btn"
+assert popup
+click "##swatch" index 2
+waitms 900
+assert sql "SELECT color IS NOT NULL FROM notes WHERE id='${nid}'" == 1
+key Escape
+test "group: New group input creates a group"
+click "##new-group-btn"
+assert textinput
+type "QA Group"
+key Enter
+waitms 300
+assert sql "SELECT COUNT(*) FROM note_groups" == $g0+1
+let gid sql "SELECT id FROM note_groups ORDER BY seq DESC LIMIT 1"
+test "group: double-click the header renames it"
+dclick "${gid}>>##header"
+assert item "##rename"
+selectall
+type "QA Group 2"
+key Enter
+waitms 300
+assert sql "SELECT name FROM note_groups WHERE id='${gid}'" == "QA Group 2"
+test "group: header click collapses / expands"
+click "${gid}>>##header"
+click "${gid}>>##header"
+test "group: delete"
+hover "${gid}>>##header"
+click "${gid}>>##delete"
+wait 3
+click "Delete##confirm-ok" optional
+assert sql "SELECT COUNT(*) FROM note_groups WHERE id='${gid}'" == 0
+test "search: filters the list"
+click "##search"
+type "QA Note"
+wait 3
+assert item "${nid}>>##row"
+selectall
+type "zzzz-no-match"
+wait 3
+assert noitem "${nid}>>##row"
+selectall
+key Backspace
+key Escape
+test "list: hide and show the notes list"
+click "##list-hide"
+assert item "##list-show"
+assert noitem "##search"
+click "##list-show"
+assert item "##search"
+test "note: Delete note in the editor (confirm if asked)"
+click "${nid}>>##row"
+click "##delete-note"
+wait 2
+screenshot delete-note.png
+click "Delete##confirm-ok" optional
+waitms 300
+assert sql "SELECT COUNT(*) FROM notes WHERE id='${nid}'" == 0
+assert nomodal
+test "note: list row trash deletes another note"
+click "New Note##notes"
+waitms 300
+let nid2 sql "SELECT id FROM notes ORDER BY seq DESC LIMIT 1"
+hover "${nid2}>>##row"
+click "${nid2}>>##delete"
+wait 2
+click "Delete##confirm-ok" optional
+waitms 300
+assert sql "SELECT COUNT(*) FROM notes WHERE id='${nid2}'" == 0
+assert sql "SELECT COUNT(*) FROM notes" == $n0

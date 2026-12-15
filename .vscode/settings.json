@@ -1,3 +1,4 @@
 {
-    "git.ignoreLimitWarning": true
+    "git.ignoreLimitWarning": true,
+    "cmake.sourceDirectory": "/Users/prooheckcp/Documents/RitsumeikanLab/ProductivityHub/native"
 }
