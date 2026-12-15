@@ -520,6 +520,13 @@ void trimWhileHidden(SDL_Renderer* renderer) {
   SDL_Log("[memory] trimmed while out of sight");
 }
 
+OverlayWindow::Placement overlayPlacement(const shiba::AppSettings& s) {
+  OverlayWindow::Placement p;
+  p.corner = OverlayWindow::parseCorner(s.overlayCorner).value_or(OverlayWindow::Corner::BottomRight);
+  p.display = s.overlayDisplay;
+  return p;
+}
+
 int minTimeout(int a, int b) {
   if (a < 0) return b;
   if (b < 0) return a;
@@ -732,7 +739,11 @@ int main(int argc, char** argv) {
     subscriptions.push_back(bus.subscribe(core::topics::kSettingsChanged, [](const nlohmann::json&) {
       core::MainQueue::instance().post([] {
         if (g_overlay == nullptr) return;
-        if (auto db = ui::app().db()) g_overlay->setEnabled(core::getSettings(*db).showTimerOverlay);
+        if (auto db = ui::app().db()) {
+          const shiba::AppSettings s = core::getSettings(*db);
+          g_overlay->setEnabled(s.showTimerOverlay);
+          g_overlay->setPlacement(overlayPlacement(s));
+        }
       });
     }));
     // overlay:open-timer: show the app and open the timer (AppLayout openTimer).
@@ -774,6 +785,16 @@ int main(int argc, char** argv) {
       core::MainQueue::instance().post([link] { handleDeepLink(link); });
     }
 
+    overlayWindow.setPlacement(overlayPlacement(ui::app().settings()));
+    // A drop saves the corner and screen (this computer only; never synced).
+    overlayWindow.onPlacementChanged = [](const OverlayWindow::Placement& p) {
+      auto db = ui::app().db();
+      if (!db) return;
+      core::AppSettingsPatch patch;
+      patch.overlayCorner = OverlayWindow::cornerName(p.corner);
+      patch.overlayDisplay = p.display;
+      core::updateSettings(*db, patch);
+    };
     overlayWindow.setEnabled(!g_benchOffscreen && ui::app().settings().showTimerOverlay);
     overlayWindow.setMainFocused(!launchedHidden);
     SDL_Texture* benchTarget = nullptr;

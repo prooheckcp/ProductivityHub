@@ -7,13 +7,16 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <cmath>
 #include <memory>
+#include <vector>
 
 #include "overlay_window.hpp"
 #include "shiba/core/events.hpp"
 #include "shiba/core/main_queue.hpp"
 #include "shiba/core/stores/clock.hpp"
 #include "shiba/core/stores/overlay_pins.hpp"
+#include "shiba/core/stores/settings.hpp"
 #include "shiba/core/stores/store_context.hpp"
 #include "shiba/core/stores/timers.hpp"
 #include "shiba/core/time_util.hpp"
@@ -238,4 +241,138 @@ TEST_CASE("quick timers: active first, recent by last use, starting pins") {
   CHECK(g.active.empty());
   CHECK(g.recent[0].name == "two");
   CHECK(ui::quick::msToNextTick(g.recent) == -1);
+}
+
+namespace {
+
+// A pointer the test moves, in global coordinates.
+struct FakePointer {
+  float x = 0, y = 0;
+  bool held = false;
+};
+
+SDL_Rect mainArea() {
+  SDL_Rect area{};
+  REQUIRE(SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &area));
+  return area;
+}
+
+}  // namespace
+
+TEST_CASE("overlay corners: nearest corner and its position") {
+  using C = OverlayWindow::Corner;
+  const SDL_Rect area{0, 25, 1000, 775};
+  CHECK(OverlayWindow::nearestCorner({10, 30}, area) == C::TopLeft);
+  CHECK(OverlayWindow::nearestCorner({990, 30}, area) == C::TopRight);
+  CHECK(OverlayWindow::nearestCorner({10, 790}, area) == C::BottomLeft);
+  CHECK(OverlayWindow::nearestCorner({600, 500}, area) == C::BottomRight);
+  const SDL_Point tl = OverlayWindow::cornerPosition(C::TopLeft, area, 288, 58);
+  CHECK(tl.x == 12);
+  CHECK(tl.y == 35);
+  const SDL_Point br = OverlayWindow::cornerPosition(C::BottomRight, area, 288, 58);
+  CHECK(br.x == 1000 - 288 - 12);
+  CHECK(br.y == 25 + 775 - 58 - 10);
+  for (C c : {C::TopLeft, C::TopRight, C::BottomLeft, C::BottomRight})
+    CHECK(OverlayWindow::parseCorner(OverlayWindow::cornerName(c)) == c);
+  CHECK_FALSE(OverlayWindow::parseCorner("middle").has_value());
+}
+
+TEST_CASE("dragging the overlay snaps it to the nearest corner and saves it") {
+  Fixture f;
+  const std::string id = f.pinnedTimer("Deep work");
+  FakePointer ptr;
+  f.overlay->globalMouse = [&ptr](float* x, float* y) -> SDL_MouseButtonFlags {
+    if (x) *x = ptr.x;
+    if (y) *y = ptr.y;
+    return ptr.held ? SDL_BUTTON_LMASK : 0;
+  };
+  std::vector<OverlayWindow::Placement> saved;
+  f.overlay->onPlacementChanged = [&saved](const OverlayWindow::Placement& p) { saved.push_back(p); };
+  f.overlay->setMainFocused(false);
+  f.frames(3);
+  REQUIRE(ui::quick::overlayShowing());
+
+  const SDL_Rect area = mainArea();
+  const SDL_Point start = f.overlay->position();
+  CHECK(start.x == OverlayWindow::cornerPosition(OverlayWindow::Corner::BottomRight, area, 288, 58).x);
+
+  // Press on play, drag towards the top-left, drop past the middle of the screen.
+  ptr = {start.x + kPlayX, start.y + kRowY, true};
+  f.button(true, kPlayX, kRowY);
+  f.frames(1);
+  CHECK_FALSE(f.overlay->dragging());  // no movement yet
+  ptr.x -= 2;
+  f.frames(1);
+  CHECK_FALSE(f.overlay->dragging());  // under the threshold
+  ptr.x = area.x + area.w * 0.3f;
+  ptr.y = area.y + area.h * 0.3f;
+  f.frames(2);
+  CHECK(f.overlay->dragging());
+  const SDL_Point held = f.overlay->position();
+  CHECK(held.x == static_cast<int>(std::lround(ptr.x - kPlayX)));
+  CHECK(held.y == static_cast<int>(std::lround(ptr.y - kRowY)));
+
+  ptr.held = false;
+  f.button(false, kPlayX, kRowY);
+  f.frames(2);
+  CHECK_FALSE(f.overlay->dragging());
+  CHECK(f.overlay->gliding());
+  REQUIRE(saved.size() == 1);
+  CHECK(saved[0].corner == OverlayWindow::Corner::TopLeft);
+  CHECK(saved[0].display.empty());  // the main screen
+
+  // The glide moves it partway, then lands exactly in the corner.
+  SDL_Delay(100);
+  f.frames(1);
+  const SDL_Point target = OverlayWindow::cornerPosition(OverlayWindow::Corner::TopLeft, area, 288, 58);
+  const SDL_Point mid = f.overlay->position();
+  CHECK(mid.x < held.x);
+  CHECK(mid.x > target.x);
+  SDL_Delay(250);
+  f.frames(2);
+  CHECK_FALSE(f.overlay->gliding());
+  CHECK(f.overlay->position().x == target.x);
+  CHECK(f.overlay->position().y == target.y);
+
+  // The drag was not a click: play did nothing, nothing opened.
+  CHECK_FALSE(f.running(id));
+  CHECK(f.opened == 0);
+
+  // The very next click acts normally (the drag left no press behind).
+  f.click(kNameX, kRowY);
+  CHECK(f.opened == 1);
+  f.motion(kPlayX, kRowY);
+  f.frames(2);
+  f.click(kPlayX, kRowY);
+  CHECK(f.running(id));
+  CHECK(f.opened == 1);
+  CHECK(saved.size() == 1);
+}
+
+TEST_CASE("a saved corner is where the overlay appears, and it is kept on this computer") {
+  Fixture f;
+  f.pinnedTimer("Deep work");
+  core::AppSettingsPatch patch;
+  patch.overlayCorner = "top-right";
+  patch.overlayDisplay = "a screen that is not plugged in";
+  core::updateSettings(f.db(), patch);
+  const auto s = core::getSettings(f.db());
+  CHECK(s.overlayCorner == "top-right");
+
+  OverlayWindow::Placement p;
+  p.corner = *OverlayWindow::parseCorner(s.overlayCorner);
+  p.display = s.overlayDisplay;
+  f.overlay->setPlacement(p);
+  f.overlay->setMainFocused(false);
+  f.frames(3);
+  REQUIRE(ui::quick::overlayShowing());
+  // The unknown screen falls back to the main one.
+  const SDL_Point want = OverlayWindow::cornerPosition(OverlayWindow::Corner::TopRight, mainArea(), 288, 58);
+  CHECK(f.overlay->position().x == want.x);
+  CHECK(f.overlay->position().y == want.y);
+
+  // Moving it again later in settings (another window, a restore) moves it.
+  p.corner = OverlayWindow::Corner::BottomLeft;
+  f.overlay->setPlacement(p);
+  CHECK(f.overlay->position().x == OverlayWindow::cornerPosition(OverlayWindow::Corner::BottomLeft, mainArea(), 288, 58).x);
 }

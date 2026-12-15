@@ -194,7 +194,8 @@ SHIBA_JSON_FIELDS(TimerDetailResult, totalMs, windowMs, averageMs, averageUnit, 
                   name, range, deleted)
 SHIBA_JSON_FIELDS(LanguageDetailResult, totalMs, windowMs, averageMs, averageUnit, breakdown, breakdownTitle,
                   language, range, byProject, importedMs)
-SHIBA_JSON_FIELDS(AppSettings, backgroundGradient, font, textColor, launchAtLogin, showTimerOverlay, language)
+SHIBA_JSON_FIELDS(AppSettings, backgroundGradient, font, textColor, launchAtLogin, showTimerOverlay, language,
+                  overlayCorner, overlayDisplay)
 SHIBA_JSON_FIELDS(Project, id, name, description, imagePath, sprintSizeDays, sprintStartDate, createdAt, updatedAt)
 SHIBA_JSON_FIELDS(ProjectFormInput, name, description, imagePath, sprintSizeDays, sprintStartDate)
 SHIBA_JSON_FIELDS(Category, id, projectId, name, order, createdAt, updatedAt)

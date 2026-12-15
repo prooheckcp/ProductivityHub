@@ -50,6 +50,8 @@ AppSettings updateSettings(Database& db, const AppSettingsPatch& patch) {
     if (patch.launchAtLogin) merged.launchAtLogin = *patch.launchAtLogin;
     if (patch.showTimerOverlay) merged.showTimerOverlay = *patch.showTimerOverlay;
     if (patch.language) merged.language = *patch.language;
+    if (patch.overlayCorner) merged.overlayCorner = *patch.overlayCorner;
+    if (patch.overlayDisplay) merged.overlayDisplay = *patch.overlayDisplay;
     rows::kvSet(db, rows::kKvSettings, rows::toJsonText(merged));
     db.notify(topics::kSettingsChanged);
   });

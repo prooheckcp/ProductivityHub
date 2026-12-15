@@ -225,6 +225,10 @@ struct AppSettings {
   bool launchAtLogin = false;
   bool showTimerOverlay = true;
   Opt<std::string> language;  // 'en' 'ja' 'zh' 'pt' 'es'; nullopt = follow system
+  // Where the desktop overlay sits: "top-left" "top-right" "bottom-left"
+  // "bottom-right", on the screen named overlayDisplay ("" = the main screen).
+  std::string overlayCorner = "bottom-right";
+  std::string overlayDisplay;
 };
 
 // ---- To-Do ---------------------------------------------------------------------

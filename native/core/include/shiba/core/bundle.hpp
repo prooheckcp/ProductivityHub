@@ -53,7 +53,7 @@ PartialDataBundle toPartial(const DataBundle& bundle);
 std::optional<PartialDataBundle> parseBundle(const std::string& text, std::string* error = nullptr);
 
 struct RestoreOptions {
-  // Cloud sync keeps machine-only settings (launchAtLogin, showTimerOverlay)
+  // Cloud sync keeps machine-only settings (launchAtLogin, the overlay ones)
   // and merges the synced theme fields separately.
   bool skipSettings = false;
 };

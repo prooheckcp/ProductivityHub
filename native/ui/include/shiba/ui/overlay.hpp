@@ -1,9 +1,8 @@
 // The floating timer overlay's interface: TimerOverlay.tsx, CornerTimers.tsx
 // (variant 'overlay': pinned timers only) and useOverlayPins.ts.
 //
-// The app owns the window (overlayWindow.ts: a transparent, borderless,
-// click-through, always-on-top window in the primary display's bottom-right
-// corner) and its renderer; this module owns a second ImGui context with its
+// The app owns the window (a transparent, borderless, always-on-top window in
+// a screen corner the user picks by dragging it) and its renderer; this module owns a second ImGui context with its
 // own font atlas and textures, because the main context's textures live on the
 // main window's renderer.
 //

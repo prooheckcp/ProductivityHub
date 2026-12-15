@@ -20,6 +20,8 @@ struct AppSettingsPatch {
   std::optional<bool> launchAtLogin;
   std::optional<bool> showTimerOverlay;
   std::optional<std::optional<std::string>> language;
+  std::optional<std::string> overlayCorner;
+  std::optional<std::string> overlayDisplay;
 };
 
 AppSettings getSettings(Database& db);

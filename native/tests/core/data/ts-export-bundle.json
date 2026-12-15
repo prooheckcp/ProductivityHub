@@ -6,7 +6,9 @@
     "textColor": "#ffeedd",
     "launchAtLogin": true,
     "showTimerOverlay": false,
-    "language": "ja"
+    "language": "ja",
+    "overlayCorner": "bottom-right",
+    "overlayDisplay": ""
   },
   "timers": [
     {

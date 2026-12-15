@@ -12,7 +12,8 @@ namespace shiba::core {
 
 // Settings that live only on this machine and must never sync to the cloud.
 // Everything else in AppSettings (the theme fields) does sync.
-inline constexpr std::array<const char*, 2> kMachineOnlySettingKeys = {"launchAtLogin", "showTimerOverlay"};
+inline constexpr std::array<const char*, 4> kMachineOnlySettingKeys = {"launchAtLogin", "showTimerOverlay", "overlayCorner",
+                                                                      "overlayDisplay"};
 
 // The subset of settings that syncs across devices (theme + language). Language
 // belongs here rather than in machine-only: it's a fact about the person, not
