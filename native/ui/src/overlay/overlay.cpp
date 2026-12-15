@@ -602,6 +602,11 @@ void cancelPress() {
 
 void setForceHover(bool on) { g_forceHover = on; }
 
+float cardOpacity(const std::string& key) {
+  auto it = g_cardAnim.find(key);
+  return it == g_cardAnim.end() ? -1.0f : it->second.opacity;
+}
+
 void showAchievementPopup(const std::string& achievementId) { addAchievements({achievementId}); }
 
 }  // namespace shiba::ui::overlay

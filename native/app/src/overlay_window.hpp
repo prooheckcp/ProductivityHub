@@ -100,6 +100,7 @@ class OverlayWindow {
   void startDrag();
   void endDrag();
   void stepGlide();
+  void checkPointerLeft();
 
   SDL_Window* window_ = nullptr;
 
@@ -122,4 +123,9 @@ class OverlayWindow {
   SDL_Point pressWindow_{0, 0};
   SDL_Point glideFrom_{0, 0};
   int64_t glideStartMs_ = 0;
+  // The cards think the pointer is over them (last motion was inside and no
+  // leave since). Checked against the real pointer, because a leave event can
+  // be lost while the app is in the background.
+  bool pointerInside_ = false;
+  int64_t hoverCheckAtMs_ = 0;
 };

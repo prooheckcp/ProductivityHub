@@ -28,6 +28,7 @@ constexpr int64_t kReassertMs = 350;      // overlayWindow.ts re-assert after sh
 constexpr float kDragThreshold = 4.0f;    // pointer travel before a press becomes a drag
 constexpr int64_t kGlideMs = 260;         // the snap into a corner
 constexpr int kTrackMs = 8;               // pointer polling while pressed or gliding
+constexpr int kHoverCheckMs = 100;        // while hovered: has the pointer left?
 
 int64_t nowMs() { return static_cast<int64_t>(SDL_GetTicks()); }
 
@@ -182,6 +183,23 @@ void OverlayWindow::endDrag() {
   if (onPlacementChanged) onPlacementChanged(placement_);
 }
 
+// The hover fade must not depend on a leave event: while the cards think they
+// are hovered, look where the pointer really is.
+void OverlayWindow::checkPointerLeft() {
+  if (!pointerInside_ || pressing_ || dragging_ || ctx_ == nullptr) return;
+  const int64_t now = nowMs();
+  if (now < hoverCheckAtMs_) return;
+  hoverCheckAtMs_ = now + kHoverCheckMs;
+  float gx = 0, gy = 0;
+  pointer(&gx, &gy);
+  const float x = gx - static_cast<float>(pos_.x), y = gy - static_cast<float>(pos_.y);
+  if (x >= 0 && y >= 0 && x < overlay::kWidth && y < static_cast<float>(height_)) return;
+  pointerInside_ = false;
+  ContextScope scope(ctx_);
+  ImGui::GetIO().AddMousePosEvent(-FLT_MAX, -FLT_MAX);
+  pendingFrames_ = std::max(pendingFrames_, 2);
+}
+
 // Ease-out cubic from the drop point to the corner.
 void OverlayWindow::stepGlide() {
   if (glideStartMs_ == 0) return;
@@ -312,6 +330,12 @@ void OverlayWindow::processEvent(const SDL_Event& ev) {
     if (isButton || ev.type == SDL_EVENT_MOUSE_MOTION) return;
   }
   if (left && ev.type == SDL_EVENT_MOUSE_BUTTON_UP) pressing_ = false;
+  if (ev.type == SDL_EVENT_MOUSE_MOTION || isButton) {
+    if (!pointerInside_) hoverCheckAtMs_ = nowMs() + kHoverCheckMs;
+    pointerInside_ = true;
+  } else if (ev.type == SDL_EVENT_WINDOW_MOUSE_LEAVE) {
+    pointerInside_ = false;
+  }
   {
     ContextScope scope(ctx_);
     // A click uses its own position. SDL reports the right one on the button
@@ -381,6 +405,7 @@ int OverlayWindow::timeoutMs() {
   if (reassertAtMs_ != 0) consider(reassertAtMs_ - now);
   if (overlay::isInteracting()) consider(100);  // look again when the press ends
   if (pressing_ || gliding()) consider(kTrackMs);
+  if (pointerInside_) consider(hoverCheckAtMs_ - now);
   return static_cast<int>(best);
 }
 
@@ -389,7 +414,11 @@ void OverlayWindow::update() {
   dropLostPress();
   stepGlide();  // also when hidden, so a glide always finishes
   apply();
-  if (!visible_) return;
+  if (!visible_) {
+    pointerInside_ = false;
+    return;
+  }
+  checkPointerLeft();
   const int64_t now = nowMs();
   if (reassertAtMs_ != 0 && now >= reassertAtMs_) {
     reassertAtMs_ = 0;

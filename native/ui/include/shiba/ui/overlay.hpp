@@ -63,6 +63,8 @@ void cancelPress();
 // Screenshot / debug helpers (SHIBA_OVERLAY_SCREENSHOT): draw every card as
 // hovered, and queue an achievement popup without unlocking anything.
 void setForceHover(bool on);
+// Tests: a card's current opacity (-1 when it has not been drawn).
+float cardOpacity(const std::string& key);
 void showAchievementPopup(const std::string& achievementId);
 
 }  // namespace shiba::ui::overlay

@@ -376,3 +376,39 @@ TEST_CASE("a saved corner is where the overlay appears, and it is kept on this c
   f.overlay->setPlacement(p);
   CHECK(f.overlay->position().x == OverlayWindow::cornerPosition(OverlayWindow::Corner::BottomLeft, mainArea(), 288, 58).x);
 }
+
+TEST_CASE("the cards fade back when the pointer leaves, even without a leave event") {
+  Fixture f;
+  const std::string id = f.pinnedTimer("Deep work");
+  FakePointer ptr;
+  f.overlay->globalMouse = [&ptr](float* x, float* y) -> SDL_MouseButtonFlags {
+    if (x) *x = ptr.x;
+    if (y) *y = ptr.y;
+    return ptr.held ? SDL_BUTTON_LMASK : 0;
+  };
+  f.overlay->setMainFocused(false);
+  f.frames(3);
+  REQUIRE(ui::quick::overlayShowing());
+  const std::string key = "t:" + id;
+  const auto settle = [&f] {
+    for (int i = 0; i < 40; ++i) {
+      f.frames(1);
+      SDL_Delay(10);
+    }
+  };
+  const SDL_Point at = f.overlay->position();
+
+  // Hovered: fully opaque.
+  ptr = {at.x + kNameX, at.y + kRowY, false};
+  f.motion(kNameX, kRowY);
+  settle();
+  CHECK(ui::overlay::cardOpacity(key) == doctest::Approx(1.0f));
+  CHECK(f.overlay->timeoutMs() >= 0);  // it keeps an eye on the pointer
+
+  // The pointer moves well away; macOS sends nothing.
+  ptr = {at.x - 300.0f, at.y - 300.0f, false};
+  settle();
+  CHECK(ui::overlay::cardOpacity(key) == doctest::Approx(0.32f));
+  // Not hovered: nothing to watch, no wake-ups.
+  CHECK(f.overlay->timeoutMs() != 0);
+}
