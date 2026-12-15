@@ -59,6 +59,10 @@ const std::unordered_map<std::string, std::string>& knownAppCategories() {
       {"unreal editor", "Developer Tools"},
       {"godot", "Developer Tools"},
       {"godot engine", "Developer Tools"},
+      {"karasu engine", "Developer Tools"},
+      {"karasu", "Developer Tools"},
+      {"sparkstation", "Developer Tools"},
+      {"spark station", "Developer Tools"},
       {"gamemaker", "Developer Tools"},
       {"gamemaker studio", "Developer Tools"},
       {"gamemaker studio 2", "Developer Tools"},
@@ -214,11 +218,13 @@ const std::vector<CatalogItem>& devToolsCatalog() {
       {"Godot", {"godot engine", "godot"}},
       {"Roblox Studio", {"roblox studio", "robloxstudio"}},
       {"GameMaker", {"gamemaker studio", "gamemaker"}},
+      {"Karasu Engine", {"karasu engine", "karasu"}},
       {"Blender", {"blender"}},
       {"Docker", {"docker desktop", "docker"}},
       {"Postman", {"postman"}},
       {"Figma", {"figma"}},
       {"GitHub Desktop", {"github desktop"}},
+      {"SparkStation", {"sparkstation", "spark station"}},
       {"Terminal", {"iterm2", "iterm", "warp", "windows terminal", "terminal"}},  };
   return kItems;
 }
